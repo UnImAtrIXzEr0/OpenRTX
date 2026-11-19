@@ -117,6 +117,15 @@ public:
         return lateCount;
     }
 
+    /**
+     * Send one sample per symbol, at the symbol rate, instead of the
+     * RRC-filtered baseband: for radios that shape and modulate the symbols
+     * themselves. Takes effect at the next start().
+     *
+     * @param status: if set to true symbols are sent.
+     */
+    void outputSymbols(const bool status);
+
 private:
 
     /**
@@ -144,6 +153,7 @@ private:
     bool                         txRunning;        ///< Transmission running.
     bool                         invPhase;        ///< Invert signal phase
     uint32_t                     lateCount;       ///< Blocks not ready in time
+    bool                         symbolOut;       ///< Send symbols, not baseband
 
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     PwmCompensator pwmComp;
