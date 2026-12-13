@@ -71,21 +71,11 @@ static void *audio_thread(void *arg)
     Cx000dac_init(&C6000);
 
     /*
-     * TEST ONLY: DAC gain sweep, version 2. 8s after power on, play a 1kHz
-     * tone on the speaker. Three short marker tones at gain 0 come first.
-     * Then, for each test gain: 400ms at the reference gain -4, 400ms at the
-     * test gain, 200ms of silence. The reference right before each test tone
-     * lets the level difference be measured even with a phone recorder that
-     * regulates its gain. The list runs three times, then the volume knob
-     * works again.
+     * TEST ONLY: DAC gain sweep. 8s after power on, play a 1kHz tone on the
+     * speaker and step the DAC gain from -30 to +30 in steps of 2, 1.6s of
+     * tone and 0.4s of silence per step. Three short marker tones at gain 0
+     * come first. The sweep runs twice, then the volume knob works again.
      */
-    static const int8_t sweepGains[] =
-    {
-        -30, -26, -22, -18, -14, -10, -8, -6, -5, -4, -3, -2, -1,
-        0, 1, 2, 3, 4, 6,
-    };
-    static const int sweepSteps = sizeof(sweepGains) / sizeof(sweepGains[0]);
-
     unsigned long long sweepStart = now + 8000;
     pathId sweepPath = 0;
     bool   sweepDone = false;
@@ -97,6 +87,8 @@ static void *audio_thread(void *arg)
 
         if((sweepDone == false) && (now >= sweepStart))
         {
+            // 0..1500ms: three markers, 300ms on, 200ms off
+            // then 2 x 31 steps of 2000ms
             unsigned long long t = now - sweepStart;
             int phase;
             int8_t gain;
@@ -111,8 +103,8 @@ static void *audio_thread(void *arg)
             else
             {
                 unsigned long long ts = t - 1500;
-                int step = (int) (ts / 1000);
-                if(step >= 3 * sweepSteps)
+                int step = (int) (ts / 2000);
+                if(step >= 62)
                 {
                     Cx000dac_stopBeep();
                     audioPath_release(sweepPath);
@@ -123,11 +115,9 @@ static void *audio_thread(void *arg)
                     continue;
                 }
 
-                unsigned long long inStep = ts % 1000;
-                bool ref = inStep < 400;
-                phase = 3 + (2 * step) + (ref ? 0 : 1);
-                gain  = ref ? -4 : sweepGains[step % sweepSteps];
-                on    = inStep < 800;
+                phase = 3 + step;
+                gain  = -30 + 2 * (step % 31);
+                on    = (ts % 2000) < 1600;
             }
 
             if(sweepPath <= 0)
