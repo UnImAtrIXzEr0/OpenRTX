@@ -86,6 +86,21 @@ bool Modulator::start()
 
 void Modulator::sendPreamble()
 {
+    #ifndef PLATFORM_LINUX
+    /*
+     * The output stream may have been running for a while since start(), for
+     * instance while the transmitter was being keyed, so the half returned by
+     * start() may be the one being played by now. Wait for the next half
+     * boundary, while the output keeps idling at its center value, to get a
+     * full 40ms to write the first block of the preamble.
+     */
+    if(txRunning)
+    {
+        outputStream_sync(outStream, false);
+        idleBuffer = outputStream_getIdleBuffer(outStream);
+    }
+    #endif
+
     // Fill symbol buffer with preamble, made of alternated +3 and -3 symbols
     for(size_t i = 0; i < symbols.size(); i += 2)
     {

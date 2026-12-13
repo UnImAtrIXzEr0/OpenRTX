@@ -446,10 +446,15 @@ void OpMode_M17::txState(rtxStatus_t *const status)
 
         txAudioPath = audioPath_request(SOURCE_MIC, SINK_MCU, PRIO_TX);
         codec_startEncode(txAudioPath);
-        radio_enableTx();
 
+        // Start the baseband output, idling at its center value, before
+        // keying the transmitter: the step from the idle output pin to the
+        // center level then settles while the carrier is still off, instead
+        // of being transmitted as a slowly decaying frequency offset at the
+        // start of the preamble.
         modulator.invertPhase(invertTxPhase);
         modulator.start();
+        radio_enableTx();
         modulator.sendPreamble();
         modulator.sendFrame(m17Frame);
     }
@@ -536,9 +541,10 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
         encoder.reset();
         encoder.encodeLsf(lsf, m17Frame);
 
-        radio_enableTx();
+        // Baseband output first, as for voice: see txState()
         modulator.invertPhase(invertTxPhase);
         modulator.start();
+        radio_enableTx();
         modulator.sendPreamble();
         modulator.sendFrame(m17Frame);
 
