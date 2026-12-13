@@ -211,14 +211,18 @@ void radio_enableTx()
             break;
     }
 
+    at1846s.setFuncMode(AT1846S_FuncMode::TX);
+
     //
-    // FIXME: workaround to fix a small carrier-only gap which appears at the
-    // beginning of each transmission. This problem is particularly evident in
-    // M17 mode because it causes the truncation of the preamble sequence.
+    // Let both the synthesizer lock on the TX frequency and the HR_C6000
+    // modulation path start up before turning the PA on. Before, the PA was
+    // turned on right after the AT1846S had been switched to TX, so the
+    // first milliseconds of each transmission went out while the PLL was
+    // still pulling in. The 50ms wait was already there, before switching
+    // the AT1846S to TX, to fix a small carrier-only gap at the beginning of
+    // each transmission (truncating the M17 preamble): it now covers both.
     //
     sleepFor(0, 50);
-
-    at1846s.setFuncMode(AT1846S_FuncMode::TX);
 
 
     if(currTxBand == BND_VHF)
