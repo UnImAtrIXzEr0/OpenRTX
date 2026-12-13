@@ -198,7 +198,11 @@ void radio_enableTx()
     float pwrLo  = static_cast< float >(txpwr_lo);
     float apc    = pwrLo + (pwrHi - pwrLo)/4.0f*(power - 1.0f);
           apc    = std::max(std::min(apc, 255.0f), 0.0f);
-    DAC->DHR12L1 = static_cast< uint8_t >(apc) * 0xFF;
+
+    // Use the full 12 bit DAC resolution instead of truncating the set point
+    // to 8 bit: near the bottom of the range one 8 bit step is worth tens of
+    // mW of output power.
+    DAC->DHR12L1 = static_cast< uint16_t >(apc * 256.0f) & 0xFFF0;
 
     switch(config->opMode)
     {
