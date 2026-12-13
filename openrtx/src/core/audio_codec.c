@@ -51,6 +51,7 @@ static uint8_t readPos;
 static uint8_t writePos;
 static uint8_t numElements;
 static uint32_t droppedFrames;
+static uint32_t clippedFrames;
 static uint64_t dataBuffer[BUF_SIZE];
 
 static void *encodeFunc(void *arg);
@@ -116,6 +117,11 @@ bool codec_running()
 uint32_t codec_droppedFrames()
 {
     return droppedFrames;
+}
+
+uint32_t codec_clippedFrames()
+{
+    return clippedFrames;
 }
 
 bool codec_queueEmpty(const pathId path)
@@ -230,6 +236,7 @@ static void *encodeFunc(void *arg)
         // (one half of the double-buffered DMA transfer).  Decimate
         // by CONFIG_MIC_OVERSAMPLE.
         size_t outIdx = 0;
+        bool clipped = false;
         for (size_t i = 0; i < audio.len; i++) {
             int16_t sample = audio.data[i];
 
@@ -239,8 +246,15 @@ static void *encodeFunc(void *arg)
 #endif
 
             sample = dsp_dcBlockFilter(&dcBlock, sample);
-            audio.data[outIdx++] = s16_mulSat(sample, CONFIG_MIC_GAIN);
+            sample = s16_mulSat(sample, CONFIG_MIC_GAIN);
+            if ((sample == INT16_MAX) || (sample == INT16_MIN))
+                clipped = true;
+
+            audio.data[outIdx++] = sample;
         }
+
+        if (clipped)
+            clippedFrames += 1;
 
         // CODEC2 encodes 160 speech samples (20 ms), into 8 bytes: here we
         // write the new encoded data into a buffer of 16 bytes, writing the
@@ -406,6 +420,7 @@ static bool startThread(const pathId path, void *(*func)(void *),
     writePos = 0;
     numElements = 0;
     droppedFrames = 0;
+    clippedFrames = 0;
     reqStop = false;
 
     pthread_attr_init(&codecAttr);

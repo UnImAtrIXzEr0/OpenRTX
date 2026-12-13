@@ -49,8 +49,8 @@ static inline void setPktError(struct pktDesc *pkt, int error)
 OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     extendedCall(false), invertTxPhase(false), invertRxPhase(false),
-    txLateBlocks(0), txDroppedFrames(0), txGlitchTicks(0), currRxPkt(nullptr),
-    currTxPkt(nullptr)
+    txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txGlitchTicks(0),
+    txClipTicks(0), currRxPkt(nullptr), currTxPkt(nullptr)
 {
 }
 
@@ -147,15 +147,24 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
             break;
 
         case TX:
-            // Green on top of red for about one second after a voice frame
-            // was dropped or a baseband block was late, see txState()
+            // For about one second, see txState():
+            // - green and red (orange): a voice frame was dropped or a
+            //   baseband block was late;
+            // - green alone: the mic audio clipped.
             if (txGlitchTicks > 0) {
                 platform_ledOn(GREEN);
+                platform_ledOn(RED);
                 txGlitchTicks--;
+            } else if (txClipTicks > 0) {
+                platform_ledOn(GREEN);
+                platform_ledOff(RED);
             } else {
                 platform_ledOff(GREEN);
+                platform_ledOn(RED);
             }
-            platform_ledOn(RED);
+
+            if (txClipTicks > 0)
+                txClipTicks--;
             break;
 
         default:
@@ -481,7 +490,9 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         // the 200ms of preamble and LSF, but those frames never reach the air
         txLateBlocks = modulator.lateBlocks();
         txDroppedFrames = codec_droppedFrames();
+        txClippedFrames = codec_clippedFrames();
         txGlitchTicks = 0;
+        txClipTicks = 0;
     }
     payload_t dataFrame;
     bool lastFrame = false;
@@ -508,6 +519,12 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         txLateBlocks = late;
         txDroppedFrames = dropped;
         txGlitchTicks = 25;
+    }
+
+    uint32_t clipped = codec_clippedFrames();
+    if (clipped != txClippedFrames) {
+        txClippedFrames = clipped;
+        txClipTicks = 25;
     }
 
     // After encoding a stream frame the encoder advances its LICH counter.
