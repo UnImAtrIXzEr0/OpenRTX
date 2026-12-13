@@ -1019,20 +1019,30 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             vp_announceRadioMode(state.channel.mode, queueFlags);
             break;
         case 6:
-
-            switch(state.channel.power)
+        {
+            // Step to the next higher power level, wrap around after the
+            // highest one.
+            static const uint32_t pwrLevels[] =
             {
-                case 1000:
-                    state.channel.power = 2500;
-                    break;
+                #ifdef CONFIG_TX_PWR_SUB_1W
+                100, 500,
+                #endif
+                1000, 2500, 5000
+            };
 
-                case 2500:
-                    state.channel.power = 5000;
+            const size_t numLevels = sizeof(pwrLevels) / sizeof(pwrLevels[0]);
+            uint32_t newPower = pwrLevels[0];
+            for(size_t i = 0; i < numLevels; i++)
+            {
+                if(pwrLevels[i] > state.channel.power)
+                {
+                    newPower = pwrLevels[i];
                     break;
-
-                default:
-                    state.channel.power = 1000;
+                }
             }
+
+            state.channel.power = newPower;
+        }
 
             *sync_rtx = true;
             vp_announcePower(state.channel.power, queueFlags);
