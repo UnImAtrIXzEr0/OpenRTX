@@ -29,6 +29,72 @@ static inline void W25Qx_readData(uint32_t addr, void *buf, size_t len)
 }
 
 /**
+ * An unused codeplug name starts with a NUL or an erased (0xFFFF) character.
+ */
+static inline bool _nameIsEmpty(const uint16_t *name)
+{
+    return (name[0] == 0x0000) || (name[0] == 0xFFFF);
+}
+
+/**
+ * Extract an M17 address (max. 9 characters, upper case, NUL terminated) from
+ * the unicode name of an M17 contact. Trailing spaces are removed.
+ */
+static void _m17AddressFromName(const uint16_t *name, char *addr)
+{
+    size_t len = 0;
+
+    for(size_t i = 0; i < 9; i++)
+    {
+        uint16_t c = name[i];
+        if((c == 0x0000) || (c == 0xFFFF))
+            break;
+
+        if((c >= 'a') && (c <= 'z'))
+            c -= ('a' - 'A');
+
+        addr[i] = (char) (c & 0x00FF);
+        len = i + 1;
+    }
+
+    while((len > 0) && (addr[len - 1] == ' '))
+        len--;
+
+    addr[len] = '\0';
+}
+
+/**
+ * Encode an M17 address into its 6-byte, big endian, base-40 form.
+ */
+static void _m17EncodeAddress(const char *addr, uint8_t *encoded)
+{
+    uint64_t value = 0;
+
+    for(int i = strlen(addr) - 1; i >= 0; i--)
+    {
+        char c = addr[i];
+        value *= 40;
+
+        if((c >= 'A') && (c <= 'Z'))
+            value += (c - 'A') + 1;
+        else if((c >= '0') && (c <= '9'))
+            value += (c - '0') + 27;
+        else if(c == '-')
+            value += 37;
+        else if(c == '/')
+            value += 38;
+        else if(c == '.')
+            value += 39;
+    }
+
+    for(int i = 5; i >= 0; i--)
+    {
+        encoded[i] = (uint8_t) (value & 0xFF);
+        value >>= 8;
+    }
+}
+
+/**
  * Used to read channel data from SPI flash into a channel_t struct
  */
 static int _readChannelAtAddress(channel_t *channel, uint32_t addr)
@@ -113,6 +179,22 @@ static int _readChannelAtAddress(channel_t *channel, uint32_t addr)
         channel->dmr.dmr_timeslot      = chData.repeater_slot;
         channel->dmr.rxColorCode       = chData.colorcode;
         channel->dmr.txColorCode       = chData.colorcode;
+    }
+    else if(channel->mode == OPMODE_M17)
+    {
+        // OpenRTX extension: CAN in the color code field, default
+        // destination from the linked M17 contact (none means broadcast).
+        channel->m17_can           = chData.colorcode;
+        channel->m17.contact_index = chData.contact_name_index;
+        channel->m17_dest[0]       = '\0';
+
+        contact_t contact;
+        if((chData.contact_name_index != 0) &&
+           (cps_readContact(&contact, chData.contact_name_index) == 0) &&
+           (contact.mode == OPMODE_M17))
+        {
+            strncpy(channel->m17_dest, contact.name, sizeof(channel->m17_dest) - 1);
+        }
     }
 
     return 0;
@@ -214,7 +296,19 @@ int cps_readContact(contact_t *contact, uint16_t pos)
     W25Qx_readData(contactAddr, ((uint8_t *) &contactData), sizeof(mduv3x0Contact_t));
 
     // Check if contact is empty
+    if(_nameIsEmpty(contactData.name)) return -1;
     if(wcslen((wchar_t *) contactData.name) == 0) return -1;
+
+    // OpenRTX extension: M17 contact, its name is the M17 address
+    if(contactData.type == MDUV3X0_CONTACT_TYPE_M17)
+    {
+        memset(contact, 0x00, sizeof(contact_t));
+        _m17AddressFromName(contactData.name, contact->name);
+        contact->mode = OPMODE_M17;
+        _m17EncodeAddress(contact->name, contact->info.m17.address);
+        return 0;
+    }
+
     /*
      * Brutally convert channel name from unicode to char by truncating the most
      * significant byte
