@@ -90,6 +90,18 @@ static void ui_drawM17Logo(point_t orig)
 }
 
 /**
+ * Print centred text with a drop shadow one pixel to the bottom right.
+ */
+static void ui_printShadowed(point_t orig, fontSize_t size, color_t color,
+                             color_t shadow, const char *text)
+{
+    point_t shadow_orig = { orig.x + 1, orig.y + 1 };
+
+    gfx_print(shadow_orig, size, TEXT_ALIGN_CENTER, shadow, "%s", text);
+    gfx_print(orig, size, TEXT_ALIGN_CENTER, color, "%s", text);
+}
+
+/**
  * Draw the custom splash screen into the framebuffer. The caller clears the
  * screen before and announces the splash screen after.
  */
@@ -103,17 +115,20 @@ static void ui_drawCustomSplash(void)
     static const point_t by_orig = { 0, 109 };
     static const point_t call_orig = { 0, CONFIG_SCREEN_HEIGHT - 2 };
     static const color_t logo_color = { 250, 180, 19, 255 };
-    static const color_t by_color = { 215, 215, 215, 255 };
-    static const color_t call_color = { 255, 255, 255, 255 };
+    /* Text colours taken from the logos, each with a 1 px drop shadow */
+    static const color_t by_color = { 0, 0, 0, 255 };
+    static const color_t by_shadow = { 170, 170, 170, 255 };
+    static const color_t call_color = { 250, 180, 19, 255 };
+    static const color_t call_shadow = { 30, 30, 30, 255 };
 
     ui_drawSplashBackground();
     ui_drawM17Logo(m17_orig);
     gfx_print(logo_orig, FONT_SIZE_12PT, TEXT_ALIGN_CENTER, logo_color,
-              "O P N R T X");
-    gfx_print(by_orig, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, by_color,
-              "DB2OE Edition");
-    gfx_print(call_orig, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, call_color,
-              state.settings.callsign);
+              "OpenRTX");
+    ui_printShadowed(by_orig, FONT_SIZE_6PT, by_color, by_shadow,
+                     "DB2OE Edition");
+    ui_printShadowed(call_orig, FONT_SIZE_8PT, call_color, call_shadow,
+                     state.settings.callsign);
 }
 
 #endif
