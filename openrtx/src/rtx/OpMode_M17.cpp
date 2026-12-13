@@ -50,7 +50,8 @@ OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     extendedCall(false), invertTxPhase(false), invertRxPhase(false),
     txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txGlitchTicks(0),
-    txClipTicks(0), txTest(0), currRxPkt(nullptr), currTxPkt(nullptr)
+    txClipTicks(0), txTest(0), rxUnderruns(0), rxDroppedFrames(0),
+    rxGlitchTicks(0), currRxPkt(nullptr), currTxPkt(nullptr)
 {
 }
 
@@ -138,13 +139,39 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
 
     // Led control logic
     switch (status->opStatus) {
-        case RX:
+        case RX: {
+            // Diagnostics: show green and red (orange) for about half a
+            // second when the voice decoder ran out of frames in the middle
+            // of a stream, or had to drop a frame because its queue was full.
+            // Both cut 20ms of the received speech. The counters restart from
+            // zero each time the decoder starts.
+            uint32_t underruns = codec_underruns();
+            uint32_t dropped = codec_droppedFrames();
 
-            if (dataValid)
+            if ((underruns < rxUnderruns) || (dropped < rxDroppedFrames)) {
+                rxUnderruns = underruns;
+                rxDroppedFrames = dropped;
+            }
+
+            if ((underruns != rxUnderruns) || (dropped != rxDroppedFrames)) {
+                rxUnderruns = underruns;
+                rxDroppedFrames = dropped;
+                rxGlitchTicks = 25;
+            }
+
+            if (rxGlitchTicks > 0) {
                 platform_ledOn(GREEN);
-            else
-                platform_ledOff(GREEN);
+                platform_ledOn(RED);
+                rxGlitchTicks--;
+            } else {
+                platform_ledOff(RED);
+                if (dataValid)
+                    platform_ledOn(GREEN);
+                else
+                    platform_ledOff(GREEN);
+            }
             break;
+        }
 
         case TX:
             // For about one second, see txState():

@@ -52,6 +52,7 @@ static uint8_t writePos;
 static uint8_t numElements;
 static uint32_t droppedFrames;
 static uint32_t clippedFrames;
+static uint32_t underruns;
 static uint64_t dataBuffer[BUF_SIZE];
 
 static void *encodeFunc(void *arg);
@@ -124,6 +125,11 @@ uint32_t codec_clippedFrames()
     return clippedFrames;
 }
 
+uint32_t codec_underruns()
+{
+    return underruns;
+}
+
 bool codec_queueEmpty(const pathId path)
 {
     if ((running == false) || (audioPath != path))
@@ -172,8 +178,10 @@ int codec_pushFrame(const uint8_t *frame, const bool blocking)
     memcpy(&element, frame, 8);
 
     // No space available and non-blocking call: return
-    if ((numElements >= BUF_SIZE) && (blocking == false))
+    if ((numElements >= BUF_SIZE) && (blocking == false)) {
+        droppedFrames += 1;
         return -EAGAIN;
+    }
 
     // Blocking call: wait until there is some free space
     pthread_mutex_lock(&data_mutex);
@@ -327,6 +335,20 @@ static void *decodeFunc(void *arg)
     // noises at speaker output. Behaviour observed on both Module17 and MD-UV380
     outputStream_sync(oStream, false);
 
+    /*
+     * Received frames come in pairs every 40ms, at the end of the demodulator
+     * block that completed them, while frames are taken out on the 20ms grid
+     * of the output stream. Starting playback right on the first pair leaves
+     * no margin: if the next pair lands just after the third frame was due,
+     * the queue runs empty and 20ms of silence are cut into the speech.
+     * Play one more 20ms block of silence first, to start with one frame of
+     * margin. The queue then holds between one and three frames.
+     */
+    outputStream_sync(oStream, false);
+
+    bool gap = false;
+    bool hadData = false;
+
     while (reqStop == false) {
         // Invalid path, quit
         if (audioPath_getStatus(oPath) != PATH_OPEN)
@@ -353,6 +375,18 @@ static void *decodeFunc(void *arg)
         stream_sample_t *audioBuf = outputStream_getIdleBuffer(oStream);
         if (audioBuf == NULL)
             break;
+
+        // A gap followed by more data, within one stream, is an underrun:
+        // the gap played silence in the middle of the speech.
+        if (newData) {
+            if (gap)
+                underruns += 1;
+
+            gap = false;
+            hadData = true;
+        } else if (hadData) {
+            gap = true;
+        }
 
         if (newData) {
             codec2_decode(codec2, audioBuf, ((uint8_t *)&frame));
@@ -421,6 +455,7 @@ static bool startThread(const pathId path, void *(*func)(void *),
     numElements = 0;
     droppedFrames = 0;
     clippedFrames = 0;
+    underruns = 0;
     reqStop = false;
 
     pthread_attr_init(&codecAttr);
