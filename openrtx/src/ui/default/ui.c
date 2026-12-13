@@ -942,7 +942,8 @@ static void _ui_m17LoadDestFavourites()
     contact_t contact;
 
     m17DestFavCount = 0;
-    for(uint16_t pos = 1; pos < UINT16_MAX; pos++)
+    // Contact positions are 0-based, the list ends at the first empty slot
+    for(uint16_t pos = 0; pos < UINT16_MAX; pos++)
     {
         if(cps_readContact(&contact, pos) != 0)
             break;

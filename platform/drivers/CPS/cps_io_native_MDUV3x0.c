@@ -189,8 +189,9 @@ static int _readChannelAtAddress(channel_t *channel, uint32_t addr)
         channel->m17_dest[0]       = '\0';
 
         contact_t contact;
+        // The contact index is 1-based, cps_readContact() is 0-based
         if((chData.contact_name_index != 0) &&
-           (cps_readContact(&contact, chData.contact_name_index) == 0) &&
+           (cps_readContact(&contact, chData.contact_name_index - 1) == 0) &&
            (contact.mode == OPMODE_M17))
         {
             strncpy(channel->m17_dest, contact.name, sizeof(channel->m17_dest) - 1);
