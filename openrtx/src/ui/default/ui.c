@@ -1358,9 +1358,17 @@ void ui_init()
     ui_state = (const struct ui_state_t){ 0 };
 }
 
+#include "ui/splash_custom.h" /* DB2OE fork: custom boot splash */
+
 void ui_drawSplashScreen()
 {
     gfx_clearScreen();
+
+#ifdef UI_CUSTOM_SPLASH /* DB2OE fork: custom boot splash */
+    ui_drawCustomSplash();
+    vp_announceSplashScreen();
+    return;
+#endif
 
     #if CONFIG_SCREEN_HEIGHT > 64
     static const point_t    logo_orig = {0, (CONFIG_SCREEN_HEIGHT / 2) - 6};
