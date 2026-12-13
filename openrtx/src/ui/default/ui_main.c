@@ -95,6 +95,209 @@ const char* _ui_getToneEnabledString(bool tone_tx_enable, bool tone_rx_enable,
     return strings[use_abbreviation][index];
 }
 
+#ifdef CONFIG_M17
+/*
+ * Station heard last in M17 RX. The RTX clears its LSF data as soon as the
+ * demodulator loses lock, which happens right at the end of every over and
+ * on short fades: keep a copy here so that the remote callsign stays
+ * readable for a while after the transmission ends.
+ */
+#define M17_LAST_HEARD_HOLD_MS 10000
+
+static struct
+{
+    char      src[10];
+    char      dst[10];
+    char      link[10];
+    char      refl[10];
+    char      meta_text[53];
+    long long last_tick;
+    bool      valid;
+}
+m17LastHeard;
+
+// Set once per redraw: RX info replaces the frequency/channel lines
+static bool m17RxShown   = false;
+// RX info belongs to a transmission being received right now
+static bool m17RxLive    = false;
+
+static void _ui_m17UpdateLastHeard(ui_state_t *ui_state)
+{
+    rtxStatus_t status = *rtx_getStatus();
+    long long   now    = getTick();
+
+    m17RxShown = false;
+    m17RxLive  = false;
+
+    // Our own transmission or a different mode end the last heard display
+    if((status.opMode != OPMODE_M17) || platform_getPttStatus())
+    {
+        m17LastHeard.valid = false;
+        return;
+    }
+
+    if(status.lsfOk)
+    {
+        // New station: restart the meta text scroll
+        if(strncmp(m17LastHeard.src, status.M17_src, 10) != 0)
+            ui_state->m17_meta_text_scroll_position = 0;
+
+        memcpy(m17LastHeard.src,  status.M17_src,  sizeof(m17LastHeard.src));
+        memcpy(m17LastHeard.dst,  status.M17_dst,  sizeof(m17LastHeard.dst));
+        memcpy(m17LastHeard.link, status.M17_link, sizeof(m17LastHeard.link));
+        memcpy(m17LastHeard.refl, status.M17_refl, sizeof(m17LastHeard.refl));
+        memcpy(m17LastHeard.meta_text, status.M17_meta_text,
+               sizeof(m17LastHeard.meta_text));
+
+        // The RTX copies callsigns with strncpy: terminate them here
+        m17LastHeard.src[9]  = '\0';
+        m17LastHeard.dst[9]  = '\0';
+        m17LastHeard.link[9] = '\0';
+        m17LastHeard.refl[9] = '\0';
+        m17LastHeard.meta_text[52] = '\0';
+
+        m17LastHeard.last_tick = now;
+        m17LastHeard.valid     = true;
+        m17RxLive              = true;
+    }
+    else if(m17LastHeard.valid
+            && ((now - m17LastHeard.last_tick) >= M17_LAST_HEARD_HOLD_MS))
+    {
+        m17LastHeard.valid = false;
+    }
+
+    // Callsign editing takes the screen back
+    m17RxShown = m17LastHeard.valid && (ui_state->edit_mode == false);
+}
+
+static void _ui_drawM17MetaText(ui_state_t *ui_state, point_t pos,
+                                fontSize_t font)
+{
+    char msg[14];
+
+    // Always display current position
+    scrollTextPeek(m17LastHeard.meta_text, msg, sizeof(msg),
+                   ui_state->m17_meta_text_scroll_position);
+    // Only advance scroll every 100ms
+    long long now = getTick();
+    if(now - ui_state->m17_meta_text_last_scroll_tick >= 100)
+    {
+        scrollTextAdvance(m17LastHeard.meta_text, sizeof(msg),
+                          &ui_state->m17_meta_text_scroll_position);
+        ui_state->m17_meta_text_last_scroll_tick = now;
+    }
+    gfx_print(pos, font, TEXT_ALIGN_CENTER, color_white, "%s", msg);
+}
+
+#if CONFIG_SCREEN_HEIGHT > 127
+/*
+ * Print a centered single line of text, stepping down the font size until it
+ * fits the screen width instead of wrapping onto the next line.
+ */
+static void _ui_m17PrintFit(point_t pos, fontSize_t font, color_t color,
+                            const char *text)
+{
+    uint16_t max_x = CONFIG_SCREEN_WIDTH - layout.horizontal_pad;
+
+    while((font > FONT_SIZE_6PT)
+          && (gfx_measureText(font, text, layout.horizontal_pad, max_x, SIZE_MAX)
+              > gfx_measureText(font, "", layout.horizontal_pad, max_x, 0)))
+        font = (fontSize_t)(font - 1);
+
+    gfx_print(pos, font, TEXT_ALIGN_CENTER, color, "%s", text);
+}
+#endif
+
+static void _ui_drawM17RxInfo(ui_state_t *ui_state)
+{
+    if(m17LastHeard.meta_text[0] == '\0')
+        ui_state->m17_meta_text_scroll_position = 0;
+
+    #if CONFIG_SCREEN_HEIGHT > 127
+    /*
+     * Large screens: the remote station gets a "FROM" label and the big
+     * font used for the frequency, the destination and the route follow
+     * in small font.
+     *
+     *   FROM                RX      <- live, or seconds since last heard
+     *         DB2OE-12              <- 16 pt
+     *        to ALL
+     *    meta text or via link
+     */
+    static const color_t label = {250, 180, 19, 255};    // OpenRTX yellow
+    static const color_t live  = {  0, 220,  0, 255};
+    static const color_t held  = {150, 150, 150, 255};
+
+    point_t pos = layout.line1_pos;
+    gfx_print(pos, layout.line1_font, TEXT_ALIGN_LEFT, label, "FROM");
+
+    if(m17RxLive)
+    {
+        gfx_print(pos, layout.line1_font, TEXT_ALIGN_RIGHT, live, "RX");
+    }
+    else
+    {
+        long long age = (getTick() - m17LastHeard.last_tick) / 1000;
+        gfx_print(pos, layout.line1_font, TEXT_ALIGN_RIGHT, held,
+                  "%ds ago", (int) age);
+    }
+
+    // Remote callsign, big
+    pos.y = layout.line2_pos.y + 5;
+    _ui_m17PrintFit(pos, layout.line3_large_font, m17RxLive ? color_white : held,
+                    m17LastHeard.src);
+
+    char line[32];
+    pos.y = layout.line3_pos.y + 1;
+    sniprintf(line, sizeof(line), "to %s", m17LastHeard.dst);
+    _ui_m17PrintFit(pos, layout.line3_font, color_white, line);
+
+    pos.y = layout.line4_pos.y - 3;
+    if(m17LastHeard.meta_text[0] != '\0')
+    {
+        _ui_drawM17MetaText(ui_state, pos, layout.line4_font);
+    }
+    else if((m17LastHeard.link[0] != '\0') || (m17LastHeard.refl[0] != '\0'))
+    {
+        sniprintf(line, sizeof(line), "via %s %s", m17LastHeard.link,
+                  m17LastHeard.refl);
+        _ui_m17PrintFit(pos, layout.line4_font, color_white, line);
+    }
+    #else
+    // Small screens: same lines as before, now kept after the over ends
+    gfx_drawSymbol(layout.line2_pos, layout.line2_symbol_size, TEXT_ALIGN_LEFT,
+                   color_white, SYMBOL_CALL_RECEIVED);
+    gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+              color_white, "%s", m17LastHeard.dst);
+
+    gfx_drawSymbol(layout.line1_pos, layout.line1_symbol_size, TEXT_ALIGN_LEFT,
+                   color_white, SYMBOL_CALL_MADE);
+    gfx_print(layout.line1_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+              color_white, "%s", m17LastHeard.src);
+
+    if(m17LastHeard.link[0] != '\0')
+    {
+        gfx_drawSymbol(layout.line4_pos, layout.line3_symbol_size, TEXT_ALIGN_LEFT,
+                       color_white, SYMBOL_ACCESS_POINT);
+        gfx_print(layout.line4_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+                  color_white, "%s", m17LastHeard.link);
+    }
+
+    if(m17LastHeard.meta_text[0] != '\0')
+    {
+        _ui_drawM17MetaText(ui_state, layout.line3_pos, layout.line2_font);
+    }
+    else if(m17LastHeard.refl[0] != '\0')
+    {
+        gfx_drawSymbol(layout.line3_pos, layout.line4_symbol_size, TEXT_ALIGN_LEFT,
+                       color_white, SYMBOL_NETWORK);
+        gfx_print(layout.line3_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+                  color_white, "%s", m17LastHeard.refl);
+    }
+    #endif
+}
+#endif
+
 void _ui_drawModeInfo(ui_state_t* ui_state)
 {
     char bw_str[8] = { 0 };
@@ -136,69 +339,11 @@ void _ui_drawModeInfo(ui_state_t* ui_state)
         #ifdef CONFIG_M17
         case OPMODE_M17:
         {
-            // Print M17 Destination ID on line 3 of 3
             rtxStatus_t rtxStatus = *rtx_getStatus();
 
-            if(rtxStatus.lsfOk)
+            if(m17RxShown)
             {
-                // Destination address
-                gfx_drawSymbol(layout.line2_pos, layout.line2_symbol_size, TEXT_ALIGN_LEFT,
-                               color_white, SYMBOL_CALL_RECEIVED);
-
-                gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
-                          color_white, "%s", rtxStatus.M17_dst);
-
-                // Source address
-                gfx_drawSymbol(layout.line1_pos, layout.line1_symbol_size, TEXT_ALIGN_LEFT,
-                               color_white, SYMBOL_CALL_MADE);
-
-                gfx_print(layout.line1_pos, layout.line2_font, TEXT_ALIGN_CENTER,
-                          color_white, "%s", rtxStatus.M17_src);
-
-                // RF link (if present)
-                if(rtxStatus.M17_link[0] != '\0')
-                {
-                    gfx_drawSymbol(layout.line4_pos, layout.line3_symbol_size, TEXT_ALIGN_LEFT,
-                                   color_white, SYMBOL_ACCESS_POINT);
-
-                    gfx_print(layout.line4_pos, layout.line2_font, TEXT_ALIGN_CENTER,
-                              color_white, "%s", rtxStatus.M17_link);
-                }
-
-                // Meta text (if present)
-                if(rtxStatus.M17_meta_text[0] != '\0')
-                {
-                    char msg[14];
-                    
-                    // Always display current position
-                    scrollTextPeek(rtxStatus.M17_meta_text, msg, sizeof(msg),
-                                   ui_state->m17_meta_text_scroll_position);
-                    // Only advance scroll every 100ms
-                    long long now = getTick();
-                    if(now - ui_state->m17_meta_text_last_scroll_tick >= 100)
-                    {
-                        scrollTextAdvance(rtxStatus.M17_meta_text, sizeof(msg),
-                                          &ui_state->m17_meta_text_scroll_position);
-                        ui_state->m17_meta_text_last_scroll_tick = now;
-                    }
-                    gfx_print(layout.line3_pos, layout.line2_font, TEXT_ALIGN_CENTER,
-                              color_white, "%s", msg);
-                }
-                // Reflector (if present)
-                else if(rtxStatus.M17_refl[0] != '\0')
-                {                    
-                    gfx_drawSymbol(layout.line3_pos, layout.line4_symbol_size, TEXT_ALIGN_LEFT,
-                                   color_white, SYMBOL_NETWORK);
-
-                    gfx_print(layout.line3_pos, layout.line2_font, TEXT_ALIGN_CENTER,
-                              color_white, "%s", rtxStatus.M17_refl);
-                }
-                
-                // Reset scroll position when meta text becomes empty
-                if(rtxStatus.M17_meta_text[0] == '\0')
-                {
-                    ui_state->m17_meta_text_scroll_position = 0;
-                }
+                _ui_drawM17RxInfo(ui_state);
             }
             else
             {
@@ -364,12 +509,14 @@ void _ui_drawMainVFO(ui_state_t* ui_state)
 {
     gfx_clearScreen();
     _ui_drawMainTop(ui_state);
+    #ifdef CONFIG_M17
+    _ui_m17UpdateLastHeard(ui_state);
+    #endif
     _ui_drawModeInfo(ui_state);
 
     #ifdef CONFIG_M17
-    // Show VFO frequency if the OpMode is not M17 or there is no valid LSF data
-    rtxStatus_t status = *rtx_getStatus();
-    if((status.opMode != OPMODE_M17) || (status.lsfOk == false))
+    // Show VFO frequency unless the last heard M17 station is on screen
+    if(m17RxShown == false)
     #endif
         _ui_drawFrequency();
 
@@ -388,12 +535,14 @@ void _ui_drawMainMEM(ui_state_t* ui_state)
 {
     gfx_clearScreen();
     _ui_drawMainTop(ui_state);
+    #ifdef CONFIG_M17
+    _ui_m17UpdateLastHeard(ui_state);
+    #endif
     _ui_drawModeInfo(ui_state);
 
     #ifdef CONFIG_M17
-    // Show channel data if the OpMode is not M17 or there is no valid LSF data
-    rtxStatus_t status = *rtx_getStatus();
-    if((status.opMode != OPMODE_M17) || (status.lsfOk == false))
+    // Show channel data unless the last heard M17 station is on screen
+    if(m17RxShown == false)
     #endif
     {
         _ui_drawBankChannel();
