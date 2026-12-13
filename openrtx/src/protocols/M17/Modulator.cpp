@@ -11,6 +11,9 @@
 #include "protocols/M17/Utils.hpp"
 #include "protocols/M17/DSP.hpp"
 #include "interfaces/delays.h"
+#if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
+#include "drivers/tones/toneGenerator_MDx.h"
+#endif
 
 #if defined(PLATFORM_LINUX)
 #include <stdio.h>
@@ -42,6 +45,7 @@ void Modulator::init()
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     pwmComp.reset();
     basebandCold = true;
+    toneGen_holdBeepCenter(true);
     #endif
 }
 
@@ -56,6 +60,10 @@ void Modulator::terminate()
 
     // Always ensure that outgoing audio path is closed
     audioPath_release(outPath);
+
+    #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
+    toneGen_holdBeepCenter(false);
+    #endif
 
     // Deallocate memory.
     baseband_buffer.reset();
@@ -84,15 +92,16 @@ bool Modulator::start()
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     /*
      * On MDx radios the PWM baseband output reaches the modulator through an
-     * analog network that keeps its charge while the output pin is idle and
-     * high impedance between transmissions, but that starts discharged after
-     * power on or after the radio was used in another mode. Charging it up
-     * to the center level then takes a few hundred milliseconds and, if done
-     * with the carrier on, comes out as a frequency offset of up to about
-     * one outer symbol (2.4kHz) fading over the first ~400ms of the first
-     * transmission (OpenRTX issues #40 and #250). On the first transmission
-     * since init(), idle at the center level long enough for this to settle
-     * before the transmitter is keyed.
+     * analog network ending in a coupling capacitor. If the output pin was
+     * left in high impedance, the network discharges within seconds, and
+     * charging it up again to the center level comes out, with the carrier
+     * on, as a frequency offset of about 3kHz fading over a few hundred
+     * milliseconds, followed by an undershoot of a few hundred Hz (OpenRTX
+     * issues #40 and #250, measured on an RT3S with an RTL-SDR). For this
+     * reason, while in M17 mode the pin is held at the center level between
+     * transmissions, see init() and stop(). It still starts discharged when
+     * M17 mode is entered: on the first transmission since init(), idle at
+     * the center level a while more before the transmitter is keyed.
      */
     if(basebandCold)
     {
@@ -190,6 +199,8 @@ void Modulator::stop()
 
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     pwmComp.reset();
+    // The stream left the output pin in high impedance: drive it again
+    toneGen_holdBeepCenter(true);
     #endif
 }
 
