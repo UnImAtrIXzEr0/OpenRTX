@@ -154,7 +154,7 @@ void vp_announcePower(const uint32_t power, const enum vpQueueFlags flags)
 
     // Below 1W announce the power in milliwatts
     if (power < 1000lu) {
-        vp_queueInteger((int) power);
+        vp_queueInteger((int)power);
         vp_queuePrompt(PROMPT_MILLIWATTS);
         playIfNeeded(flags);
         return;
