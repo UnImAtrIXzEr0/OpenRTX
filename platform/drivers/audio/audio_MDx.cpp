@@ -12,7 +12,6 @@
 #include "hwconfig.h"
 #include "core/threads.h"
 #include "core/state.h"
-#include "core/audio_path.h"
 #include "drivers/tones/toneGenerator_MDx.h"
 #include "stm32_pwm.h"
 #include "stm32_adc.h"
@@ -70,78 +69,9 @@ static void *audio_thread(void *arg)
 
     Cx000dac_init(&C6000);
 
-    /*
-     * TEST ONLY: DAC gain sweep. 8s after power on, play a 1kHz tone on the
-     * speaker and step the DAC gain from -30 to +30 in steps of 2, 1.6s of
-     * tone and 0.4s of silence per step. Three short marker tones at gain 0
-     * come first. The sweep runs twice, then the volume knob works again.
-     */
-    unsigned long long sweepStart = now + 8000;
-    pathId sweepPath = 0;
-    bool   sweepDone = false;
-    int    lastPhase = -1;
-
     while(state.devStatus != SHUTDOWN)
     {
         Cx000dac_task();
-
-        if((sweepDone == false) && (now >= sweepStart))
-        {
-            // 0..1500ms: three markers, 300ms on, 200ms off
-            // then 2 x 31 steps of 2000ms
-            unsigned long long t = now - sweepStart;
-            int phase;
-            int8_t gain;
-            bool on;
-
-            if(t < 1500)
-            {
-                phase = (int) (t / 500);
-                gain  = 0;
-                on    = (t % 500) < 300;
-            }
-            else
-            {
-                unsigned long long ts = t - 1500;
-                int step = (int) (ts / 2000);
-                if(step >= 62)
-                {
-                    Cx000dac_stopBeep();
-                    audioPath_release(sweepPath);
-                    sweepDone = true;
-                    oldVolume = 0xFF;
-                    now += 4;
-                    sleepUntil(now);
-                    continue;
-                }
-
-                phase = 3 + step;
-                gain  = -30 + 2 * (step % 31);
-                on    = (ts % 2000) < 1600;
-            }
-
-            if(sweepPath <= 0)
-                sweepPath = audioPath_request(SOURCE_MCU, SINK_SPK,
-                                              PRIO_PROMPT);
-
-            if(on)
-            {
-                if(phase != lastPhase)
-                {
-                    C6000.setDacGain(gain);
-                    Cx000dac_startBeep(1000);
-                    lastPhase = phase;
-                }
-            }
-            else
-            {
-                C6000.setDacGain(-31);
-            }
-
-            now += 4;
-            sleepUntil(now);
-            continue;
-        }
 
         if(state.volume != oldVolume)
         {
