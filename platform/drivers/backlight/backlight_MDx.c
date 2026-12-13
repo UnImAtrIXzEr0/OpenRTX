@@ -11,8 +11,134 @@
 
 #if defined(PLATFORM_MDUV3x0) && defined(CONFIG_SCREEN_BRIGHTNESS)
 
+#if defined(CONFIG_GPS_STM32_USART3)
+#error "Backlight dimming on MD-UV3x0 needs USART3, which is assigned to the GPS"
+#endif
+
 /*
- * Interrupt-based software PWM for backlight dimming on MD-UV3x0.
+ * Hardware backlight dimming for MD-UV3x0.
+ *
+ * The backlight control pin (PD8) is not connected to any timer output compare
+ * channel, but its alternate function 7 is the TX line of USART3. The USART is
+ * used as a PWM generator: one 9-bit word is sent over and over by DMA1
+ * Stream 3 (channel 4, USART3_TX) in circular mode, with no CPU involvement.
+ *
+ * Every frame is 11 bits long: a start bit (low), nine data bits sent LSB
+ * first and a stop bit (high). Setting the (k - 1) most significant data bits
+ * gives a single high pulse of k bits right before the next start bit, that
+ * is a duty cycle of k/11 with k = 1 ... 10. Fully off and fully on are done
+ * by driving the pin as a plain GPIO with the USART stopped.
+ *
+ * USART3 is clocked by APB1 (42MHz): BRR = 159 gives 264.15kbit/s, that is a
+ * PWM frequency of 24.01kHz. This is above the audio band, unlike the 256Hz
+ * software PWM used before, which was heard as a continuous tone. It is also
+ * three times the 8kHz audio sample rate within 14Hz, so any ripple reaching
+ * the microphone ADC folds down to a few hertz instead of an audible tone.
+ */
+
+#define BKLIGHT_USART_BRR   159U
+#define BKLIGHT_PWM_STEPS   11U
+
+static volatile uint16_t pwmWord = 0;
+
+static void pwm_start()
+{
+    if((USART3->CR1 & USART_CR1_UE) != 0)
+        return;
+
+    DMA1_Stream3->CR = 0;
+    while((DMA1_Stream3->CR & DMA_SxCR_EN) != 0) ;
+
+    DMA1->LIFCR = DMA_LIFCR_CFEIF3  | DMA_LIFCR_CDMEIF3
+                | DMA_LIFCR_CTEIF3  | DMA_LIFCR_CHTIF3
+                | DMA_LIFCR_CTCIF3;
+
+    DMA1_Stream3->PAR  = (uint32_t) &(USART3->DR);
+    DMA1_Stream3->M0AR = (uint32_t) &pwmWord;
+    DMA1_Stream3->NDTR = 1;
+    DMA1_Stream3->FCR  = 0;                 /* Direct mode                */
+    DMA1_Stream3->CR   = DMA_SxCR_CHSEL_2   /* Channel 4: USART3_TX       */
+                       | DMA_SxCR_MSIZE_0   /* 16 bit memory reads        */
+                       | DMA_SxCR_PSIZE_0   /* 16 bit peripheral writes   */
+                       | DMA_SxCR_CIRC      /* Repeat forever             */
+                       | DMA_SxCR_DIR_0     /* Memory to peripheral       */
+                       | DMA_SxCR_EN;
+
+    USART3->BRR = BKLIGHT_USART_BRR;
+    USART3->CR2 = 0;                        /* One stop bit               */
+    USART3->CR3 = USART_CR3_DMAT;           /* TX requests go to the DMA  */
+    USART3->CR1 = USART_CR1_UE              /* 9 data bits, no parity     */
+                | USART_CR1_M
+                | USART_CR1_TE;
+
+    gpio_setMode(LCD_BKLIGHT, ALTERNATE | ALTERNATE_FUNC(7));
+}
+
+static void pwm_stop()
+{
+    /* Hand the pin back to the GPIO first, its level has already been set */
+    gpio_setMode(LCD_BKLIGHT, OUTPUT);
+
+    USART3->CR1 = 0;
+    USART3->CR3 = 0;
+    DMA1_Stream3->CR = 0;
+}
+
+void backlight_init()
+{
+    gpio_clearPin(LCD_BKLIGHT);
+    gpio_setMode(LCD_BKLIGHT, OUTPUT);
+
+    RCC->AHB1ENR |= RCC_AHB1ENR_DMA1EN;
+    RCC->APB1ENR |= RCC_APB1ENR_USART3EN;
+    __DSB();
+}
+
+void backlight_terminate()
+{
+    gpio_clearPin(LCD_BKLIGHT);
+    pwm_stop();
+
+    RCC->APB1ENR &= ~RCC_APB1ENR_USART3EN;
+    __DSB();
+}
+
+/*
+ * This function is defined in display.h
+ */
+void display_setBacklightLevel(uint8_t level)
+{
+    if(level == 0)
+    {
+        gpio_clearPin(LCD_BKLIGHT);
+        pwm_stop();
+        return;
+    }
+
+    if(level >= 100)
+    {
+        gpio_setPin(LCD_BKLIGHT);
+        pwm_stop();
+        return;
+    }
+
+    /* Number of high bits per frame, 1 to 10 */
+    uint32_t high = ((level * BKLIGHT_PWM_STEPS) + 50) / 100;
+    if(high < 1)
+        high = 1;
+    if(high > BKLIGHT_PWM_STEPS - 1)
+        high = BKLIGHT_PWM_STEPS - 1;
+
+    pwmWord = (0x1FFU << (BKLIGHT_PWM_STEPS - 1 - high)) & 0x1FFU;
+    pwm_start();
+}
+
+#else /* PLATFORM_MDUV3x0 && CONFIG_SCREEN_BRIGHTNESS */
+
+#if defined(PLATFORM_DM1701) && defined(CONFIG_SCREEN_BRIGHTNESS)
+
+/*
+ * Interrupt-based software PWM for backlight dimming on DM-1701.
  * On this family of devices the GPIO for backlight control is not connected to
  * any of the available timer compare output channels, thus making impossible to
  * implement an hardware-based PWM.
@@ -145,3 +271,5 @@ void display_setBacklightLevel(uint8_t level)
     }
     #endif
 }
+
+#endif /* PLATFORM_MDUV3x0 && CONFIG_SCREEN_BRIGHTNESS */
