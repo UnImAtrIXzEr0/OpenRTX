@@ -157,6 +157,18 @@ void Modulator::stop()
     if(txRunning == false)
         return;
 
+    /*
+     * Send one more block with no symbols in it before stopping: it carries
+     * the tail of the filters on the last symbols and then the center level.
+     * The stream stops at the end of the block being played, and the
+     * transmitter is switched off right after that, but the RF output lags
+     * the baseband: without this, the transmission was cut about 8ms before
+     * the end of the last frame (OpenRTX issue #251, on the MD-UV380).
+     */
+    symbols.fill(0);
+    symbolsToBaseband();
+    sendBaseband();
+
     audioStream_stop(outStream);
     txRunning  = false;
     idleBuffer = baseband_buffer.get();
