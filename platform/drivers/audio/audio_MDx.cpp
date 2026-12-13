@@ -110,7 +110,7 @@ static void *audio_thread(void *arg)
                     audioPath_release(sweepPath);
                     sweepDone = true;
                     oldVolume = 0xFF;
-                    now += 1;
+                    now += 4;
                     sleepUntil(now);
                     continue;
                 }
@@ -138,7 +138,7 @@ static void *audio_thread(void *arg)
                 C6000.setDacGain(-31);
             }
 
-            now += 1;
+            now += 4;
             sleepUntil(now);
             continue;
         }
