@@ -185,13 +185,24 @@ void radio_enableTx()
     C6000.setModOffset(txModBias);
     at1846s.setFrequency(config->txFrequency);
 
-    // Constrain output power between 1W and 5W.
+    // The APC voltage is the set point of a closed loop which regulates the
+    // supply current of the PA chain (0.39 ohm sense resistor + NJM2904), so
+    // the output power is roughly proportional to it. The factory calibration
+    // gives the set points for 1W (txpwr_lo) and 5W (txpwr_hi): between them
+    // the set point is interpolated linearly. Below 1W the same straight line
+    // is extended towards its zero-power intercept. PA efficiency drops at low
+    // current, so the real output there is at or below the requested value.
     float power  = static_cast < float >(config->txPower) / 1000.0f;
-          power  = std::max(std::min(power, 5.0f), 1.0f);
+          power  = std::max(std::min(power, 5.0f), 0.0f);
     float pwrHi  = static_cast< float >(txpwr_hi);
     float pwrLo  = static_cast< float >(txpwr_lo);
     float apc    = pwrLo + (pwrHi - pwrLo)/4.0f*(power - 1.0f);
-    DAC->DHR12L1 = static_cast< uint8_t >(apc) * 0xFF;
+          apc    = std::max(std::min(apc, 255.0f), 0.0f);
+
+    // Use the full 12 bit DAC resolution instead of truncating the set point
+    // to 8 bit: near the bottom of the range one 8 bit step is worth tens of
+    // mW of output power.
+    DAC->DHR12L1 = static_cast< uint16_t >(apc * 256.0f) & 0xFFF0;
 
     switch(config->opMode)
     {

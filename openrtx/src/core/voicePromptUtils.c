@@ -152,6 +152,14 @@ void vp_announcePower(const uint32_t power, const enum vpQueueFlags flags)
         vp_queuePrompt(PROMPT_POWER);
     }
 
+    // Below 1W announce the power in milliwatts
+    if (power < 1000lu) {
+        vp_queueInteger((int)power);
+        vp_queuePrompt(PROMPT_MILLIWATTS);
+        playIfNeeded(flags);
+        return;
+    }
+
     // Compute x.y format avoiding to pull in floating point math.
     // Remember that power is expressed in mW!
     char buffer[16] = "\0";

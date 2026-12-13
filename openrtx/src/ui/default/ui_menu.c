@@ -1309,7 +1309,14 @@ bool _ui_drawMacroMenu(ui_state_t* ui_state)
     unsigned int power_int = (last_state.channel.power / 1000);
     unsigned int power_dec = (last_state.channel.power % 1000) / 100;
 
-    if (power_dec == 0)
+    if (last_state.channel.power < 1000)
+    {
+        // Below 1W print the power in mW (i.e "500mW")
+        gfx_print(pos_2, layout.top_font - 1, TEXT_ALIGN_RIGHT,
+                  color_white, "%umW",
+                  (unsigned int) last_state.channel.power);
+    }
+    else if (power_dec == 0)
     {
         // Print power output as an integer without a decimal (i.e "5W")
         gfx_print(pos_2, layout.top_font, TEXT_ALIGN_RIGHT,

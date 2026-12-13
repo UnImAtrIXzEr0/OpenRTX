@@ -53,6 +53,9 @@ extern const struct Adc adc1;
 /* Device supports M17 mode */
 #define CONFIG_M17
 
+/* TX power can be set below 1W (APC set point extrapolated below the 1W cal) */
+#define CONFIG_TX_PWR_SUB_1W
+
 /*
  * Microphone audio input.
  *
