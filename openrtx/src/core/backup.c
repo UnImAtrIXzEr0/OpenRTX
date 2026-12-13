@@ -6,8 +6,10 @@
 
 #include "core/backup.h"
 #include "core/xmodem.h"
+#include "core/nvmem_device.h"
 #include <string.h>
-#include "drivers/NVM/W25Qx.h"
+
+extern const struct nvmDevice eflash;
 
 #if defined(PLATFORM_GD77) || defined(PLATFORM_DM1801)
 static const size_t EFLASH_SIZE = 1024*1024;    // 1 MB
@@ -15,45 +17,40 @@ static const size_t EFLASH_SIZE = 1024*1024;    // 1 MB
 static const size_t EFLASH_SIZE = 16*1024*1024; // 16 MB
 #endif
 
-size_t  memAddr = 0;
+static const size_t SECTOR_SIZE = 4096;
+
+static size_t memAddr = 0;
 
 static int getDataCallback(uint8_t *ptr, size_t size)
 {
     if((memAddr + size) > EFLASH_SIZE) return -1;
-    W25Qx_readData(memAddr, ptr, size);
+    if(nvm_devRead(&eflash, memAddr, ptr, size) < 0) return -1;
     memAddr += size;
     return 0;
 }
 
 static void writeDataCallback(uint8_t *ptr, size_t size)
 {
-    // Trigger sector erase on each 4kB address boundary
-    if((memAddr % 0x1000) == 0)
-    {
-        W25Qx_erase(memAddr, 0x1000);
-    }
+    if((memAddr + size) > EFLASH_SIZE) return;
 
-    for(size_t written = 0; written < size; )
-    {
-        size_t toWrite = size - written;
-        if(toWrite > 256) toWrite = 256;
-        W25Qx_writePage(memAddr, ptr, toWrite);
-        written += toWrite;
-        memAddr += toWrite;
-        ptr     += toWrite;
-    }
+    // Erase each 4kB sector before writing its first byte
+    size_t firstSector = (memAddr + SECTOR_SIZE - 1) / SECTOR_SIZE;
+    size_t endSector   = (memAddr + size + SECTOR_SIZE - 1) / SECTOR_SIZE;
+    for(size_t sec = firstSector; sec < endSector; sec++)
+        nvm_devErase(&eflash, sec * SECTOR_SIZE, SECTOR_SIZE);
+
+    nvm_devWrite(&eflash, memAddr, ptr, size);
+    memAddr += size;
 }
 
 void eflash_dump()
 {
     memAddr = 0;
-    W25Qx_wakeup();
     xmodem_sendData(EFLASH_SIZE, getDataCallback);
 }
 
 void eflash_restore()
 {
     memAddr = 0;
-    W25Qx_wakeup();
     xmodem_receiveData(EFLASH_SIZE, writeDataCallback);
 }

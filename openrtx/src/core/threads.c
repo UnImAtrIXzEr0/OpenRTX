@@ -172,6 +172,21 @@ void *main_thread(void *arg)
         // Run state update task
         state_task();
 
+        #if defined(CONFIG_EFLASH_BACKUP)
+        // Flash backup or restore requested from the menu: the RTX thread
+        // has stopped, run the transfer and restart the radio afterwards so
+        // that a restored codeplug and settings are loaded.
+        if(state.backup_eflash || state.restore_eflash)
+        {
+            if(state.restore_eflash)
+                eflash_restore();
+            else
+                eflash_dump();
+
+            NVIC_SystemReset();
+        }
+        #endif
+
         // Run this loop once every 5ms
         time += 5;
         sleepUntil(time);
