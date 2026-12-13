@@ -159,6 +159,9 @@ const char *display_items[] =
     "Contrast",
 #endif
     "Timer",
+#ifdef CONFIG_SCREEN_BRIGHTNESS
+    "Standby Lvl",
+#endif
     "Battery Icon"
 };
 
@@ -298,6 +301,17 @@ static bool layout_ready = false;
 static bool redraw_needed = true;
 
 static bool standby = false;
+
+// True if the screen stays lit, and thus has to be redrawn, while in standby
+static inline bool _ui_standbyScreenOn()
+{
+#ifdef CONFIG_SCREEN_BRIGHTNESS
+    return state.settings.standbyBright != 0;
+#else
+    return false;
+#endif
+}
+
 static long long last_event_tick = 0;
 
 // UI event queue
@@ -763,6 +777,17 @@ static void _ui_changeBrightness(int variation)
 
     display_setBacklightLevel(state.settings.brightness);
 }
+
+static void _ui_changeStandbyBrightness(int variation)
+{
+    int level = state.settings.standbyBright + variation;
+
+    // 0 turns the backlight off in standby, as without this setting
+    if(level < 0)   level = 0;
+    if(level > 100) level = 100;
+
+    state.settings.standbyBright = level;
+}
 #endif
 
 #ifdef CONFIG_SCREEN_CONTRAST
@@ -882,8 +907,18 @@ static void _ui_enterStandby()
         return;
 
     standby = true;
+
+#ifdef CONFIG_SCREEN_BRIGHTNESS
+    // With a standby backlight level the screen stays readable, keep it updated
+    uint8_t level = state.settings.standbyBright;
+    if(level == 0)
+        redraw_needed = false;
+
+    display_setBacklightLevel(level);
+#else
     redraw_needed = false;
     display_setBacklightLevel(0);
+#endif
 }
 
 static bool _ui_exitStandby(long long now)
@@ -1414,9 +1449,10 @@ void ui_updateFSM(bool *sync_rtx)
     evQueue_rdPos   = newTail;
 
     // There is some event to process, we need an UI redraw.
-    // UI redraw request is cancelled if we're in standby mode.
+    // UI redraw request is cancelled if we're in standby mode with the
+    // backlight off.
     redraw_needed = true;
-    if(standby) redraw_needed = false;
+    if(standby && !_ui_standbyScreenOn()) redraw_needed = false;
 
     // Check if battery has enough charge to operate.
     // Check is skipped if there is an ongoing transmission, since the voltage
@@ -2143,6 +2179,13 @@ void ui_updateFSM(bool *sync_rtx)
                             _ui_changeTimer(-1);
                             vp_announceDisplayTimer();
                             break;
+#ifdef CONFIG_SCREEN_BRIGHTNESS
+                        case D_STANDBY:
+                            _ui_changeStandbyBrightness(-5);
+                            vp_announceSettingsInt(&currentLanguage->brightness, queueFlags,
+                                                   state.settings.standbyBright);
+                            break;
+#endif
                         case D_BATTERY:
                             state.settings.showBatteryIcon = !state.settings.showBatteryIcon;
                             break;
@@ -2173,6 +2216,13 @@ void ui_updateFSM(bool *sync_rtx)
                             _ui_changeTimer(+1);
                             vp_announceDisplayTimer();
                             break;
+#ifdef CONFIG_SCREEN_BRIGHTNESS
+                        case D_STANDBY:
+                            _ui_changeStandbyBrightness(+5);
+                            vp_announceSettingsInt(&currentLanguage->brightness, queueFlags,
+                                                   state.settings.standbyBright);
+                            break;
+#endif
                         default:
                             state.ui_screen = SETTINGS_DISPLAY;
                     }

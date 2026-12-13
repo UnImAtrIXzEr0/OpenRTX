@@ -275,6 +275,16 @@ int _ui_getDisplayValueName(char *buf, uint8_t max_len, uint8_t index)
             sniprintf(buf, max_len, "%s",
                      display_timer_values[last_state.settings.display_timer]);
             return 0;
+#ifdef CONFIG_SCREEN_BRIGHTNESS
+        case D_STANDBY:
+            if(last_state.settings.standbyBright == 0)
+            {
+                sniprintf(buf, max_len, "%s", currentLanguage->off);
+                return 0;
+            }
+            value = last_state.settings.standbyBright;
+            break;
+#endif
         case D_BATTERY:
             sniprintf(buf, max_len, "%s",
                      (last_state.settings.showBatteryIcon) ?

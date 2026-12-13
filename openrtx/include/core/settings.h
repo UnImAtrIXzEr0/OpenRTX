@@ -96,7 +96,8 @@ struct settings
              gpsSetTime      : 1,  ///< Use GPS to ajust RTC time
              m17_can_rx      : 1,  ///< Check M17 CAN on RX
              showBatteryIcon : 1,  ///< Battery display true: icon, false: percentage
-             _reserved       : 19; ///< Reserved for future use, keep set to 0
+             standbyBright   : 7,  ///< Backlight level in standby, 0 = off
+             _reserved       : 12; ///< Reserved for future use, keep set to 0
 }
 __attribute__((packed));
 
@@ -119,6 +120,7 @@ static const struct settings default_settings =
     false,                        // Don't update RTC with GPS
     false,                        // Do not check M17 CAN on RX
     false,                        // No battery icon
+    0,                            // Backlight off in standby
     0,                            // not used
 };
 

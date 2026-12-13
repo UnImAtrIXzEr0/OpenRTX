@@ -20,9 +20,7 @@
 #include "drivers/GPS/gps_stm32.h"
 #include "core/gps.h"
 
-#ifdef CONFIG_SCREEN_BRIGHTNESS
 #include "drivers/backlight/backlight.h"
-#endif
 
 mduv3x0Calib_t calibration;
 static hwInfo_t hwInfo;
@@ -52,6 +50,7 @@ void platform_init()
     rtc_init();                      /* Initialise RTC                         */
     chSelector_init();               /* Initialise channel selector handler    */
     audio_init();                    /* Initialise audio management module     */
+    backlight_init();                /* Initialise backlight driver            */
 }
 
 void platform_terminate()
@@ -61,6 +60,7 @@ void platform_terminate()
     gpio_clearPin(RED_LED);
 
     /* Shut down all the modules */
+    backlight_terminate();
     adcStm32_terminate(&adc1);
     gpsStm32_terminate();
     nvm_terminate();

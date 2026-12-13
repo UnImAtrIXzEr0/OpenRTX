@@ -116,6 +116,9 @@ enum displayItems
     D_CONTRAST,
 #endif
     D_TIMER,
+#ifdef CONFIG_SCREEN_BRIGHTNESS
+    D_STANDBY,
+#endif
     D_BATTERY
 };
 
