@@ -14,7 +14,7 @@
  *
  * Colour targets with at least 160x128 pixels show the M17 logo on a grey
  * vignette panel at the top, the OpenRTX logo below it, a small
- * "mod by DB2OE" line and the callsign at the bottom. Other targets keep the
+ * "DB2OE Edition" line and the callsign at the bottom. Other targets keep the
  * stock splash screen.
  */
 
@@ -110,7 +110,7 @@ static void ui_drawCustomSplash(void)
     gfx_print(logo_orig, FONT_SIZE_12PT, TEXT_ALIGN_CENTER, logo_color,
               "O P N R T X");
     gfx_print(by_orig, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, by_color,
-              "mod by DB2OE");
+              "DB2OE Edition");
     gfx_print(call_orig, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, call_color,
               state.settings.callsign);
 }
