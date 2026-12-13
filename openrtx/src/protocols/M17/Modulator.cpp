@@ -10,6 +10,7 @@
 #include "protocols/M17/Modulator.hpp"
 #include "protocols/M17/Utils.hpp"
 #include "protocols/M17/DSP.hpp"
+#include "interfaces/delays.h"
 
 #if defined(PLATFORM_LINUX)
 #include <stdio.h>
@@ -40,6 +41,7 @@ void Modulator::init()
     txRunning       = false;
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     pwmComp.reset();
+    basebandCold = true;
     #endif
 }
 
@@ -77,6 +79,26 @@ bool Modulator::start()
         return false;
 
     idleBuffer = outputStream_getIdleBuffer(outStream);
+    #endif
+
+    #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
+    /*
+     * On MDx radios the PWM baseband output reaches the modulator through an
+     * analog network that keeps its charge while the output pin is idle and
+     * high impedance between transmissions, but that starts discharged after
+     * power on or after the radio was used in another mode. Charging it up
+     * to the center level then takes a few hundred milliseconds and, if done
+     * with the carrier on, comes out as a frequency offset of up to about
+     * one outer symbol (2.4kHz) fading over the first ~400ms of the first
+     * transmission (OpenRTX issues #40 and #250). On the first transmission
+     * since init(), idle at the center level long enough for this to settle
+     * before the transmitter is keyed.
+     */
+    if(basebandCold)
+    {
+        sleepFor(0, 500);
+        basebandCold = false;
+    }
     #endif
 
     lateCount = 0;

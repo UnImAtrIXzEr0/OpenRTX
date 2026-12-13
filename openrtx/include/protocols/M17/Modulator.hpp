@@ -125,6 +125,7 @@ private:
 
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     PwmCompensator pwmComp;
+    bool           basebandCold;    ///< Output network not charged yet
     #endif
 };
 
