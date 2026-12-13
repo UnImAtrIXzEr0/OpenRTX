@@ -466,6 +466,17 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         modulator.sendPreamble();
         modulator.sendFrame(m17Frame);
 
+        // The encoder ran during the 200ms of preamble and LSF, filling its
+        // four frame queue. From here on two frames are taken every 40ms,
+        // just after a baseband block boundary, while the encoder adds one
+        // every 20ms on the same timebase. Taken from a full queue, a frame
+        // added a little early, by scheduling jitter, finds the queue still
+        // full and the oldest one is dropped. Drop one now instead, so the
+        // queue holds three frames at each boundary: one frame of margin
+        // against both early and late encoder output.
+        uint8_t discard[8];
+        codec_popFrame(discard, false);
+
         // Count glitches from here on: the encoder queue overflowed during
         // the 200ms of preamble and LSF, but those frames never reach the air
         txLateBlocks = modulator.lateBlocks();
