@@ -204,6 +204,17 @@ void radio_enableTx()
     // mW of output power.
     DAC->DHR12L1 = static_cast< uint16_t >(apc * 256.0f) & 0xFFF0;
 
+    // MEASUREMENT BUILD ONLY: a power setting of 0..15 "mW" means APC set
+    // point 0 and AT1846S PA drive (reg 0x0A[14:11]) = that value. Every
+    // other setting uses full drive (15, the value written at init).
+    uint8_t paDrive = 15;
+    if(config->txPower <= 15)
+    {
+        paDrive      = static_cast< uint8_t >(config->txPower);
+        DAC->DHR12L1 = 0;
+    }
+    at1846s.setPaDrive(paDrive);
+
     switch(config->opMode)
     {
         case OPMODE_FM:
