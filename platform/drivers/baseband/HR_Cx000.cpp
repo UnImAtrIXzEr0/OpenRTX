@@ -29,17 +29,7 @@ void HR_Cx000< C6000_SpiOpModes >::setDacGain(int8_t gain)
         return;
     }
 
-    /*
-     * Register 0x37 is sign-magnitude, not two's complement (HR_C6000
-     * datasheet, register table, "mcu_control_shift"): bit 7 enables the
-     * change, bit 6 selects louder (1) or quieter (0) and bits 4:0 give the
-     * size of the change in 1.5dB steps.
-     */
-    uint8_t magnitude = (gain < 0) ? -gain : gain;
-    if(magnitude > 31)
-        magnitude = 31;
-
-    uint8_t value = 0x80 | magnitude;
+    uint8_t value = 0x80 | (((uint8_t) gain) & 0x1F);
     if(gain > 0)
         value |= 0x40;
 
