@@ -206,9 +206,9 @@ void radio_enableTx()
     }
     else
     {
-        // Knee region: 0.3W was measured (0.28-0.31W, once 0.58W) with the
-        // set point of the uncorrected 0.1W line. Interpolate between that
-        // point and the corrected 0.5W point, nothing below 0.3W.
+        // Knee region: the set point of the uncorrected 0.1W line measured
+        // 0.28W and 0.58W, slightly lower set points 0.28-0.31W. Use it for
+        // 0.3W, interpolate up to the corrected 0.5W point, nothing below.
         static constexpr float knee = 0.1f;
         static constexpr float p05  = (0.5f - pwrOffs) / pwrGain;
         power = std::max(power, 0.3f);
