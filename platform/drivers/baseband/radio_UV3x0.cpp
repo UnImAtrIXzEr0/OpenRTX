@@ -190,8 +190,8 @@ void radio_enableTx()
     // the output power is roughly proportional to it. The factory calibration
     // gives the set points for 1W (txpwr_lo) and 5W (txpwr_hi): between them
     // the set point is interpolated linearly, and the same line is extended
-    // down to 0.5W. Below about 0.5W the PA output becomes steep and not
-    // repeatable (APC 0 switches the PA off), so lower powers are clamped.
+    // down to 0.5W. Below that the PA output becomes steep (APC 0 switches the
+    // PA off), the lowest usable point is about 0.3W.
     //
     // Measured on an RT3S at 435MHz, the factory calibration delivers
     // P_out = 0.05W + 0.86 * P_cal (0.86-0.96W at "1W", 4.2-4.5W at "5W").
@@ -199,9 +199,21 @@ void radio_enableTx()
     static constexpr float pwrOffs = 0.05f;
     static constexpr float pwrGain = 0.86f;
     float power  = static_cast < float >(config->txPower) / 1000.0f;
-          power  = std::max(power, 0.5f);
-          power  = (power - pwrOffs) / pwrGain;
-          power  = std::min(power, 5.0f);
+    if(power >= 0.5f)
+    {
+        power = (power - pwrOffs) / pwrGain;
+        power = std::min(power, 5.0f);
+    }
+    else
+    {
+        // Knee region: 0.3W was measured (0.28-0.31W, once 0.58W) with the
+        // set point of the uncorrected 0.1W line. Interpolate between that
+        // point and the corrected 0.5W point, nothing below 0.3W.
+        static constexpr float knee = 0.1f;
+        static constexpr float p05  = (0.5f - pwrOffs) / pwrGain;
+        power = std::max(power, 0.3f);
+        power = knee + (p05 - knee) * (power - 0.3f) / 0.2f;
+    }
     float pwrHi  = static_cast< float >(txpwr_hi);
     float pwrLo  = static_cast< float >(txpwr_lo);
     float apc    = pwrLo + (pwrHi - pwrLo)/4.0f*(power - 1.0f);
