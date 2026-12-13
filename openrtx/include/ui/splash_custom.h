@@ -13,8 +13,9 @@
  * hook or make UI_CUSTOM_SPLASH undefined.
  *
  * Colour targets with at least 160x128 pixels show the M17 logo on a grey
- * vignette panel at the top, the OpenRTX logo below it, a small "by DB2OE" line and the callsign at the
- * bottom. Other targets keep the stock splash screen.
+ * vignette panel at the top, the OpenRTX logo below it, a small
+ * "mod by DB2OE" line and the callsign at the bottom. Other targets keep the
+ * stock splash screen.
  */
 
 #ifndef SPLASH_CUSTOM_H
@@ -108,7 +109,8 @@ static void ui_drawCustomSplash(void)
     ui_drawM17Logo(m17_orig);
     gfx_print(logo_orig, FONT_SIZE_12PT, TEXT_ALIGN_CENTER, logo_color,
               "O P N R T X");
-    gfx_print(by_orig, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, by_color, "by DB2OE");
+    gfx_print(by_orig, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, by_color,
+              "mod by DB2OE");
     gfx_print(call_orig, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, call_color,
               state.settings.callsign);
 }
