@@ -50,6 +50,9 @@ static pthread_cond_t wakeup_cond = PTHREAD_COND_INITIALIZER;
 static uint8_t readPos;
 static uint8_t writePos;
 static uint8_t numElements;
+static uint32_t droppedFrames;
+static uint32_t clippedFrames;
+static uint32_t underruns;
 static uint64_t dataBuffer[BUF_SIZE];
 
 static void *encodeFunc(void *arg);
@@ -112,6 +115,21 @@ bool codec_running()
     return running;
 }
 
+uint32_t codec_droppedFrames()
+{
+    return droppedFrames;
+}
+
+uint32_t codec_clippedFrames()
+{
+    return clippedFrames;
+}
+
+uint32_t codec_underruns()
+{
+    return underruns;
+}
+
 bool codec_queueEmpty(const pathId path)
 {
     if ((running == false) || (audioPath != path))
@@ -160,8 +178,10 @@ int codec_pushFrame(const uint8_t *frame, const bool blocking)
     memcpy(&element, frame, 8);
 
     // No space available and non-blocking call: return
-    if ((numElements >= BUF_SIZE) && (blocking == false))
+    if ((numElements >= BUF_SIZE) && (blocking == false)) {
+        droppedFrames += 1;
         return -EAGAIN;
+    }
 
     // Blocking call: wait until there is some free space
     pthread_mutex_lock(&data_mutex);
@@ -224,6 +244,7 @@ static void *encodeFunc(void *arg)
         // (one half of the double-buffered DMA transfer).  Decimate
         // by CONFIG_MIC_OVERSAMPLE.
         size_t outIdx = 0;
+        bool clipped = false;
         for (size_t i = 0; i < audio.len; i++) {
             int16_t sample = audio.data[i];
 
@@ -233,8 +254,15 @@ static void *encodeFunc(void *arg)
 #endif
 
             sample = dsp_dcBlockFilter(&dcBlock, sample);
-            audio.data[outIdx++] = s16_mulSat(sample, CONFIG_MIC_GAIN);
+            sample = s16_mulSat(sample, CONFIG_MIC_GAIN);
+            if ((sample == INT16_MAX) || (sample == INT16_MIN))
+                clipped = true;
+
+            audio.data[outIdx++] = sample;
         }
+
+        if (clipped)
+            clippedFrames += 1;
 
         // CODEC2 encodes 160 speech samples (20 ms), into 8 bytes: here we
         // write the new encoded data into a buffer of 16 bytes, writing the
@@ -248,6 +276,7 @@ static void *encodeFunc(void *arg)
         // If buffer is full erase the oldest frame
         if (numElements >= BUF_SIZE) {
             readPos = (readPos + 1) % BUF_SIZE;
+            droppedFrames += 1;
         }
 
         dataBuffer[writePos] = frame;
@@ -306,6 +335,20 @@ static void *decodeFunc(void *arg)
     // noises at speaker output. Behaviour observed on both Module17 and MD-UV380
     outputStream_sync(oStream, false);
 
+    /*
+     * Received frames come in pairs every 40ms, at the end of the demodulator
+     * block that completed them, while frames are taken out on the 20ms grid
+     * of the output stream. Starting playback right on the first pair leaves
+     * no margin: if the next pair lands just after the third frame was due,
+     * the queue runs empty and 20ms of silence are cut into the speech.
+     * Play one more 20ms block of silence first, to start with one frame of
+     * margin. The queue then holds between one and three frames.
+     */
+    outputStream_sync(oStream, false);
+
+    bool gap = false;
+    bool hadData = false;
+
     while (reqStop == false) {
         // Invalid path, quit
         if (audioPath_getStatus(oPath) != PATH_OPEN)
@@ -332,6 +375,18 @@ static void *decodeFunc(void *arg)
         stream_sample_t *audioBuf = outputStream_getIdleBuffer(oStream);
         if (audioBuf == NULL)
             break;
+
+        // A gap followed by more data, within one stream, is an underrun:
+        // the gap played silence in the middle of the speech.
+        if (newData) {
+            if (gap)
+                underruns += 1;
+
+            gap = false;
+            hadData = true;
+        } else if (hadData) {
+            gap = true;
+        }
 
         if (newData) {
             codec2_decode(codec2, audioBuf, ((uint8_t *)&frame));
@@ -398,6 +453,9 @@ static bool startThread(const pathId path, void *(*func)(void *),
     readPos = 0;
     writePos = 0;
     numElements = 0;
+    droppedFrames = 0;
+    clippedFrames = 0;
+    underruns = 0;
     reqStop = false;
 
     pthread_attr_init(&codecAttr);

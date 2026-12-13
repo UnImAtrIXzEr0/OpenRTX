@@ -20,6 +20,7 @@ static const struct PwmChannelCfg *config;                                      
 static struct streamCtx     *context;                                               // Current stream context
 static StreamHandler         stream(Dma1_Stream2::init(10, DataSize::_16BIT, 1));   // DMA stream handler
 static Timer                 tim(TIM7_BASE);                                        // Trigger timebase
+static int16_t              *lastIdle;                                              // Idle half last handed out
 
 
 /**
@@ -100,6 +101,7 @@ static int stm32pwm_start(const uint8_t instance, const void *cfg,
     if(ctx->bufMode == BUF_CIRC_DOUBLE)
         circ = true;
 
+    lastIdle = NULL;
     stream.start(config->pwmReg, ctx->buffer, ctx->bufSize, circ);
     config->startCbk();
 
@@ -115,6 +117,12 @@ static int stm32pwm_idleBuf(struct streamCtx *ctx, stream_sample_t **buf)
 {
     *buf = reinterpret_cast< stream_sample_t *>(stream.idleBuf());
 
+    // Keep the first half handed out since the last sync: it is the one the
+    // caller is filling, even if it asks again later to check whether it is
+    // still idle.
+    if(lastIdle == NULL)
+        lastIdle = *buf;
+
     return ctx->bufSize/2;
 }
 
@@ -122,9 +130,22 @@ static int stm32pwm_sync(struct streamCtx *ctx, uint8_t dirty)
 {
     if((ctx->bufMode == BUF_CIRC_DOUBLE) && (dirty != 0))
     {
-        void *ptr = stream.idleBuf();
-        S16toU8(reinterpret_cast< int16_t *>(ptr), ctx->bufSize/2);
+        /*
+         * Convert the half the caller was given and has just filled, not the
+         * half that is idle now: if the caller was late and the DMA already
+         * moved on, these are not the same, and converting the idle half
+         * would leave raw int16_t samples in the half being played (full
+         * scale pulses on the PWM output) while converting the previous,
+         * already converted, block a second time.
+         */
+        int16_t *ptr = lastIdle;
+        if(ptr == NULL)
+            ptr = reinterpret_cast< int16_t *>(stream.idleBuf());
+
+        S16toU8(ptr, ctx->bufSize/2);
     }
+
+    lastIdle = NULL;
 
    bool ok = stream.sync();
    if(ok) return 0;

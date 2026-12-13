@@ -185,13 +185,56 @@ void radio_enableTx()
     C6000.setModOffset(txModBias);
     at1846s.setFrequency(config->txFrequency);
 
-    // Constrain output power between 1W and 5W.
+    // The APC voltage is the set point of a closed loop which regulates the
+    // supply current of the PA chain (0.39 ohm sense resistor + NJM2904), so
+    // the output power is roughly proportional to it. The factory calibration
+    // gives the set points for 1W (txpwr_lo) and 5W (txpwr_hi): between them
+    // the set point is interpolated linearly, and the same line is extended
+    // down to 0.5W. Below that the PA output becomes steep (APC 0 switches the
+    // PA off), the lowest usable point is about 0.3W.
+    //
+    // Measured on an RT3S at 435MHz, the factory calibration delivers
+    // P_out = 0.05W + 0.86 * P_cal (0.86-0.96W at "1W", 4.2-4.5W at "5W").
+    // Correct for that, but never set the loop above the factory 5W point.
+    static constexpr float pwrOffs = 0.05f;
+    static constexpr float pwrGain = 0.86f;
     float power  = static_cast < float >(config->txPower) / 1000.0f;
-          power  = std::max(std::min(power, 5.0f), 1.0f);
+    if(power >= 0.5f)
+    {
+        power = (power - pwrOffs) / pwrGain;
+        power = std::min(power, 5.0f);
+    }
+    else
+    {
+        // Knee region: the set point of the uncorrected 0.1W line measured
+        // 0.28W and 0.58W, slightly lower set points 0.28-0.31W. Use it for
+        // 0.3W, interpolate up to the corrected 0.5W point, nothing below.
+        static constexpr float knee = 0.1f;
+        static constexpr float p05  = (0.5f - pwrOffs) / pwrGain;
+        power = std::max(power, 0.3f);
+        power = knee + (p05 - knee) * (power - 0.3f) / 0.2f;
+    }
     float pwrHi  = static_cast< float >(txpwr_hi);
     float pwrLo  = static_cast< float >(txpwr_lo);
     float apc    = pwrLo + (pwrHi - pwrLo)/4.0f*(power - 1.0f);
-    DAC->DHR12L1 = static_cast< uint8_t >(apc) * 0xFF;
+          apc    = std::max(std::min(apc, 255.0f), 0.0f);
+
+    // Use the full 12 bit DAC resolution instead of truncating the set point
+    // to 8 bit: near the bottom of the range one 8 bit step is worth tens of
+    // mW of output power.
+    DAC->DHR12L1 = static_cast< uint16_t >(apc * 256.0f) & 0xFFF0;
+
+    // MEASUREMENT BUILD ONLY: a power setting of 0..15 "mW" means APC set
+    // point at the 1W calibration point and AT1846S PA drive
+    // (reg 0x0A[14:11]) = that value. Every other setting uses full drive
+    // (15, the value written at init).
+    uint8_t paDrive = 15;
+    if(config->txPower <= 15)
+    {
+        paDrive      = static_cast< uint8_t >(config->txPower);
+        DAC->DHR12L1 = static_cast< uint16_t >(txpwr_lo) << 8;
+    }
+    at1846s.setPaDrive(paDrive);
 
     switch(config->opMode)
     {
@@ -211,14 +254,18 @@ void radio_enableTx()
             break;
     }
 
+    at1846s.setFuncMode(AT1846S_FuncMode::TX);
+
     //
-    // FIXME: workaround to fix a small carrier-only gap which appears at the
-    // beginning of each transmission. This problem is particularly evident in
-    // M17 mode because it causes the truncation of the preamble sequence.
+    // Let both the synthesizer lock on the TX frequency and the HR_C6000
+    // modulation path start up before turning the PA on. Before, the PA was
+    // turned on right after the AT1846S had been switched to TX, so the
+    // first milliseconds of each transmission went out while the PLL was
+    // still pulling in. The 50ms wait was already there, before switching
+    // the AT1846S to TX, to fix a small carrier-only gap at the beginning of
+    // each transmission (truncating the M17 preamble): it now covers both.
     //
     sleepFor(0, 50);
-
-    at1846s.setFuncMode(AT1846S_FuncMode::TX);
 
 
     if(currTxBand == BND_VHF)

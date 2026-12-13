@@ -49,7 +49,9 @@ static inline void setPktError(struct pktDesc *pkt, int error)
 OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     extendedCall(false), invertTxPhase(false), invertRxPhase(false),
-    currRxPkt(nullptr), currTxPkt(nullptr)
+    txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txGlitchTicks(0),
+    txClipTicks(0), txTest(0), rxUnderruns(0), rxDroppedFrames(0),
+    rxGlitchTicks(0), currRxPkt(nullptr), currTxPkt(nullptr)
 {
 }
 
@@ -137,17 +139,59 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
 
     // Led control logic
     switch (status->opStatus) {
-        case RX:
+        case RX: {
+            // Diagnostics: show green and red (orange) for about half a
+            // second when the voice decoder ran out of frames in the middle
+            // of a stream, or had to drop a frame because its queue was full.
+            // Both cut 20ms of the received speech. The counters restart from
+            // zero each time the decoder starts.
+            uint32_t underruns = codec_underruns();
+            uint32_t dropped = codec_droppedFrames();
 
-            if (dataValid)
+            if ((underruns < rxUnderruns) || (dropped < rxDroppedFrames)) {
+                rxUnderruns = underruns;
+                rxDroppedFrames = dropped;
+            }
+
+            if ((underruns != rxUnderruns) || (dropped != rxDroppedFrames)) {
+                rxUnderruns = underruns;
+                rxDroppedFrames = dropped;
+                rxGlitchTicks = 25;
+            }
+
+            if (rxGlitchTicks > 0) {
                 platform_ledOn(GREEN);
-            else
-                platform_ledOff(GREEN);
+                platform_ledOn(RED);
+                rxGlitchTicks--;
+            } else {
+                platform_ledOff(RED);
+                if (dataValid)
+                    platform_ledOn(GREEN);
+                else
+                    platform_ledOff(GREEN);
+            }
             break;
+        }
 
         case TX:
-            platform_ledOff(GREEN);
-            platform_ledOn(RED);
+            // For about one second, see txState():
+            // - green and red (orange): a voice frame was dropped or a
+            //   baseband block was late;
+            // - green alone: the mic audio clipped.
+            if (txGlitchTicks > 0) {
+                platform_ledOn(GREEN);
+                platform_ledOn(RED);
+                txGlitchTicks--;
+            } else if (txClipTicks > 0) {
+                platform_ledOn(GREEN);
+                platform_ledOff(RED);
+            } else {
+                platform_ledOff(GREEN);
+                platform_ledOn(RED);
+            }
+
+            if (txClipTicks > 0)
+                txClipTicks--;
             break;
 
         default:
@@ -408,6 +452,33 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
     }
 }
 
+/*
+ * TX test modes, selected by setting the channel M17 meta text, for hardware
+ * diagnostics:
+ * - "TESTMUTE": the mic is still sampled and encoded, but every voice frame
+ *   sent is codec2 3200 silence. A chirp still heard at the receiver then
+ *   does not come from the mic path (audio, RF pickup into the mic wiring).
+ * - "TESTCAL": after the preamble, send the M17 deviation calibration
+ *   pattern instead of LSF and stream frames, for as long as PTT is held: a
+ *   1.2kHz tone with 3394Hz peak deviation, to measure deviation and
+ *   frequency error with a receiver or SDR.
+ */
+enum { TX_TEST_NONE = 0, TX_TEST_MUTE = 1, TX_TEST_CAL = 2 };
+
+static uint8_t txTestMode(const char *metaText)
+{
+    if (strcmp(metaText, "TESTMUTE") == 0)
+        return TX_TEST_MUTE;
+    if (strcmp(metaText, "TESTCAL") == 0)
+        return TX_TEST_CAL;
+
+    return TX_TEST_NONE;
+}
+
+// Codec2 3200 frame encoding 20ms of silence, as the encoder settles on it
+static const uint8_t silenceFrame[8] = { 0x01, 0x00, 0x09, 0x43,
+                                         0x9C, 0xE4, 0x21, 0x08 };
+
 void OpMode_M17::txState(rtxStatus_t *const status)
 {
     frame_t m17Frame;
@@ -446,12 +517,39 @@ void OpMode_M17::txState(rtxStatus_t *const status)
 
         txAudioPath = audioPath_request(SOURCE_MIC, SINK_MCU, PRIO_TX);
         codec_startEncode(txAudioPath);
-        radio_enableTx();
 
+        // Start the baseband output, idling at its center value, before
+        // keying the transmitter: the step from the idle output pin to the
+        // center level then settles while the carrier is still off, instead
+        // of being transmitted as a slowly decaying frequency offset at the
+        // start of the preamble.
         modulator.invertPhase(invertTxPhase);
         modulator.start();
+        radio_enableTx();
         modulator.sendPreamble();
-        modulator.sendFrame(m17Frame);
+
+        txTest = txTestMode(state.channel.M17_meta_text);
+        if (txTest != TX_TEST_CAL)
+            modulator.sendFrame(m17Frame);
+
+        // The encoder ran during the 200ms of preamble and LSF, filling its
+        // four frame queue. From here on two frames are taken every 40ms,
+        // just after a baseband block boundary, while the encoder adds one
+        // every 20ms on the same timebase. Taken from a full queue, a frame
+        // added a little early, by scheduling jitter, finds the queue still
+        // full and the oldest one is dropped. Drop one now instead, so the
+        // queue holds three frames at each boundary: one frame of margin
+        // against both early and late encoder output.
+        uint8_t discard[8];
+        codec_popFrame(discard, false);
+
+        // Count glitches from here on: the encoder queue overflowed during
+        // the 200ms of preamble and LSF, but those frames never reach the air
+        txLateBlocks = modulator.lateBlocks();
+        txDroppedFrames = codec_droppedFrames();
+        txClippedFrames = codec_clippedFrames();
+        txGlitchTicks = 0;
+        txClipTicks = 0;
     }
     payload_t dataFrame;
     bool lastFrame = false;
@@ -466,8 +564,38 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         status->opStatus = OFF;
     }
 
+    if (txTest == TX_TEST_CAL) {
+        modulator.sendCalibration();
+        if (lastFrame)
+            modulator.stop();
+
+        return;
+    }
+
+    if (txTest == TX_TEST_MUTE) {
+        memcpy(dataFrame.data(), silenceFrame, 8);
+        memcpy(dataFrame.data() + 8, silenceFrame, 8);
+    }
+
     encoder.encodeStreamFrame(dataFrame, m17Frame, lastFrame);
     modulator.sendFrame(m17Frame);
+
+    // Signal, on the LED, a voice frame dropped by the encoder or a baseband
+    // block that was not ready in time: either one is heard as a click or a
+    // chirp at the receiving end.
+    uint32_t late = modulator.lateBlocks();
+    uint32_t dropped = codec_droppedFrames();
+    if ((late != txLateBlocks) || (dropped != txDroppedFrames)) {
+        txLateBlocks = late;
+        txDroppedFrames = dropped;
+        txGlitchTicks = 25;
+    }
+
+    uint32_t clipped = codec_clippedFrames();
+    if (clipped != txClippedFrames) {
+        txClippedFrames = clipped;
+        txClipTicks = 25;
+    }
 
     // After encoding a stream frame the encoder advances its LICH counter.
     // When it wraps back to zero a new superframe begins and the encoder
@@ -536,9 +664,10 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
         encoder.reset();
         encoder.encodeLsf(lsf, m17Frame);
 
-        radio_enableTx();
+        // Baseband output first, as for voice: see txState()
         modulator.invertPhase(invertTxPhase);
         modulator.start();
+        radio_enableTx();
         modulator.sendPreamble();
         modulator.sendFrame(m17Frame);
 

@@ -152,7 +152,11 @@ static void *audio_thread(void *arg)
             oldVolume = state.volume;
         }
 
-        now += 4;
+        // The HR_C6000 sample FIFO holds 64 samples (8ms at 8kHz) and asks
+        // for a new block of 32 (4ms) when half empty. Polling it every 4ms
+        // lets it run dry whenever the request comes right after a poll; the
+        // datasheet (appendix A1.2) prescribes polling every 1ms.
+        now += 1;
         sleepUntil(now);
     }
 

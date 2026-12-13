@@ -53,9 +53,21 @@ extern const struct Adc adc1;
 /* Device supports M17 mode */
 #define CONFIG_M17
 
-/* Microphone audio input */
+/* TX power can be set below 1W (APC set point extrapolated below the 1W cal) */
+#define CONFIG_TX_PWR_SUB_1W
+
+/*
+ * Microphone audio input.
+ *
+ * Oversample by 6, not 8: the mic ADC is triggered by TIM2, clocked at 84MHz,
+ * and 84MHz / 48kHz = 1750 is exact, while 84MHz / 64kHz = 1312.5 is not and
+ * truncates to 64.024kHz. At 48kHz the mic runs on exactly the same rate as
+ * the M17 baseband output (TIM7, also 84MHz / 1750), so the codec2 queue
+ * between them no longer fills up and drops a 20ms voice frame about once a
+ * minute during a transmission.
+ */
 #define CONFIG_MIC_GAIN 32
-#define CONFIG_MIC_OVERSAMPLE 8
+#define CONFIG_MIC_OVERSAMPLE 6
 
 /*
  * To enable pwm for display backlight dimming uncomment this directive.

@@ -10,6 +10,10 @@
 #include "protocols/M17/Modulator.hpp"
 #include "protocols/M17/Utils.hpp"
 #include "protocols/M17/DSP.hpp"
+#include "interfaces/delays.h"
+#if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
+#include "drivers/tones/toneGenerator_MDx.h"
+#endif
 
 #if defined(PLATFORM_LINUX)
 #include <stdio.h>
@@ -40,6 +44,8 @@ void Modulator::init()
     txRunning       = false;
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     pwmComp.reset();
+    basebandCold = true;
+    toneGen_holdBeepCenter(true);
     #endif
 }
 
@@ -54,6 +60,10 @@ void Modulator::terminate()
 
     // Always ensure that outgoing audio path is closed
     audioPath_release(outPath);
+
+    #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
+    toneGen_holdBeepCenter(false);
+    #endif
 
     // Deallocate memory.
     baseband_buffer.reset();
@@ -79,6 +89,28 @@ bool Modulator::start()
     idleBuffer = outputStream_getIdleBuffer(outStream);
     #endif
 
+    #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
+    /*
+     * On MDx radios the PWM baseband output reaches the modulator through an
+     * analog network ending in a coupling capacitor. If the output pin was
+     * left in high impedance, the network discharges within seconds, and
+     * charging it up again to the center level comes out, with the carrier
+     * on, as a frequency offset of about 3kHz fading over a few hundred
+     * milliseconds, followed by an undershoot of a few hundred Hz (OpenRTX
+     * issues #40 and #250, measured on an RT3S with an RTL-SDR). For this
+     * reason, while in M17 mode the pin is held at the center level between
+     * transmissions, see init() and stop(). It still starts discharged when
+     * M17 mode is entered: on the first transmission since init(), idle at
+     * the center level a while more before the transmitter is keyed.
+     */
+    if(basebandCold)
+    {
+        sleepFor(0, 500);
+        basebandCold = false;
+    }
+    #endif
+
+    lateCount = 0;
     txRunning = true;
 
     return true;
@@ -86,6 +118,21 @@ bool Modulator::start()
 
 void Modulator::sendPreamble()
 {
+    #ifndef PLATFORM_LINUX
+    /*
+     * The output stream may have been running for a while since start(), for
+     * instance while the transmitter was being keyed, so the half returned by
+     * start() may be the one being played by now. Wait for the next half
+     * boundary, while the output keeps idling at its center value, to get a
+     * full 40ms to write the first block of the preamble.
+     */
+    if(txRunning)
+    {
+        outputStream_sync(outStream, false);
+        idleBuffer = outputStream_getIdleBuffer(outStream);
+    }
+    #endif
+
     // Fill symbol buffer with preamble, made of alternated +3 and -3 symbols
     for(size_t i = 0; i < symbols.size(); i += 2)
     {
@@ -114,10 +161,36 @@ void Modulator::sendFrame(const frame_t& frame)
     sendBaseband();
 }
 
+void Modulator::sendCalibration()
+{
+    for(size_t i = 0; i < symbols.size(); i += 4)
+    {
+        symbols[i]     = +3;
+        symbols[i + 1] = +3;
+        symbols[i + 2] = -3;
+        symbols[i + 3] = -3;
+    }
+
+    symbolsToBaseband();
+    sendBaseband();
+}
+
 void Modulator::stop()
 {
     if(txRunning == false)
         return;
+
+    /*
+     * Send one more block with no symbols in it before stopping: it carries
+     * the tail of the filters on the last symbols and then the center level.
+     * The stream stops at the end of the block being played, and the
+     * transmitter is switched off right after that, but the RF output lags
+     * the baseband: without this, the transmission was cut about 8ms before
+     * the end of the last frame (OpenRTX issue #251, on the MD-UV380).
+     */
+    symbols.fill(0);
+    symbolsToBaseband();
+    sendBaseband();
 
     audioStream_stop(outStream);
     txRunning  = false;
@@ -126,6 +199,8 @@ void Modulator::stop()
 
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     pwmComp.reset();
+    // The stream left the output pin in high impedance: drive it again
+    toneGen_holdBeepCenter(true);
     #endif
 }
 
@@ -161,6 +236,11 @@ void Modulator::sendBaseband()
 {
     if(txRunning == false) return;
     if(audioPath_getStatus(outPath) != PATH_OPEN) return;
+
+    // If the half we were given is not the idle one anymore, the output has
+    // already started playing it: this block is late.
+    if(outputStream_getIdleBuffer(outStream) != idleBuffer)
+        lateCount += 1;
 
     // Transmission is ongoing, syncronise with stream end before proceeding
     outputStream_sync(outStream, true);
