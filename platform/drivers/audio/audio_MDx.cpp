@@ -75,8 +75,11 @@ static void *audio_thread(void *arg)
 
         if(state.volume != oldVolume)
         {
-            // Apply new volume level, map 0 - 255 range into -31 to 31
-            int8_t gain = ((int8_t) (state.volume / 4)) - 32;
+            // Map the 0 - 255 volume range into -31 (DAC off) to -1. On an
+            // MD-UV380 the output rises steadily from -30 to -1, is a bit
+            // quieter at 0 and clips from +1 up, so positive gains are not
+            // used.
+            int8_t gain = ((int16_t) state.volume * 30) / 255 - 31;
             C6000.setDacGain(gain);
 
             oldVolume = state.volume;
