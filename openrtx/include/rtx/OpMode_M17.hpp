@@ -168,6 +168,7 @@ private:
     uint32_t txClippedFrames;        ///< Clipped mic frames seen so far
     uint8_t txGlitchTicks;           ///< Frames left to show a TX glitch
     uint8_t txClipTicks;             ///< Frames left to show mic clipping
+    uint8_t txTest;                  ///< TX test mode, see txState()
     M17::MetaText metaText;          ///< M17 metatext accumulator
     M17::PacketDeframer pktDeframer; ///< Data Link Layer packet deframer
     M17::PacketFramer pktFramer;     ///< Data Link Layer packet framer

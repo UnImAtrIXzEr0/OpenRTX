@@ -72,6 +72,14 @@ public:
     void sendFrame(const frame_t& frame);
 
     /**
+     * Send one frame worth (40ms) of the M17 deviation calibration pattern:
+     * the symbols +3, +3, -3, -3 repeated, which give a 1.2kHz tone with a
+     * 3394Hz peak deviation (M17 specification, section on the physical
+     * layer). Used to measure deviation and frequency error.
+     */
+    void sendCalibration();
+
+    /**
      * Terminate baseband transmission.
      */
     void stop();
