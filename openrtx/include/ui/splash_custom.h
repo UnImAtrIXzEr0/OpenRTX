@@ -13,7 +13,7 @@
  * hook or make UI_CUSTOM_SPLASH undefined.
  *
  * Colour targets with at least 160x128 pixels show the M17 logo on a grey
- * vignette panel at the top, the OpenRTX logo below it, a small
+ * vignette background at the top, the OpenRTX logo below it, a small
  * "DB2OE Edition" line and the callsign at the bottom. Other targets keep the
  * stock splash screen.
  */
@@ -34,20 +34,21 @@
 #include "core/state.h"
 #include "ui/m17_logo.h"
 
-#define SPLASH_PANEL_HEIGHT 70
+/* Height of the area above the OpenRTX logo, the M17 logo is centred in it */
+#define SPLASH_LOGO_AREA_HEIGHT 70
 
 /**
- * Fill the top of the screen with a grey radial vignette, light in the
- * centre and dark towards the edges, as background for the M17 logo.
+ * Fill the whole screen with a grey radial vignette, light behind the M17
+ * logo and dark towards the edges, like the background of the M17 logo.
  */
-static void ui_drawSplashPanel(void)
+static void ui_drawSplashBackground(void)
 {
     static const int32_t cx = CONFIG_SCREEN_WIDTH / 2;
-    static const int32_t cy = SPLASH_PANEL_HEIGHT / 2;
-    static const int32_t rx = (CONFIG_SCREEN_WIDTH * 6) / 10;
-    static const int32_t ry = (SPLASH_PANEL_HEIGHT * 7) / 10;
+    static const int32_t cy = (CONFIG_SCREEN_HEIGHT * 4) / 10;
+    static const int32_t rx = (CONFIG_SCREEN_WIDTH * 7) / 10;
+    static const int32_t ry = (CONFIG_SCREEN_HEIGHT * 7) / 10;
 
-    for (int16_t y = 0; y < SPLASH_PANEL_HEIGHT; y++) {
+    for (int16_t y = 0; y < CONFIG_SCREEN_HEIGHT; y++) {
         for (int16_t x = 0; x < CONFIG_SCREEN_WIDTH; x++) {
             int32_t dx = x - cx;
             int32_t dy = y - cy;
@@ -96,16 +97,16 @@ static void ui_drawCustomSplash(void)
 {
     static const point_t m17_orig = {
         (CONFIG_SCREEN_WIDTH - M17_LOGO_WIDTH) / 2,
-        (SPLASH_PANEL_HEIGHT - M17_LOGO_HEIGHT) / 2
+        (SPLASH_LOGO_AREA_HEIGHT - M17_LOGO_HEIGHT) / 2
     };
     static const point_t logo_orig = { 0, 93 };
     static const point_t by_orig = { 0, 109 };
     static const point_t call_orig = { 0, CONFIG_SCREEN_HEIGHT - 2 };
     static const color_t logo_color = { 250, 180, 19, 255 };
-    static const color_t by_color = { 150, 150, 150, 255 };
+    static const color_t by_color = { 215, 215, 215, 255 };
     static const color_t call_color = { 255, 255, 255, 255 };
 
-    ui_drawSplashPanel();
+    ui_drawSplashBackground();
     ui_drawM17Logo(m17_orig);
     gfx_print(logo_orig, FONT_SIZE_12PT, TEXT_ALIGN_CENTER, logo_color,
               "O P N R T X");
