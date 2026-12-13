@@ -12,8 +12,8 @@
  * touching the splash itself. To go back to the stock splash, remove the
  * hook or make UI_CUSTOM_SPLASH undefined.
  *
- * Colour targets with at least 160x128 pixels show the M17 logo at the top,
- * the OpenRTX logo below it, a small "by DB2OE" line and the callsign at the
+ * Colour targets with at least 160x128 pixels show the M17 logo on a grey
+ * vignette panel at the top, the OpenRTX logo below it, a small "by DB2OE" line and the callsign at the
  * bottom. Other targets keep the stock splash screen.
  */
 
@@ -32,6 +32,37 @@
 #include "core/graphics.h"
 #include "core/state.h"
 #include "ui/m17_logo.h"
+
+#define SPLASH_PANEL_HEIGHT 64
+
+/**
+ * Fill the top of the screen with a grey radial vignette, light in the
+ * centre and dark towards the edges, as background for the M17 logo.
+ */
+static void ui_drawSplashPanel(void)
+{
+    static const int32_t cx = CONFIG_SCREEN_WIDTH / 2;
+    static const int32_t cy = SPLASH_PANEL_HEIGHT / 2;
+    static const int32_t rx = (CONFIG_SCREEN_WIDTH * 6) / 10;
+    static const int32_t ry = (SPLASH_PANEL_HEIGHT * 7) / 10;
+
+    for (int16_t y = 0; y < SPLASH_PANEL_HEIGHT; y++) {
+        for (int16_t x = 0; x < CONFIG_SCREEN_WIDTH; x++) {
+            int32_t dx = x - cx;
+            int32_t dy = y - cy;
+            /* Squared elliptical distance from the centre, 0 to 256 */
+            int32_t d = ((dx * dx * 256) / (rx * rx))
+                      + ((dy * dy * 256) / (ry * ry));
+            if (d > 256)
+                d = 256;
+
+            uint8_t v = 125 - ((85 * d) / 256);
+            point_t pos = { x, y };
+            color_t col = { v, v, v, 255 };
+            gfx_setPixel(pos, col);
+        }
+    }
+}
 
 /**
  * Draw the run-length encoded M17 logo with its top left corner at orig.
@@ -72,6 +103,7 @@ static void ui_drawCustomSplash(void)
     static const color_t by_color = { 150, 150, 150, 255 };
     static const color_t call_color = { 255, 255, 255, 255 };
 
+    ui_drawSplashPanel();
     ui_drawM17Logo(m17_orig);
     gfx_print(logo_orig, FONT_SIZE_9PT, TEXT_ALIGN_CENTER, logo_color,
               "O P N\nR T X");
