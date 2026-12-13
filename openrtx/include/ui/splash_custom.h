@@ -33,7 +33,7 @@
 #include "core/state.h"
 #include "ui/m17_logo.h"
 
-#define SPLASH_PANEL_HEIGHT 64
+#define SPLASH_PANEL_HEIGHT 70
 
 /**
  * Fill the top of the screen with a grey radial vignette, light in the
@@ -94,10 +94,11 @@ static void ui_drawM17Logo(point_t orig)
 static void ui_drawCustomSplash(void)
 {
     static const point_t m17_orig = {
-        (CONFIG_SCREEN_WIDTH - M17_LOGO_WIDTH) / 2, 2
+        (CONFIG_SCREEN_WIDTH - M17_LOGO_WIDTH) / 2,
+        (SPLASH_PANEL_HEIGHT - M17_LOGO_HEIGHT) / 2
     };
-    static const point_t logo_orig = { 0, 78 };
-    static const point_t by_orig = { 0, 111 };
+    static const point_t logo_orig = { 0, 93 };
+    static const point_t by_orig = { 0, 109 };
     static const point_t call_orig = { 0, CONFIG_SCREEN_HEIGHT - 2 };
     static const color_t logo_color = { 250, 180, 19, 255 };
     static const color_t by_color = { 150, 150, 150, 255 };
@@ -105,8 +106,8 @@ static void ui_drawCustomSplash(void)
 
     ui_drawSplashPanel();
     ui_drawM17Logo(m17_orig);
-    gfx_print(logo_orig, FONT_SIZE_9PT, TEXT_ALIGN_CENTER, logo_color,
-              "O P N\nR T X");
+    gfx_print(logo_orig, FONT_SIZE_12PT, TEXT_ALIGN_CENTER, logo_color,
+              "O P N R T X");
     gfx_print(by_orig, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, by_color, "by DB2OE");
     gfx_print(call_orig, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, call_color,
               state.settings.callsign);
