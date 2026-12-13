@@ -35,7 +35,7 @@
 #include "ui/m17_logo.h"
 
 /* Height of the area above the OpenRTX logo, the M17 logo is centred in it */
-#define SPLASH_LOGO_AREA_HEIGHT 70
+#define SPLASH_LOGO_AREA_HEIGHT 66
 
 /**
  * Fill the whole screen with a grey radial vignette, light behind the M17
@@ -44,7 +44,7 @@
 static void ui_drawSplashBackground(void)
 {
     static const int32_t cx = CONFIG_SCREEN_WIDTH / 2;
-    static const int32_t cy = (CONFIG_SCREEN_HEIGHT * 4) / 10;
+    static const int32_t cy = CONFIG_SCREEN_HEIGHT / 2;
     static const int32_t rx = (CONFIG_SCREEN_WIDTH * 7) / 10;
     static const int32_t ry = (CONFIG_SCREEN_HEIGHT * 7) / 10;
 
@@ -90,15 +90,17 @@ static void ui_drawM17Logo(point_t orig)
 }
 
 /**
- * Print centred text with a drop shadow one pixel to the bottom right.
+ * Print text left aligned at orig with a drop shadow one pixel to the bottom
+ * right, in the style of the M17 logo.
  */
 static void ui_printShadowed(point_t orig, fontSize_t size, color_t color,
-                             color_t shadow, const char *text)
+                             const char *text)
 {
+    static const color_t shadow = { 153, 152, 152, 255 };
     point_t shadow_orig = { orig.x + 1, orig.y + 1 };
 
-    gfx_print(shadow_orig, size, TEXT_ALIGN_CENTER, shadow, "%s", text);
-    gfx_print(orig, size, TEXT_ALIGN_CENTER, color, "%s", text);
+    gfx_print(shadow_orig, size, TEXT_ALIGN_LEFT, shadow, "%s", text);
+    gfx_print(orig, size, TEXT_ALIGN_LEFT, color, "%s", text);
 }
 
 /**
@@ -111,24 +113,30 @@ static void ui_drawCustomSplash(void)
         (CONFIG_SCREEN_WIDTH - M17_LOGO_WIDTH) / 2,
         (SPLASH_LOGO_AREA_HEIGHT - M17_LOGO_HEIGHT) / 2
     };
-    static const point_t logo_orig = { 0, 93 };
-    static const point_t by_orig = { 0, 109 };
-    static const point_t call_orig = { 0, CONFIG_SCREEN_HEIGHT - 2 };
-    static const color_t logo_color = { 250, 180, 19, 255 };
-    /* Text colours taken from the logos, each with a 1 px drop shadow */
-    static const color_t by_color = { 0, 0, 0, 255 };
-    static const color_t by_shadow = { 170, 170, 170, 255 };
-    static const color_t call_color = { 250, 180, 19, 255 };
-    static const color_t call_shadow = { 30, 30, 30, 255 };
+    /* Colours of the M17 logo: black "M", red "17" */
+    static const color_t m17_black = { 0, 0, 0, 255 };
+    static const color_t m17_red = { 255, 0, 0, 255 };
+    static const int16_t name_y = SPLASH_LOGO_AREA_HEIGHT + 16;
+    static const point_t by_orig = { 0, 106 };
+    static const point_t call_orig = { 0, CONFIG_SCREEN_HEIGHT - 4 };
+    static const color_t by_color = { 40, 40, 40, 255 };
+    static const color_t call_color = { 255, 255, 255, 255 };
 
     ui_drawSplashBackground();
     ui_drawM17Logo(m17_orig);
-    gfx_print(logo_orig, FONT_SIZE_12PT, TEXT_ALIGN_CENTER, logo_color,
-              "OpenRTX");
-    ui_printShadowed(by_orig, FONT_SIZE_6PT, by_color, by_shadow,
-                     "DB2OE Edition");
-    ui_printShadowed(call_orig, FONT_SIZE_8PT, call_color, call_shadow,
-                     state.settings.callsign);
+
+    /* "OpenRTX" in the M17 logo colours, centred right below the logo */
+    uint16_t open_w = gfx_getTextWidth(FONT_SIZE_12PT, "Open");
+    uint16_t rtx_w = gfx_getTextWidth(FONT_SIZE_12PT, "RTX");
+    point_t open_orig = { (CONFIG_SCREEN_WIDTH - open_w - rtx_w) / 2, name_y };
+    point_t rtx_orig = { open_orig.x + open_w, name_y };
+    ui_printShadowed(open_orig, FONT_SIZE_12PT, m17_black, "Open");
+    ui_printShadowed(rtx_orig, FONT_SIZE_12PT, m17_red, "RTX");
+
+    gfx_print(by_orig, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, by_color,
+              "DB2OE Edition");
+    gfx_print(call_orig, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, call_color, "%s",
+              state.settings.callsign);
 }
 
 #endif
