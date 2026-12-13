@@ -189,11 +189,19 @@ void radio_enableTx()
     // supply current of the PA chain (0.39 ohm sense resistor + NJM2904), so
     // the output power is roughly proportional to it. The factory calibration
     // gives the set points for 1W (txpwr_lo) and 5W (txpwr_hi): between them
-    // the set point is interpolated linearly. Below 1W the same straight line
-    // is extended towards its zero-power intercept. PA efficiency drops at low
-    // current, so the real output there is at or below the requested value.
+    // the set point is interpolated linearly, and the same line is extended
+    // down to 0.5W. Below about 0.5W the PA output becomes steep and not
+    // repeatable (APC 0 switches the PA off), so lower powers are clamped.
+    //
+    // Measured on an RT3S at 435MHz, the factory calibration delivers
+    // P_out = 0.05W + 0.86 * P_cal (0.86-0.96W at "1W", 4.2-4.5W at "5W").
+    // Correct for that, but never set the loop above the factory 5W point.
+    static constexpr float pwrOffs = 0.05f;
+    static constexpr float pwrGain = 0.86f;
     float power  = static_cast < float >(config->txPower) / 1000.0f;
-          power  = std::max(std::min(power, 5.0f), 0.0f);
+          power  = std::max(power, 0.5f);
+          power  = (power - pwrOffs) / pwrGain;
+          power  = std::min(power, 5.0f);
     float pwrHi  = static_cast< float >(txpwr_hi);
     float pwrLo  = static_cast< float >(txpwr_lo);
     float apc    = pwrLo + (pwrHi - pwrLo)/4.0f*(power - 1.0f);
