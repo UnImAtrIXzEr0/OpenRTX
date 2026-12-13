@@ -79,6 +79,7 @@ bool Modulator::start()
     idleBuffer = outputStream_getIdleBuffer(outStream);
     #endif
 
+    lateCount = 0;
     txRunning = true;
 
     return true;
@@ -176,6 +177,11 @@ void Modulator::sendBaseband()
 {
     if(txRunning == false) return;
     if(audioPath_getStatus(outPath) != PATH_OPEN) return;
+
+    // If the half we were given is not the idle one anymore, the output has
+    // already started playing it: this block is late.
+    if(outputStream_getIdleBuffer(outStream) != idleBuffer)
+        lateCount += 1;
 
     // Transmission is ongoing, syncronise with stream end before proceeding
     outputStream_sync(outStream, true);

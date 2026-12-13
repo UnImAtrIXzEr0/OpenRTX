@@ -49,7 +49,8 @@ static inline void setPktError(struct pktDesc *pkt, int error)
 OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     extendedCall(false), invertTxPhase(false), invertRxPhase(false),
-    currRxPkt(nullptr), currTxPkt(nullptr)
+    txLateBlocks(0), txDroppedFrames(0), txGlitchTicks(0), currRxPkt(nullptr),
+    currTxPkt(nullptr)
 {
 }
 
@@ -146,7 +147,14 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
             break;
 
         case TX:
-            platform_ledOff(GREEN);
+            // Green on top of red for about one second after a voice frame
+            // was dropped or a baseband block was late, see txState()
+            if (txGlitchTicks > 0) {
+                platform_ledOn(GREEN);
+                txGlitchTicks--;
+            } else {
+                platform_ledOff(GREEN);
+            }
             platform_ledOn(RED);
             break;
 
@@ -457,6 +465,12 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         radio_enableTx();
         modulator.sendPreamble();
         modulator.sendFrame(m17Frame);
+
+        // Count glitches from here on: the encoder queue overflowed during
+        // the 200ms of preamble and LSF, but those frames never reach the air
+        txLateBlocks = modulator.lateBlocks();
+        txDroppedFrames = codec_droppedFrames();
+        txGlitchTicks = 0;
     }
     payload_t dataFrame;
     bool lastFrame = false;
@@ -473,6 +487,17 @@ void OpMode_M17::txState(rtxStatus_t *const status)
 
     encoder.encodeStreamFrame(dataFrame, m17Frame, lastFrame);
     modulator.sendFrame(m17Frame);
+
+    // Signal, on the LED, a voice frame dropped by the encoder or a baseband
+    // block that was not ready in time: either one is heard as a click or a
+    // chirp at the receiving end.
+    uint32_t late = modulator.lateBlocks();
+    uint32_t dropped = codec_droppedFrames();
+    if ((late != txLateBlocks) || (dropped != txDroppedFrames)) {
+        txLateBlocks = late;
+        txDroppedFrames = dropped;
+        txGlitchTicks = 25;
+    }
 
     // After encoding a stream frame the encoder advances its LICH counter.
     // When it wraps back to zero a new superframe begins and the encoder

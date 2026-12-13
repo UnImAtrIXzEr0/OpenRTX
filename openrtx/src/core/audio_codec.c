@@ -50,6 +50,7 @@ static pthread_cond_t wakeup_cond = PTHREAD_COND_INITIALIZER;
 static uint8_t readPos;
 static uint8_t writePos;
 static uint8_t numElements;
+static uint32_t droppedFrames;
 static uint64_t dataBuffer[BUF_SIZE];
 
 static void *encodeFunc(void *arg);
@@ -110,6 +111,11 @@ void codec_stop(const pathId path)
 bool codec_running()
 {
     return running;
+}
+
+uint32_t codec_droppedFrames()
+{
+    return droppedFrames;
 }
 
 bool codec_queueEmpty(const pathId path)
@@ -248,6 +254,7 @@ static void *encodeFunc(void *arg)
         // If buffer is full erase the oldest frame
         if (numElements >= BUF_SIZE) {
             readPos = (readPos + 1) % BUF_SIZE;
+            droppedFrames += 1;
         }
 
         dataBuffer[writePos] = frame;
@@ -398,6 +405,7 @@ static bool startThread(const pathId path, void *(*func)(void *),
     readPos = 0;
     writePos = 0;
     numElements = 0;
+    droppedFrames = 0;
     reqStop = false;
 
     pthread_attr_init(&codecAttr);

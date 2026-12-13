@@ -68,6 +68,14 @@ void codec_stop(const pathId path);
 bool codec_running();
 
 /**
+ * Get the number of encoded frames dropped because the queue was full, since
+ * the codec was last started. A dropped frame is a 20ms gap in the speech.
+ *
+ * @return number of dropped frames.
+ */
+uint32_t codec_droppedFrames();
+
+/**
  * Check if the codec has no frames queued for a given audio path.
  *
  * @param path: audio path on which the operation was started.

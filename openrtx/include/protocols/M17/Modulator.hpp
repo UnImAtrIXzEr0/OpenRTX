@@ -83,6 +83,18 @@ public:
      */
     void invertPhase(const bool status);
 
+    /**
+     * Get the number of baseband blocks that were not ready in time, since
+     * the modulator was last started. Each of them was at least partly
+     * played before being fully written, corrupting the frame on air.
+     *
+     * @return number of late baseband blocks.
+     */
+    uint32_t lateBlocks() const
+    {
+        return lateCount;
+    }
+
 private:
 
     /**
@@ -109,6 +121,7 @@ private:
     pathId                       outPath;          ///< Baseband output path ID.
     bool                         txRunning;        ///< Transmission running.
     bool                         invPhase;        ///< Invert signal phase
+    uint32_t                     lateCount;       ///< Blocks not ready in time
 
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     PwmCompensator pwmComp;
