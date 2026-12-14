@@ -180,6 +180,14 @@ void state_init()
     state.emergency = false;
     state.pttDisable = false;
     state.step_index = 4; // Default frequency step 12.5kHz
+    state.txTimeout = false;
+    state.reverse = false;
+
+    // Frequency step saved in the settings, as index + 1
+    if ((state.settings.vfoStep != 0)
+        && (state.settings.vfoStep <= n_freq_steps)) {
+        state.step_index = state.settings.vfoStep - 1;
+    }
 
     // Force brightness field to be in range 0 - 100
     if (state.settings.brightness > 100) {
@@ -254,4 +262,6 @@ void state_resetSettingsAndVfo()
 {
     state.settings = default_settings;
     state.channel = cps_getDefaultChannel();
+    state.step_index = 4;
+    state.reverse = false;
 }

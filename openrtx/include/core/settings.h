@@ -61,6 +61,22 @@ enum autoShift
     AUTO_SHIFT_OFF = 3,   ///< Manual shift only
 };
 
+/**
+ * Transmit time limits. Transmission stops when the limit is reached and
+ * starts again only after the PTT has been released.
+ */
+enum txTimeout
+{
+    TX_TIMEOUT_OFF  = 0,
+    TX_TIMEOUT_30S  = 1,
+    TX_TIMEOUT_1M   = 2,
+    TX_TIMEOUT_2M   = 3,
+    TX_TIMEOUT_3M   = 4,
+    TX_TIMEOUT_5M   = 5,
+    TX_TIMEOUT_10M  = 6,
+    TX_TIMEOUT_15M  = 7,
+};
+
 struct oldSettings
 {
     uint8_t brightness;           // Display brightness
@@ -122,6 +138,9 @@ struct settings
     char     dtmfMem[DTMF_MEM_NUM][DTMF_SEQ_LEN + 1]; ///< Stored DTMF sequences
 #endif
     char     locator[POSITION_LOCATOR_LEN + 1]; ///< Own Maidenhead locator
+    uint8_t  vfoStep         : 4,  ///< VFO frequency step, index + 1, 0 = default
+             txTimeout       : 3,  ///< Transmit time limit, see enum txTimeout
+             _reserved2      : 1;  ///< Reserved for future use, keep set to 0
 }
 __attribute__((packed));
 
@@ -156,6 +175,9 @@ static const struct settings default_settings =
     { "", "", "", "" },           // No stored DTMF sequences
 #endif
     "",                           // No locator
+    0,                            // Default VFO frequency step
+    TX_TIMEOUT_OFF,               // No transmit time limit
+    0,                            // not used
 };
 
 /**

@@ -52,6 +52,8 @@ typedef struct {
     bool restore_eflash;
     bool pttDisable;
     uint8_t step_index;
+    bool txTimeout; ///< Transmit time limit reached, TX blocked until PTT release
+    bool reverse; ///< RX and TX frequencies swapped (repeater input listening)
 } state_t;
 
 extern const uint32_t freq_steps[];
