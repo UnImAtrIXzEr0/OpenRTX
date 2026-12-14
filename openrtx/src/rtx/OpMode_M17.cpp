@@ -51,8 +51,8 @@ OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     extendedCall(false), invertTxPhase(false), invertRxPhase(false),
     txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txGlitchTicks(0),
-    txClipTicks(0), rxUnderruns(0), rxDroppedFrames(0),
-    rxGlitchTicks(0), currRxPkt(nullptr), currTxPkt(nullptr)
+    txClipTicks(0), rxUnderruns(0), rxDroppedFrames(0), rxGlitchTicks(0),
+    currRxPkt(nullptr), currTxPkt(nullptr)
 {
 }
 
