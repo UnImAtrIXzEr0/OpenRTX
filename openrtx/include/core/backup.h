@@ -25,6 +25,24 @@ void eflash_dump();
  */
 void eflash_restore();
 
+/**
+ * Poll the USB serial port for a host command, without blocking. Commands are
+ * single lines terminated by CR or LF:
+ *
+ *  "ORTX?"        reply "OpenRTX <platform> <version> ORTXSEG1", used by host
+ *                 tools to identify the radio.
+ *  "ORTX-READ"    start a flash backup (XMODEM send), like the menu entry.
+ *  "ORTX-WRITE"   start a flash restore (XMODEM receive), like the menu entry.
+ *
+ * The commands contain no 'C': firmware without this function waits for 'C'
+ * (XMODEM CRC request) in its backup menu and must not mistake a command for it.
+ *
+ * Backup and restore are refused with "BUSY" while transmitting. When accepted
+ * the radio replies "OK BACKUP" or "OK RESTORE" and sets the request flag in
+ * the state, the main thread then runs the transfer.
+ */
+void eflash_pollUsbCommand();
+
 #ifdef __cplusplus
 }
 #endif

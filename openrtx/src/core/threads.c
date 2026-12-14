@@ -173,7 +173,11 @@ void *main_thread(void *arg)
         state_task();
 
         #if defined(CONFIG_EFLASH_BACKUP)
-        // Flash backup or restore requested from the menu: the RTX thread
+        // Backup or restore can also be started by a host tool over USB
+        if((state.backup_eflash == false) && (state.restore_eflash == false))
+            eflash_pollUsbCommand();
+
+        // Flash backup or restore requested from the menu or over USB: the RTX thread
         // has stopped, run the transfer and restart the radio afterwards so
         // that a restored codeplug and settings are loaded.
         if(state.backup_eflash || state.restore_eflash)
