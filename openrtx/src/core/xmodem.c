@@ -10,6 +10,7 @@
 #include "core/xmodem.h"
 #include <string.h>
 #include "core/crc.h"
+#include "interfaces/delays.h"
 
 #define SOH     (0x01)  // start of 128-byte data packet
 #define STX     (0x02)  // start of 1024-byte data packet
@@ -71,15 +72,46 @@ void xmodem_sendPacket(const void *data, size_t size, uint8_t blockNum)
     vcom_writeBlock(buf, 2);
 }
 
-size_t xmodem_receivePacket(void* data, uint8_t expectedBlockNum)
+/**
+ * @internal
+ * Wait for the start of a packet. Bytes other than a packet header, an end of
+ * transmission or a cancel request are discarded.
+ *
+ * @param timeout: maximum waiting time in ms, negative to wait forever.
+ * @return the header byte received or zero on timeout.
+ */
+static uint8_t waitForHeader(long long timeout)
 {
-    // Get first byte
-    uint8_t status = 0;
-    while((status != STX) && (status != SOH))
+    long long start = getTick();
+
+    while((timeout < 0) || ((getTick() - start) < timeout))
     {
-        waitForData(&status, 1);
+        uint8_t status = 0;
+        if(vcom_readBlock(&status, 1) <= 0)
+        {
+            delayMs(1);
+            continue;
+        }
+
+        if((status == SOH) || (status == STX) || (status == EOT) ||
+           (status == CAN))
+            return status;
     }
 
+    return 0;
+}
+
+/**
+ * @internal
+ * Receive the remainder of a packet whose header byte has already been read.
+ *
+ * @return number of payload bytes received or zero in case of errors.
+ */
+#define XMODEM_DUPLICATE ((size_t) -1)
+
+static size_t receivePacketBody(uint8_t status, void *data,
+                                uint8_t expectedBlockNum)
+{
     // Get sequence number
     uint8_t seq[2] = {0};
     waitForData(seq, 2);
@@ -95,13 +127,26 @@ size_t xmodem_receivePacket(void* data, uint8_t expectedBlockNum)
 
     // First sanity check: sequence number
     if((seq[0] ^ seq[1]) != 0xFF)  return 0;
-    if(expectedBlockNum != seq[0]) return 0;
 
     // Second sanity check: CRC
     uint16_t dataCrc = crc_ccitt(data, blockSize);
     if((crc[0] != (dataCrc >> 8)) || (crc[1] != (dataCrc & 0xFF))) return 0;
 
+    // Repeated packet, our ACK got lost: acknowledge again, drop the data
+    if(seq[0] == (uint8_t) (expectedBlockNum - 1)) return XMODEM_DUPLICATE;
+    if(expectedBlockNum != seq[0]) return 0;
+
     return blockSize;
+}
+
+size_t xmodem_receivePacket(void* data, uint8_t expectedBlockNum)
+{
+    uint8_t status = 0;
+    while((status != STX) && (status != SOH))
+        status = waitForHeader(-1);
+
+    size_t ret = receivePacketBody(status, data, expectedBlockNum);
+    return (ret == XMODEM_DUPLICATE) ? 0 : ret;
 }
 
 ssize_t xmodem_sendData(size_t size, int (*callback)(uint8_t *, size_t))
@@ -114,55 +159,52 @@ ssize_t xmodem_sendData(size_t size, int (*callback)(uint8_t *, size_t))
     }
 
     // Send data.
-    uint8_t dataBuf[1024];
+    static uint8_t dataBuf[1024];
     uint8_t blockNum = 1;
     size_t  sentSize = 0;
 
     while(sentSize < size)
     {
         size_t remaining = size - sentSize;
-        size_t blockSize = 1024;
-        if(remaining < blockSize) blockSize = remaining;
+        size_t dataSize  = 1024;
+        if(remaining < dataSize) dataSize = remaining;
 
         // Request data, stop transfer on failure
-        if(callback(dataBuf, blockSize) < 0)
+        if(callback(dataBuf, dataSize) < 0)
         {
             cmd = CAN;
+            vcom_writeBlock(&cmd, 1);
             vcom_writeBlock(&cmd, 1);
             return -1;
         }
 
         // Pad data to 128 or 1024 bytes, if necessary
-        size_t padSize = 0;
-        if(blockSize < 128)
-        {
-            padSize = 128 - blockSize;
-        }
-        else if(blockSize < 1024)
-        {
-            padSize = 1024 - blockSize;
-        }
+        size_t blockSize = 1024;
+        if(dataSize <= 128) blockSize = 128;
+        memset(dataBuf + dataSize, 0x1A, blockSize - dataSize);
 
-        uint8_t *ptr = dataBuf + blockSize;
-        memset(ptr, 0x1A, padSize);
-
-        // Send packet and wait for ACK, resend on NACK.
+        // Send packet and wait for ACK, resend on NACK. The receiver may
+        // end the transfer early by sending CAN.
         bool ok = false;
         do
         {
-            blockSize += padSize;
             xmodem_sendPacket(dataBuf, blockSize, blockNum);
 
             cmd = 0;
-            while((cmd != ACK) && (cmd != NAK))
+            while((cmd != ACK) && (cmd != NAK) && (cmd != CAN))
             {
                 waitForData(&cmd, 1);
-                if(cmd == ACK) ok = true;
             }
+
+            if(cmd == CAN)
+                return sentSize;
+
+            if(cmd == ACK)
+                ok = true;
         }
         while(ok == false);
 
-        sentSize += blockSize - padSize;
+        sentSize += dataSize;
         blockNum++;
     }
 
@@ -179,19 +221,48 @@ ssize_t xmodem_sendData(size_t size, int (*callback)(uint8_t *, size_t))
 
 ssize_t xmodem_receiveData(size_t size, void (*callback)(uint8_t *, size_t))
 {
-    uint8_t dataBuf[1024];
+    static uint8_t dataBuf[1024];
     uint8_t command  = 0;
     uint8_t blockNum = 1;
     size_t  rcvdSize = 0;
+    uint8_t status   = 0;
 
-    // Request data transfer in CRC mode
-    command = CRC;
-    vcom_writeBlock(&command, 1);
+    // Request data transfer in CRC mode, repeat the request until the sender
+    // starts, so the sender may be started after the receiver.
+    while((status != SOH) && (status != STX))
+    {
+        command = CRC;
+        vcom_writeBlock(&command, 1);
+        status = waitForHeader(1000);
+        if(status == CAN)
+            return -1;
+    }
 
+    // The sender may end the transfer early with EOT, the data received so
+    // far is kept.
     while(rcvdSize < size)
     {
-        size_t blockSize = xmodem_receivePacket(dataBuf, blockNum);
-        if(blockSize == 0)
+        if(status == 0)
+            status = waitForHeader(-1);
+
+        if(status == EOT)
+        {
+            command = ACK;
+            vcom_writeBlock(&command, 1);
+            return rcvdSize;
+        }
+
+        if(status == CAN)
+            return rcvdSize;
+
+        size_t blockSize = receivePacketBody(status, dataBuf, blockNum);
+        status = 0;
+
+        if(blockSize == XMODEM_DUPLICATE)
+        {
+            command = ACK;
+        }
+        else if(blockSize == 0)
         {
             // Bad packet, send NACK
             command = NAK;
@@ -214,10 +285,9 @@ ssize_t xmodem_receiveData(size_t size, void (*callback)(uint8_t *, size_t))
     }
 
     // Wait for EOT from the sender, ACK and return
-    uint8_t status = 0;
     while(status != EOT)
     {
-        waitForData(&status, 1);
+        status = waitForHeader(-1);
     }
 
     command = ACK;

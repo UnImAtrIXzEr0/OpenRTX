@@ -85,6 +85,9 @@ extern const struct Adc adc1;
 
 /* Message inbox and M17 SMS. */
 #define CONFIG_MESSAGES
+
+/* External flash backup and restore over USB (XMODEM) */
+#define CONFIG_EFLASH_BACKUP
 #define CONFIG_M17_SMS
 
 #endif /* HWCONFIG_H */

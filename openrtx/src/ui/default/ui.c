@@ -646,6 +646,9 @@ static int _ui_fsm_loadChannel(int16_t channel_index, bool *sync_rtx)
     {
         // Set new channel index
         state.channel_index = selected_channel;
+        // Codeplug channels carry no M17 meta text, keep the current one
+        strncpy(channel.M17_meta_text, state.channel.M17_meta_text,
+                sizeof(channel.M17_meta_text));
         // Copy channel read to state
         state.channel = channel;
         *sync_rtx = true;
@@ -956,6 +959,93 @@ int _ui_handleToneSelectScroll(bool direction_up)
     return 1;
 }
 
+#ifdef CONFIG_M17
+/*
+ * M17 destination shortcuts for the macro menu: broadcast, the M17 contacts
+ * of the codeplug (e.g. "M17-DEU B") and the reflector gateway commands.
+ * The list of M17 contacts is read once, the codeplug only changes with a
+ * flash restore, which is followed by a reboot.
+ */
+#define M17_DEST_FAV_MAX 32
+
+static const char *m17DestCommands[] = { "UNLINK", "INFO", "ECHO" };
+static uint16_t m17DestFavPos[M17_DEST_FAV_MAX];
+static int16_t  m17DestFavCount = -1;
+
+static void _ui_m17LoadDestFavourites()
+{
+    contact_t contact;
+
+    m17DestFavCount = 0;
+    // Contact positions are 0-based, the list ends at the first empty slot
+    for(uint16_t pos = 0; pos < UINT16_MAX; pos++)
+    {
+        if(cps_readContact(&contact, pos) != 0)
+            break;
+
+        if(contact.mode != OPMODE_M17)
+            continue;
+
+        m17DestFavPos[m17DestFavCount++] = pos;
+        if(m17DestFavCount >= M17_DEST_FAV_MAX)
+            break;
+    }
+}
+
+static void _ui_m17GetDest(int16_t index, char *dest)
+{
+    dest[0] = '\0';
+
+    if(index <= 0)
+        return;
+
+    if(index <= m17DestFavCount)
+    {
+        contact_t contact;
+        if(cps_readContact(&contact, m17DestFavPos[index - 1]) == 0)
+            strncpy(dest, contact.name, 9);
+
+        dest[9] = '\0';
+        return;
+    }
+
+    index -= (m17DestFavCount + 1);
+    if(index < (int16_t) (sizeof(m17DestCommands) / sizeof(m17DestCommands[0])))
+        strcpy(dest, m17DestCommands[index]);
+}
+
+static void _ui_m17StepDest(int8_t step)
+{
+    if(m17DestFavCount < 0)
+        _ui_m17LoadDestFavourites();
+
+    const int16_t numCmds = sizeof(m17DestCommands) / sizeof(m17DestCommands[0]);
+    const int16_t total   = 1 + m17DestFavCount + numCmds;
+
+    // Locate the current destination in the list, broadcast if not found
+    int16_t current = 0;
+    const char *curDest = state.channel.m17_dest;
+    if(strcmp(curDest, "ALL") != 0)
+    {
+        char dest[10];
+        for(int16_t i = 1; i < total; i++)
+        {
+            _ui_m17GetDest(i, dest);
+            if(strcmp(dest, curDest) == 0)
+            {
+                current = i;
+                break;
+            }
+        }
+    }
+
+    int16_t next = (current + step + total) % total;
+    char dest[10];
+    _ui_m17GetDest(next, dest);
+    strncpy(state.channel.m17_dest, dest, sizeof(state.channel.m17_dest));
+}
+#endif // CONFIG_M17
+
 static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
 {
     // If there is no keyboard left and right select the menu entry to edit
@@ -984,6 +1074,15 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
     switch(ui_state.input_number)
     {
         case 1:
+            #ifdef CONFIG_M17
+            if(state.channel.mode == OPMODE_M17)
+            {
+                // Previous M17 destination shortcut
+                _ui_m17StepDest(-1);
+                *sync_rtx = true;
+                vp_announceM17Info(NULL, false, queueFlags);
+            }
+            #endif
             if(state.channel.mode == OPMODE_FM)
             {
                 _ui_handleToneSelectScroll(true);
@@ -1018,6 +1117,15 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             break;
 
         case 3:
+            #ifdef CONFIG_M17
+            if(state.channel.mode == OPMODE_M17)
+            {
+                // Next M17 destination shortcut
+                _ui_m17StepDest(+1);
+                *sync_rtx = true;
+                vp_announceM17Info(NULL, false, queueFlags);
+            }
+            #endif
             if(state.channel.mode == OPMODE_FM)
             {
                 state.channel.fm.txTone++;
