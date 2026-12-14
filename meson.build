@@ -59,6 +59,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/messages.c',
                'openrtx/src/core/data_slicer.c',
                'openrtx/src/core/vfo.c',
+               'openrtx/src/core/dtmf.c',
                'openrtx/src/core/settings.c',
                'openrtx/src/rtx/rtx.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
@@ -1228,6 +1229,10 @@ cps_test = executable('cps_test',
                       sources : unit_test_src + ['tests/unit/cps.cpp'],
                       kwargs  : unit_test_opts)
 
+dtmf_test = executable('dtmf_test',
+                       sources : unit_test_src + ['tests/unit/dtmf.cpp'],
+                       kwargs  : unit_test_opts)
+
 linux_inputStream_test = executable('linux_inputStream_test',
                                     sources : unit_test_src + ['tests/unit/linux_inputStream_test.cpp'],
                                     kwargs  : unit_test_opts)
@@ -1368,3 +1373,4 @@ test('M17 SMS Packet Test', m17_sms_packet_test)
 test('M17 Packet OpMode Test', m17_packet_opmode_test)
 test('Messages Test', messages_test)
 test('M17 SMS Source Test', m17_sms_test)
+test('DTMF Test', dtmf_test)
