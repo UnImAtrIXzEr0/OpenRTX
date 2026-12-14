@@ -1708,6 +1708,36 @@ void ui_updateFSM(bool *sync_rtx)
         {
             macro_menu = false;
         }
+#ifdef CONFIG_M17
+        // In M17 mode, holding the function key while turning the channel
+        // knob steps through the destination list (broadcast, M17 contacts
+        // from the codeplug, UNLINK, INFO, ECHO) instead of the channel.
+        if ((msg.keys & KEY_F1) && (msg.keys & (KNOB_LEFT | KNOB_RIGHT))
+            && (state.channel.mode == OPMODE_M17)
+            && ((state.ui_screen == MAIN_VFO) || (state.ui_screen == MAIN_MEM))
+            && (ui_state.edit_mode == false) && (ui_state.input_locked == false))
+        {
+            _ui_m17StepDest((msg.keys & KNOB_RIGHT) ? 1 : -1);
+            *sync_rtx = true;
+            vp_announceM17Info(NULL, false, queueFlags);
+            return;
+        }
+#endif
+        // In FM mode, with voice prompts off, holding the function key sends
+        // the 1750 Hz tone burst on PTT, like holding the '#' key. With voice
+        // prompts on, the key keeps repeating the prompts.
+        if ((msg.keys & KEY_F1) && (state.channel.mode == OPMODE_FM)
+            && ((state.ui_screen == MAIN_VFO) || (state.ui_screen == MAIN_MEM))
+            && (ui_state.edit_mode == false)
+            && (state.settings.vpLevel <= vpBeep))
+        {
+            if(!state.tone_enabled)
+            {
+                state.tone_enabled = true;
+                *sync_rtx = true;
+            }
+            return;
+        }
 #if defined(PLATFORM_TTWRPLUS)
         // T-TWR Plus has no KEY_MONI, using KEY_VOLDOWN long press instead
         if ((msg.keys & KEY_VOLDOWN) && msg.long_press)
