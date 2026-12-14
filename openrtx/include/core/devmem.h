@@ -20,8 +20,8 @@ extern "C" {
  * writing a codeplug leaves them alone, and they show up as an extra bank.
  */
 
-#define DEVMEM_SLOTS 64     ///< Number of memory slots
-#define DEVMEM_BANK  0xFFFF ///< Value of state.bank for the device memory
+#define DEVMEM_SLOTS 64    ///< Number of memory slots
+#define DEVMEM_BANK 0xFFFF ///< Value of state.bank for the device memory
 
 /**
  * Read a device memory slot.
