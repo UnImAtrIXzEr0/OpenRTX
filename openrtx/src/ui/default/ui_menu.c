@@ -348,6 +348,13 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
     if(index >= settings_radio_num)
         return -1;
 
+    if(index == R_AUTO_SHIFT)
+    {
+        static const char *plans[] = { "R1 EU", "R2 US", "R3 VK", "Off" };
+        sniprintf(buf, max_len, "%s", plans[last_state.settings.autoShift]);
+        return 0;
+    }
+
     // Only returning the sign
     if(index == R_DIRECTION)
     {

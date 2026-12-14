@@ -142,6 +142,7 @@ enum settingsRadioItems
     R_OFFSET,
     R_DIRECTION,
     R_STEP,
+    R_AUTO_SHIFT,
 };
 
 enum settingsM17Items
