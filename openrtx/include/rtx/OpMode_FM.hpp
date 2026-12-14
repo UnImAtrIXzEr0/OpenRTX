@@ -77,6 +77,19 @@ public:
 
 private:
 
+    #ifdef CONFIG_DTMF
+    /**
+     * Read the DTMF decoder and append new digits to the received string.
+     *
+     * @param status: pointer to the rtxStatus_t structure to update.
+     */
+    void readRxDtmf(rtxStatus_t *const status);
+
+    long long dtmfPollTime; ///< Time of the next DTMF decoder read.
+    long long dtmfLastTime; ///< Time the last DTMF digit was seen.
+    char      dtmfLastCode; ///< Last DTMF digit seen.
+    #endif
+
     bool   rfSqlOpen;   ///< Flag for RF squelch status (analog squelch).
     bool   sqlOpen;     ///< Flag for squelch status.
     bool   enterRx;     ///< Flag for RX management.

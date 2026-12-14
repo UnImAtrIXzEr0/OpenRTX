@@ -101,8 +101,16 @@ void rtx_task()
         if (newCnf != NULL) {
             // Copy new configuration and override opStatus flags
             uint8_t tmp = rtxStatus.opStatus;
+#ifdef CONFIG_DTMF
+            // Received DTMF digits are owned by the rtx thread
+            char dtmfRx[sizeof(rtxStatus.dtmfRx)];
+            memcpy(dtmfRx, rtxStatus.dtmfRx, sizeof(dtmfRx));
+#endif
             memcpy(&rtxStatus, newCnf, sizeof(rtxStatus_t));
             rtxStatus.opStatus = tmp;
+#ifdef CONFIG_DTMF
+            memcpy(rtxStatus.dtmfRx, dtmfRx, sizeof(dtmfRx));
+#endif
 
             reconfigure = true;
             newCnf = NULL;

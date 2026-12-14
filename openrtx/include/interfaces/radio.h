@@ -58,6 +58,15 @@ void radio_setOpmode(const enum opmode mode);
 bool radio_checkRxDigitalSquelch();
 
 /**
+ * Read a DTMF digit decoded during FM reception. Only available on targets
+ * defining CONFIG_DTMF.
+ *
+ * @return the DTMF character ('0'-'9', 'A'-'D', '*', '#') or 0 if no new
+ * digit has been decoded since the last call.
+ */
+char radio_readRxDtmf();
+
+/**
  * Enable AF output towards the speakers.
  */
 void radio_enableAfOutput();

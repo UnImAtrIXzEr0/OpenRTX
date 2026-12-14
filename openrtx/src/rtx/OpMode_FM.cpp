@@ -10,6 +10,7 @@
 #include "rtx/OpMode_FM.hpp"
 #include "rtx/rtx.h"
 #include "core/utils.h"
+#include <string.h>
 
 #if defined(PLATFORM_TTWRPLUS)
 #include "drivers/baseband/AT1846S.h"
@@ -38,8 +39,23 @@ void _setVolume()
 }
 #endif
 
+#ifdef CONFIG_DTMF
+// Decoder read interval, a DTMF digit lasts at least 40 ms
+static constexpr long long DTMF_POLL_MS   = 20;
+// The decoder reports a held digit again: seen again within this time, it
+// is the same digit.
+static constexpr long long DTMF_REPEAT_MS = 100;
+// A digit after this pause starts a new received sequence
+static constexpr long long DTMF_NEW_SEQ_MS = 5000;
+#endif
+
 OpMode_FM::OpMode_FM() : rfSqlOpen(false), sqlOpen(false), enterRx(true)
 {
+    #ifdef CONFIG_DTMF
+    dtmfPollTime = 0;
+    dtmfLastTime = 0;
+    dtmfLastCode = 0;
+    #endif
 }
 
 OpMode_FM::~OpMode_FM()
@@ -105,6 +121,11 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
             audioPath_release(rxAudioPath);
             sqlOpen = false;
         }
+
+        #ifdef CONFIG_DTMF
+        if(sqlOpen)
+            readRxDtmf(status);
+        #endif
     }
     else if((status->opStatus == OFF) && enterRx)
     {
@@ -179,3 +200,42 @@ bool OpMode_FM::rxSquelchOpen()
 {
     return sqlOpen;
 }
+
+#ifdef CONFIG_DTMF
+void OpMode_FM::readRxDtmf(rtxStatus_t *const status)
+{
+    long long now = getTick();
+    if(now < dtmfPollTime)
+        return;
+
+    dtmfPollTime = now + DTMF_POLL_MS;
+
+    char code = radio_readRxDtmf();
+    if(code == 0)
+        return;
+
+    bool repeat = (code == dtmfLastCode)
+               && ((now - dtmfLastTime) < DTMF_REPEAT_MS);
+    bool newSeq = (now - dtmfLastTime) >= DTMF_NEW_SEQ_MS;
+
+    dtmfLastCode = code;
+    dtmfLastTime = now;
+
+    if(repeat)
+        return;
+
+    char  *rx   = status->dtmfRx;
+    size_t size = sizeof(status->dtmfRx);
+    size_t len  = newSeq ? 0 : strnlen(rx, size - 1);
+
+    // Keep the most recent digits when the string is full
+    if(len == (size - 1))
+    {
+        memmove(rx, rx + 1, len - 1);
+        len--;
+    }
+
+    rx[len]     = code;
+    rx[len + 1] = '\0';
+}
+#endif
