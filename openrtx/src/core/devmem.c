@@ -19,12 +19,12 @@
  * A slot whose magic word or CRC does not match (erased flash included) is
  * empty. Changing a slot rewrites its whole sector.
  */
-#define DEVMEM_SECTOR           4096
-#define DEVMEM_MAGIC            0x4D44 // "DM"
+#define DEVMEM_SECTOR 4096
+#define DEVMEM_MAGIC 0x4D44 // "DM"
 
 struct devmemRecord {
-    uint16_t  magic;
-    uint16_t  crc;
+    uint16_t magic;
+    uint16_t crc;
     channel_t channel;
 } __attribute__((packed));
 
@@ -35,10 +35,10 @@ static uint8_t sectorBuf[DEVMEM_SECTOR];
 static uint32_t devmem_recordAddr(uint16_t slot)
 {
     uint32_t sector = slot / DEVMEM_SLOTS_PER_SECTOR;
-    uint32_t index  = slot % DEVMEM_SLOTS_PER_SECTOR;
+    uint32_t index = slot % DEVMEM_SLOTS_PER_SECTOR;
 
     return CONFIG_DEVMEM_ADDR + (sector * DEVMEM_SECTOR)
-           + (index * sizeof(struct devmemRecord));
+         + (index * sizeof(struct devmemRecord));
 }
 
 int devmem_read(uint16_t slot, channel_t *channel)
@@ -72,7 +72,8 @@ int devmem_write(uint16_t slot, const channel_t *channel)
         return -EINVAL;
 
     const uint32_t addr = devmem_recordAddr(slot);
-    const uint32_t sector = addr - ((addr - CONFIG_DEVMEM_ADDR) % DEVMEM_SECTOR);
+    const uint32_t sector = addr
+                          - ((addr - CONFIG_DEVMEM_ADDR) % DEVMEM_SECTOR);
     const uint32_t offset = addr - sector;
 
     memset(&rec, 0xFF, sizeof(rec));
@@ -103,15 +104,15 @@ int devmem_write(uint16_t slot, const channel_t *channel)
 
 int devmem_read(uint16_t slot, channel_t *channel)
 {
-    (void) slot;
+    (void)slot;
     memset(channel, 0, sizeof(channel_t));
     return -1;
 }
 
 int devmem_write(uint16_t slot, const channel_t *channel)
 {
-    (void) slot;
-    (void) channel;
+    (void)slot;
+    (void)channel;
     return -ENOTSUP;
 }
 
