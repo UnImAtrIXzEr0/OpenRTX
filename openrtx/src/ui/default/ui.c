@@ -107,6 +107,19 @@ extern void _ui_drawSettingsVoicePrompts(ui_state_t* ui_state);
 extern void _ui_drawSettingsReset2Defaults(ui_state_t* ui_state);
 extern void _ui_drawSettingsRadio(ui_state_t* ui_state);
 extern bool _ui_drawMacroMenu(ui_state_t* ui_state);
+extern void _ui_drawMenuChannelSetup(ui_state_t* ui_state);
+extern bool _ui_channelSetupDisabled(const state_t *st, uint8_t index, bool vfo);
+#ifdef CONFIG_M17
+extern void _ui_drawMenuLastHeard(ui_state_t* ui_state);
+extern void _ui_lastHeardUpdate();
+extern uint8_t _ui_lastHeardCount();
+extern const char *_ui_lastHeardCallsign(uint8_t index);
+#endif
+extern uint8_t _ui_menuTopNum();
+extern int8_t _ui_menuTopItem(uint8_t pos);
+extern uint8_t _ui_settingsNum();
+extern int8_t _ui_settingsItem(uint8_t pos);
+static void _ui_changePower(int8_t dir);
 extern void _ui_reset_menu_anouncement_tracking();
 /* UI messages functions, their implementation is in "ui_messages.c" */
 #ifdef CONFIG_MESSAGES
@@ -121,14 +134,18 @@ extern void _ui_endCompose(ui_state_t *ui_state);
 // TODO: get these from ui strings / currentLanguage
 const char *menu_items[] =
 {
-    "Banks",
+    "Channel Setup",
     "Channels",
-    "Contacts",
-#ifdef CONFIG_GPS
-    "GPS",
+    "Banks",
+#ifdef CONFIG_M17
+    "Last Heard",
 #endif
 #ifdef CONFIG_MESSAGES
     "Messages",
+#endif
+    "Contacts",
+#ifdef CONFIG_GPS
+    "GPS",
 #endif
     "Settings",
     "Info",
@@ -138,17 +155,19 @@ const char *menu_items[] =
 const char *settings_items[] =
 {
     "Display",
-#ifdef CONFIG_RTC
-    "Time & Date",
-#endif
-#ifdef CONFIG_GPS
-    "GPS",
-#endif
     "Radio",
 #ifdef CONFIG_M17
     "M17",
 #endif
+#ifdef CONFIG_DTMF
     "FM",
+#endif
+#ifdef CONFIG_GPS
+    "GPS",
+#endif
+#ifdef CONFIG_RTC
+    "Time & Date",
+#endif
     "Accessibility",
 #ifdef CONFIG_EFLASH_BACKUP
     "Backup & Restore",
@@ -160,14 +179,12 @@ const char *display_items[] =
 {
 #ifdef CONFIG_SCREEN_BRIGHTNESS
     "Brightness",
+    "Standby Lvl",
 #endif
 #ifdef CONFIG_SCREEN_CONTRAST
     "Contrast",
 #endif
     "Timer",
-#ifdef CONFIG_SCREEN_BRIGHTNESS
-    "Standby Lvl",
-#endif
     "Battery Icon"
 };
 
@@ -176,50 +193,62 @@ const char *settings_gps_items[] =
 {
     "GPS Enabled",
 #ifdef CONFIG_RTC
+    "UTC Timezone",
     "GPS Set Time",
-    "UTC Timezone"
 #endif
 };
 #endif
 
 const char *settings_radio_items[] =
 {
-    "Offset",
-    "Direction",
     "Step",
     "Auto Shift",
+    "TX Timeout",
+};
+
+const char *channel_setup_items[] =
+{
+    "Mode",
+    "Power",
+    "Squelch",
+    "Offset",
+    "Reverse",
+    "CTCSS",
+    "RX Tone",
+    "TX Tone",
+    "Bandwidth",
+#ifdef CONFIG_M17
+    "CAN",
+    "Meta Txt",
+#endif
 };
 
 const char * settings_m17_items[] =
 {
     "Callsign",
-    "Meta Txt",
-    "CAN",
-    "CAN RX Check",
     "Mic Gain",
     "Mic Filter",
+    "CAN RX Check",
     "Locator",
     "Send Loc.",
 };
 
+#ifdef CONFIG_DTMF
 const char* settings_fm_items[] =
 {
-    "CTCSS Tone",
-    "CTCSS En.",
-#ifdef CONFIG_DTMF
-    "DTMF Sidetone",
     "DTMF Mem 1",
     "DTMF Mem 2",
     "DTMF Mem 3",
     "DTMF Mem 4",
-#endif
+    "DTMF Sidetone",
 };
+#endif
 
 const char * settings_accessibility_items[] =
 {
-    "Macro Latch",
     "Voice",
-    "Phonetic"
+    "Phonetic",
+    "Macro Latch",
 };
 
 const char *backup_restore_items[] =
@@ -296,10 +325,13 @@ const uint8_t display_num = sizeof(display_items)/sizeof(display_items[0]);
 const uint8_t settings_gps_num = sizeof(settings_gps_items)/sizeof(settings_gps_items[0]);
 #endif
 const uint8_t settings_radio_num = sizeof(settings_radio_items)/sizeof(settings_radio_items[0]);
+const uint8_t channel_setup_num = sizeof(channel_setup_items)/sizeof(channel_setup_items[0]);
 #ifdef CONFIG_M17
 const uint8_t settings_m17_num = sizeof(settings_m17_items)/sizeof(settings_m17_items[0]);
 #endif
+#ifdef CONFIG_DTMF
 const uint8_t settings_fm_num = sizeof(settings_fm_items) / sizeof(settings_fm_items[0]);
+#endif
 const uint8_t settings_accessibility_num = sizeof(settings_accessibility_items)/sizeof(settings_accessibility_items[0]);
 const uint8_t backup_restore_num = sizeof(backup_restore_items)/sizeof(backup_restore_items[0]);
 const uint8_t info_num = sizeof(info_items)/sizeof(info_items[0]);
@@ -755,8 +787,9 @@ static int _ui_fsm_loadChannel(int16_t channel_index, bool *sync_rtx)
 #ifdef CONFIG_M17
         strncpy(m17ChannelDest, channel.m17_dest, sizeof(m17ChannelDest));
 #endif
-        // Copy channel read to state
+        // Copy channel read to state, a new channel starts without reverse
         state.channel = channel;
+        state.reverse = false;
         *sync_rtx = true;
     }
 
@@ -812,6 +845,7 @@ static void _ui_fsm_confirmVFOInput(bool *sync_rtx)
         {
             state.channel.rx_frequency = ui_state.new_rx_frequency;
             state.channel.tx_frequency = ui_state.new_tx_frequency;
+            state.reverse = false;
             *sync_rtx = true;
             // force init to clear any prompts in progress.
             // defer play because play is called at the end of the function
@@ -1116,7 +1150,7 @@ int _ui_handleToneSelectScroll(bool direction_up)
  * The list of M17 contacts is read once, the codeplug only changes with a
  * flash restore, which is followed by a reboot.
  */
-#define M17_DEST_FAV_MAX 32
+#define M17_DEST_FAV_MAX 64
 
 static const char *m17DestCommands[] = { "UNLINK", "INFO", "ECHO" };
 static uint16_t m17DestFavPos[M17_DEST_FAV_MAX];
@@ -1140,6 +1174,32 @@ static void _ui_m17LoadDestFavourites()
         if(m17DestFavCount >= M17_DEST_FAV_MAX)
             break;
     }
+}
+
+/*
+ * M17 contacts of the codeplug, as listed in the contacts menu: number of
+ * entries and the name (destination) of one of them.
+ */
+uint16_t _ui_m17ContactCount()
+{
+    if(m17DestFavCount < 0)
+        _ui_m17LoadDestFavourites();
+
+    return m17DestFavCount;
+}
+
+int _ui_m17ContactName(uint16_t index, char *buf, size_t len)
+{
+    contact_t contact;
+
+    if(index >= _ui_m17ContactCount())
+        return -1;
+
+    if(cps_readContact(&contact, m17DestFavPos[index]) != 0)
+        return -1;
+
+    sniprintf(buf, len, "%.9s", contact.name);
+    return 0;
 }
 
 static void _ui_m17GetDest(int16_t index, char *dest)
@@ -1393,31 +1453,9 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             vp_announceRadioMode(state.channel.mode, queueFlags);
             break;
         case 6:
-        {
             // Step to the next higher power level, wrap around after the
             // highest one.
-            static const uint32_t pwrLevels[] =
-            {
-                #ifdef CONFIG_TX_PWR_SUB_1W
-                100, 200, 500,
-                #endif
-                1000, 2500, 5000
-            };
-
-            const size_t numLevels = sizeof(pwrLevels) / sizeof(pwrLevels[0]);
-            uint32_t newPower = pwrLevels[0];
-            for(size_t i = 0; i < numLevels; i++)
-            {
-                if(pwrLevels[i] > state.channel.power)
-                {
-                    newPower = pwrLevels[i];
-                    break;
-                }
-            }
-
-            state.channel.power = newPower;
-        }
-
+            _ui_changePower(1);
             *sync_rtx = true;
             vp_announcePower(state.channel.power, queueFlags);
             break;
@@ -1949,6 +1987,357 @@ static void _ui_fsmLocatorEdit(const kbd_msg_t msg)
 }
 #endif
 
+/*
+ * Direction of a value change for the selected menu entry: +1 or -1, 0 if
+ * the key does not change the value. Left/right change it at any time, the
+ * other keys only once the entry has been selected with enter.
+ */
+static int8_t _ui_menuValueStep(const kbd_msg_t msg)
+{
+    if(msg.keys & KEY_RIGHT)
+        return 1;
+    if(msg.keys & KEY_LEFT)
+        return -1;
+    if(ui_state.edit_mode == false)
+        return 0;
+    if(msg.keys & KEY_UP || msg.keys & KNOB_RIGHT)
+        return 1;
+    if(msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT)
+        return -1;
+
+    return 0;
+}
+
+// Transmit power levels, in mW
+static const uint32_t pwrLevels[] =
+{
+#ifdef CONFIG_TX_PWR_SUB_1W
+    100, 200, 500,
+#endif
+    1000, 2500, 5000
+};
+
+/*
+ * Step to the next higher or lower power level, wrapping around after the
+ * highest and the lowest one.
+ */
+static void _ui_changePower(int8_t dir)
+{
+    const int8_t numLevels = sizeof(pwrLevels) / sizeof(pwrLevels[0]);
+    int8_t       current   = -1;
+
+    // Highest level not above the current power
+    for(int8_t i = 0; i < numLevels; i++)
+    {
+        if(pwrLevels[i] <= state.channel.power)
+            current = i;
+    }
+
+    int8_t next;
+    if(dir > 0)
+        next = (current + 1) % numLevels;
+    else if((current < 0) || (pwrLevels[current] != state.channel.power))
+        next = (current < 0) ? (numLevels - 1) : current;
+    else
+        next = (current + numLevels - 1) % numLevels;
+
+    state.channel.power = pwrLevels[next];
+}
+
+/*
+ * Offset input of the channel setup: typed in kHz, '#' or '*' flip its
+ * direction. Applied if the TX frequency stays in the band of the RX one.
+ */
+static void _ui_fsmOffsetEdit(const kbd_msg_t msg, bool *sync_rtx,
+                              bool *f1Handled)
+{
+#if defined(CONFIG_UI_NO_KEYBOARD)
+    if(msg.long_press && msg.keys & KEY_ENTER)
+    {
+        // Long press on CONFIG_UI_NO_KEYBOARD causes digits to advance by one
+        ui_state.new_offset /= 10;
+#else
+    if(msg.keys & KEY_ENTER)
+    {
+#endif
+        int64_t offset = (int64_t) ui_state.new_offset * 1000;
+        if(ui_state.new_offset_neg)
+            offset = -offset;
+
+        freq_t new_freq = _ui_freq_shift(state.channel.rx_frequency, offset);
+        if(new_freq != 0)
+        {
+            state.channel.tx_frequency = new_freq;
+            *sync_rtx = true;
+            vp_queueStringTableEntry(&currentLanguage->offset);
+            vp_queueFrequency(ui_state.new_offset * 1000);
+            ui_state.edit_mode = false;
+        }
+    }
+    else if(msg.keys & KEY_ESC)
+    {
+        // Announce old frequency offset
+        vp_queueStringTableEntry(&currentLanguage->offset);
+        vp_queueFrequency((int32_t)state.channel.tx_frequency - (int32_t)state.channel.rx_frequency);
+        ui_state.edit_mode = false;
+    }
+    else if(msg.keys & KEY_UP || msg.keys & KEY_DOWN ||
+            msg.keys & KEY_LEFT || msg.keys & KEY_RIGHT)
+    {
+        _ui_numberInputDel(&ui_state.new_offset);
+    }
+    else if(msg.keys & KEY_HASH || msg.keys & KEY_STAR)
+    {
+        ui_state.new_offset_neg = !ui_state.new_offset_neg;
+    }
+#if defined(CONFIG_UI_NO_KEYBOARD)
+    else if(msg.keys & KNOB_LEFT || msg.keys & KNOB_RIGHT || msg.keys & KEY_ENTER)
+#else
+    else if(input_isNumberPressed(msg))
+#endif
+    {
+        _ui_numberInputKeypad(&ui_state.new_offset, msg);
+        ui_state.input_position += 1;
+    }
+    else if(msg.long_press && (msg.keys & KEY_F1) && (state.settings.vpLevel > vpBeep))
+    {
+        vp_queueFrequency(ui_state.new_offset * 1000);
+        *f1Handled = true;
+    }
+}
+
+#ifdef CONFIG_M17
+// M17 meta text input of the channel setup
+static void _ui_fsmMetaTextEdit(const kbd_msg_t msg, bool *f1Handled)
+{
+    if(msg.keys & KEY_ENTER)
+    {
+        _ui_textInputConfirm(ui_state.new_meta_text);
+        // Save selected message and disable input mode
+        strncpy(state.channel.M17_meta_text, ui_state.new_meta_text, 52);
+        ui_state.edit_meta_text = false;
+        ui_state.edit_mode = false;
+        vp_announceBuffer(&currentLanguage->metaText,
+                          false, true, state.channel.M17_meta_text);
+    }
+    else if(msg.keys & KEY_ESC)
+    {
+        // Discard selected message and disable input mode
+        ui_state.edit_meta_text = false;
+        ui_state.edit_mode = false;
+        vp_announceBuffer(&currentLanguage->metaText,
+                          false, true, state.channel.M17_meta_text);
+    }
+    else if(msg.keys & KEY_UP || msg.keys & KEY_DOWN ||
+             msg.keys & KEY_LEFT || msg.keys & KEY_RIGHT)
+    {
+        _ui_textInputDel(ui_state.new_meta_text);
+    }
+    else if(input_isCharPressed(msg))
+    {
+        _ui_textInputKeypad(ui_state.new_meta_text, 52, msg, false);
+    }
+    else if (msg.long_press && (msg.keys & KEY_F1) && (state.settings.vpLevel > vpBeep))
+    {
+        vp_announceBuffer(&currentLanguage->metaText,
+                          true, true, ui_state.new_meta_text);
+        *f1Handled = true;
+    }
+}
+#endif
+
+/*
+ * Channel setup menu: settings of the channel in use, VFO or memory. Entries
+ * that do not apply to the current mode are greyed out and cannot be changed.
+ */
+static void _ui_fsmChannelSetup(const kbd_msg_t msg, bool *sync_rtx,
+                                bool *f1Handled)
+{
+    enum vpQueueFlags queueFlags = vp_getVoiceLevelQueueFlags();
+    uint8_t selected = ui_state.menu_selected;
+
+    // Text and number input of offset and meta text
+    if(ui_state.edit_mode && (selected == CH_OFFSET))
+    {
+        _ui_fsmOffsetEdit(msg, sync_rtx, f1Handled);
+        return;
+    }
+#ifdef CONFIG_M17
+    if(ui_state.edit_mode && (selected == CH_M17_METATEXT))
+    {
+        _ui_fsmMetaTextEdit(msg, f1Handled);
+        return;
+    }
+#endif
+
+    int8_t dir = _ui_menuValueStep(msg);
+    if((dir != 0) && (_ui_channelSetupDisabled(&state, selected, ui_state.last_main_state == MAIN_VFO) == false))
+    {
+        switch(selected)
+        {
+            case CH_MODE:
+#ifdef CONFIG_M17
+                if(state.channel.mode == OPMODE_FM)
+                    state.channel.mode = OPMODE_M17;
+                else
+#endif
+                    state.channel.mode = OPMODE_FM;
+                vp_announceRadioMode(state.channel.mode, queueFlags);
+                break;
+            case CH_POWER:
+                _ui_changePower(dir);
+                vp_announcePower(state.channel.power, queueFlags);
+                break;
+            case CH_SQUELCH:
+                // Levels saved by older versions went up to 15
+                if(state.channel.sqlLevel > SLEVEL_MAX)
+                    state.channel.sqlLevel = SLEVEL_MAX;
+                if((dir > 0) && (state.channel.sqlLevel < SLEVEL_MAX))
+                    state.channel.sqlLevel += 1;
+                else if((dir < 0) && (state.channel.sqlLevel > 0))
+                    state.channel.sqlLevel -= 1;
+                vp_announceSquelch(state.channel.sqlLevel, queueFlags);
+                break;
+            case CH_REVERSE:
+                state.reverse = !state.reverse;
+                break;
+            case CH_TONE_MODE:
+                _ui_handleToneSelectScroll(dir > 0);
+                vp_announceCTCSS(state.channel.fm.rxToneEn,
+                                 state.channel.fm.rxTone,
+                                 state.channel.fm.txToneEn,
+                                 state.channel.fm.txTone,
+                                 queueFlags | vpqIncludeDescriptions);
+                break;
+            case CH_RX_TONE:
+                state.channel.fm.rxTone = (state.channel.fm.rxTone + CTCSS_FREQ_NUM + dir)
+                                        % CTCSS_FREQ_NUM;
+                break;
+            case CH_TX_TONE:
+                state.channel.fm.txTone = (state.channel.fm.txTone + CTCSS_FREQ_NUM + dir)
+                                        % CTCSS_FREQ_NUM;
+                break;
+            case CH_BANDWIDTH:
+                state.channel.bandwidth = (state.channel.bandwidth == BW_12_5) ?
+                                          BW_25 : BW_12_5;
+                vp_announceBandwidth(state.channel.bandwidth, queueFlags);
+                break;
+#ifdef CONFIG_M17
+            case CH_M17_CAN:
+                _ui_changeM17Can(dir);
+                break;
+#endif
+            default:
+                break;
+        }
+
+        *sync_rtx = true;
+    }
+    else if(ui_state.edit_mode)
+    {
+        if((msg.keys & KEY_ENTER) || (msg.keys & KEY_ESC))
+            ui_state.edit_mode = false;
+    }
+    else if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
+        _ui_menuUp(channel_setup_num);
+    else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
+        _ui_menuDown(channel_setup_num);
+    else if(msg.keys & KEY_ENTER)
+    {
+        if(_ui_channelSetupDisabled(&state, selected, ui_state.last_main_state == MAIN_VFO))
+            return;
+
+        ui_state.edit_mode      = true;
+        ui_state.input_position = 0;
+
+        // Offset input starts empty, with the current direction. Simplex
+        // starts negative: repeater inputs are below their outputs here.
+        if(selected == CH_OFFSET)
+        {
+            ui_state.new_offset     = 0;
+            ui_state.new_offset_neg = (state.channel.tx_frequency <=
+                                       state.channel.rx_frequency);
+        }
+#ifdef CONFIG_M17
+        if(selected == CH_M17_METATEXT)
+        {
+            ui_state.edit_meta_text = true;
+            _ui_textInputReset(ui_state.new_meta_text,
+                               sizeof(ui_state.new_meta_text));
+            vp_announceBuffer(&currentLanguage->metaText,
+                              true, true, ui_state.new_meta_text);
+        }
+#endif
+    }
+    else if(msg.keys & KEY_ESC)
+    {
+        *sync_rtx = true;
+        _ui_menuBack(MENU_TOP);
+    }
+}
+
+// Transmit time limits of enum txTimeout, in seconds
+static const uint16_t txTimeoutSec[] = { 0, 30, 60, 120, 180, 300, 600, 900 };
+static const char *txTimeoutNames[] =
+{
+    "Off", "30 s", "1 min", "2 min", "3 min", "5 min", "10 min", "15 min"
+};
+
+/*
+ * Transmit time limit: once the transmission has lasted for the time set,
+ * it is ended and the PTT stays blocked until it is released.
+ */
+static void _ui_checkTxTimeout(bool pttPressed, bool *sync_rtx)
+{
+    static bool      txRunning = false;
+    static long long txStart   = 0;
+
+    if(pttPressed == false)
+    {
+        txRunning = false;
+        if(state.txTimeout)
+        {
+            state.txTimeout = false;
+            *sync_rtx       = true;
+        }
+
+        return;
+    }
+
+    if(state.txTimeout)
+        return;
+
+    if(rtx_getStatus()->opStatus != TX)
+    {
+        txRunning = false;
+        return;
+    }
+
+    long long now = getTick();
+    if(txRunning == false)
+    {
+        txRunning = true;
+        txStart   = now;
+        return;
+    }
+
+    uint16_t limit = txTimeoutSec[state.settings.txTimeout];
+    if((limit != 0) && ((now - txStart) >= ((long long) limit * 1000)))
+    {
+        state.txTimeout = true;
+        *sync_rtx       = true;
+        vp_beep(BEEP_FUNCTION_LATCH_OFF, LONG_BEEP);
+    }
+}
+
+const char *_ui_getTxTimeoutName(uint8_t value)
+{
+    if(value >= (sizeof(txTimeoutNames) / sizeof(txTimeoutNames[0])))
+        return "";
+
+    return txTimeoutNames[value];
+}
+
 void ui_updateFSM(bool *sync_rtx)
 {
     // Check for events
@@ -1989,12 +2378,23 @@ void ui_updateFSM(bool *sync_rtx)
     }
 #endif // PLATFORM_TTWRPLUS
 
-    // Unlatch and exit from macro menu on PTT press
+    // Unlatch and exit from macro menu on PTT press. The PTT lock set while
+    // the menu was open is lifted too, otherwise this PTT press would not
+    // transmit and the next one only after another key press.
     if(macro_latched && txOngoing)
     {
         macro_latched = false;
         macro_menu = false;
+
+        if(((state.ui_screen == MAIN_VFO) || (state.ui_screen == MAIN_MEM))
+           && state.pttDisable)
+        {
+            state.pttDisable = false;
+            *sync_rtx        = true;
+        }
     }
+
+    _ui_checkTxTimeout(txOngoing, sync_rtx);
 
 #ifdef CONFIG_M17
     _ui_m17CheckCommandDone(txOngoing, sync_rtx);
@@ -2414,6 +2814,7 @@ void ui_updateFSM(bool *sync_rtx)
                     {
                         // Restore VFO channel
                         state.channel = state.vfo_channel;
+                        state.reverse = false;
                         // Update RTX configuration
                         *sync_rtx = true;
                         // Switch to VFO screen
@@ -2476,13 +2877,21 @@ void ui_updateFSM(bool *sync_rtx)
             // Top menu screen
             case MENU_TOP:
                 if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
-                    _ui_menuUp(menu_num);
+                    _ui_menuUp(_ui_menuTopNum());
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
-                    _ui_menuDown(menu_num);
+                    _ui_menuDown(_ui_menuTopNum());
                 else if(msg.keys & KEY_ENTER)
                 {
-                    switch(ui_state.menu_selected)
+                    switch(_ui_menuTopItem(ui_state.menu_selected))
                     {
+                        case M_CHANNEL_SETUP:
+                            state.ui_screen = MENU_CHANNEL_SETUP;
+                            break;
+#ifdef CONFIG_M17
+                        case M_LAST_HEARD:
+                            state.ui_screen = MENU_LAST_HEARD;
+                            break;
+#endif
                         case M_BANK:
                             state.ui_screen = MENU_BANK;
                             break;
@@ -2546,9 +2955,15 @@ void ui_updateFSM(bool *sync_rtx)
                     }
                     else if(state.ui_screen == MENU_CONTACTS)
                     {
+#ifdef CONFIG_M17
+                        // Only M17 contacts are listed
+                        if((ui_state.menu_selected + 1) < _ui_m17ContactCount())
+                            ui_state.menu_selected += 1;
+#else
                         contact_t contact;
                         if(cps_readContact(&contact, ui_state.menu_selected + 1) != -1)
                             ui_state.menu_selected += 1;
+#endif
                     }
                 }
                 else if(msg.keys & KEY_ENTER)
@@ -2586,6 +3001,22 @@ void ui_updateFSM(bool *sync_rtx)
                         // Switch to MEM screen
                         state.ui_screen = MAIN_MEM;
                     }
+#ifdef CONFIG_M17
+                    // A contact becomes the M17 destination
+                    if(state.ui_screen == MENU_CONTACTS)
+                    {
+                        char dest[10];
+                        if(_ui_m17ContactName(ui_state.menu_selected, dest,
+                                              sizeof(dest)) == 0)
+                        {
+                            strncpy(state.channel.m17_dest, dest,
+                                    sizeof(state.channel.m17_dest));
+                            *sync_rtx       = true;
+                            state.ui_screen = ui_state.last_main_state;
+                            ui_state.menu_selected = 0;
+                        }
+                    }
+#endif
                 }
                 else if(msg.keys & KEY_ESC)
                     _ui_menuBack(MENU_TOP);
@@ -2608,13 +3039,13 @@ void ui_updateFSM(bool *sync_rtx)
             // Settings menu screen
             case MENU_SETTINGS:
                 if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
-                    _ui_menuUp(settings_num);
+                    _ui_menuUp(_ui_settingsNum());
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
-                    _ui_menuDown(settings_num);
+                    _ui_menuDown(_ui_settingsNum());
                 else if(msg.keys & KEY_ENTER)
                 {
 
-                    switch(ui_state.menu_selected)
+                    switch(_ui_settingsItem(ui_state.menu_selected))
                     {
                         case S_DISPLAY:
                             state.ui_screen = SETTINGS_DISPLAY;
@@ -2637,9 +3068,11 @@ void ui_updateFSM(bool *sync_rtx)
                             state.ui_screen = SETTINGS_M17;
                             break;
 #endif
+#ifdef CONFIG_DTMF
                         case S_FM:
                             state.ui_screen = SETTINGS_FM;
                             break;
+#endif
                         case S_ACCESSIBILITY:
                             state.ui_screen = SETTINGS_ACCESSIBILITY;
                             break;
@@ -2890,152 +3323,82 @@ void ui_updateFSM(bool *sync_rtx)
 #endif
             // Radio Settings
             case SETTINGS_RADIO:
-                // If the entry is selected with enter we are in edit_mode
-                if (ui_state.edit_mode)
+            {
+                int8_t dir = _ui_menuValueStep(msg);
+                if(dir != 0)
                 {
                     switch(ui_state.menu_selected)
                     {
-                        case R_OFFSET:
-                            // Handle offset frequency input
-#if defined(CONFIG_UI_NO_KEYBOARD)
-                            if(msg.long_press && msg.keys & KEY_ENTER)
-                            {
-                                // Long press on CONFIG_UI_NO_KEYBOARD causes digits to advance by one
-                                ui_state.new_offset /= 10;
-#else
-                            if(msg.keys & KEY_ENTER)
-                            {
-#endif
-                                // The offset is typed in kHz, '#' or '*'
-                                // flips its direction. Apply it if the TX
-                                // frequency stays in the band of the RX one.
-                                int64_t offset = (int64_t) ui_state.new_offset * 1000;
-                                if(ui_state.new_offset_neg)
-                                    offset = -offset;
-
-                                freq_t new_freq = _ui_freq_shift(state.channel.rx_frequency,
-                                                                 offset);
-                                if (new_freq != 0)
-                                {
-                                    state.channel.tx_frequency = new_freq;
-                                    *sync_rtx = true;
-                                    vp_queueStringTableEntry(&currentLanguage->offset);
-                                    vp_queueFrequency(ui_state.new_offset * 1000);
-                                    ui_state.edit_mode = false;
-                                }
-                            }
-                            else
-                            if(msg.keys & KEY_ESC)
-                            {
-                                // Announce old frequency offset
-                                vp_queueStringTableEntry(&currentLanguage->offset);
-                                vp_queueFrequency((int32_t)state.channel.tx_frequency - (int32_t)state.channel.rx_frequency);
-                            }
-                            else if(msg.keys & KEY_UP || msg.keys & KEY_DOWN ||
-                                    msg.keys & KEY_LEFT || msg.keys & KEY_RIGHT)
-                            {
-                                _ui_numberInputDel(&ui_state.new_offset);
-                            }
-                            else if(msg.keys & KEY_HASH || msg.keys & KEY_STAR)
-                            {
-                                ui_state.new_offset_neg = !ui_state.new_offset_neg;
-                            }
-#if defined(CONFIG_UI_NO_KEYBOARD)
-                            else if(msg.keys & KNOB_LEFT || msg.keys & KNOB_RIGHT || msg.keys & KEY_ENTER)
-#else
-                            else if(input_isNumberPressed(msg))
-#endif
-                            {
-                                _ui_numberInputKeypad(&ui_state.new_offset, msg);
-                                ui_state.input_position += 1;
-                            }
-                            else if (msg.long_press && (msg.keys & KEY_F1) && (state.settings.vpLevel > vpBeep))
-                            {
-                                vp_queueFrequency(ui_state.new_offset * 1000);
-                                f1Handled=true;
-                            }
-                            break;
-                        case R_DIRECTION:
-                            if(msg.keys & KEY_UP || msg.keys & KEY_DOWN ||
-                               msg.keys & KEY_LEFT || msg.keys & KEY_RIGHT ||
-                               msg.keys & KNOB_LEFT || msg.keys & KNOB_RIGHT)
-                            {
-                                // Invert frequency offset direction
-                                state.channel.tx_frequency -= 2 * ((int32_t)state.channel.tx_frequency - (int32_t)state.channel.rx_frequency);
-                                *sync_rtx = true;
-                            }
+                        case R_STEP:
+                            // Cycle over the available frequency steps, the
+                            // step chosen is kept over a power cycle
+                            state.step_index = (state.step_index + n_freq_steps + dir)
+                                             % n_freq_steps;
+                            state.settings.vfoStep = state.step_index + 1;
                             break;
                         case R_AUTO_SHIFT:
-                            if (msg.keys & KEY_UP || msg.keys & KEY_RIGHT || msg.keys & KNOB_RIGHT)
-                            {
-                                state.settings.autoShift = (state.settings.autoShift + 1) % 4;
-                            }
-                            else if(msg.keys & KEY_DOWN || msg.keys & KEY_LEFT || msg.keys & KNOB_LEFT)
-                            {
-                                state.settings.autoShift = (state.settings.autoShift + 3) % 4;
-                            }
-
+                            state.settings.autoShift = (state.settings.autoShift + 4 + dir) % 4;
                             // A newly chosen band plan applies to the VFO
                             // frequency right away
-                            if((ui_state.last_main_state == MAIN_VFO) &&
-                               (msg.keys & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT |
-                                            KNOB_LEFT | KNOB_RIGHT)))
+                            if(ui_state.last_main_state == MAIN_VFO)
                             {
                                 _ui_vfoApplyAutoShift();
                                 *sync_rtx = true;
                             }
                             break;
-                        case R_STEP:
-                            if (msg.keys & KEY_UP || msg.keys & KEY_RIGHT || msg.keys & KNOB_RIGHT)
-                            {
-                                // Cycle over the available frequency steps
-                                state.step_index++;
-                                state.step_index %= n_freq_steps;
-                            }
-                            else if(msg.keys & KEY_DOWN || msg.keys & KEY_LEFT || msg.keys & KNOB_LEFT)
-                            {
-                                state.step_index += n_freq_steps;
-                                state.step_index--;
-                                state.step_index %= n_freq_steps;
-                            }
+                        case R_TX_TIMEOUT:
+                            state.settings.txTimeout = (state.settings.txTimeout + 8 + dir) % 8;
                             break;
-                        default:
-                            state.ui_screen = SETTINGS_RADIO;
                     }
-                    // If ENTER or ESC are pressed, exit edit mode, R_OFFSET is managed separately
-                    if((ui_state.menu_selected != R_OFFSET && msg.keys & KEY_ENTER) || msg.keys & KEY_ESC)
+                }
+                else if(ui_state.edit_mode)
+                {
+                    if((msg.keys & KEY_ENTER) || (msg.keys & KEY_ESC))
                         ui_state.edit_mode = false;
                 }
                 else if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
                     _ui_menuUp(settings_radio_num);
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                     _ui_menuDown(settings_radio_num);
-                else if((msg.keys & KEY_ENTER)
-                        && (state.settings.autoShift != AUTO_SHIFT_OFF)
-                        && (ui_state.last_main_state == MAIN_VFO)
-                        && ((ui_state.menu_selected == R_OFFSET)
-                            || (ui_state.menu_selected == R_DIRECTION)))
-                {
-                    // Offset and direction are set by the band plan, they
-                    // are shown greyed out and cannot be edited
-                }
-                else if(msg.keys & KEY_ENTER) {
+                else if(msg.keys & KEY_ENTER)
                     ui_state.edit_mode = true;
-                    // If we are entering R_OFFSET clear temp offset, start
-                    // with the current direction. Simplex starts negative:
-                    // repeater inputs are below their outputs here.
-                    if (ui_state.menu_selected == R_OFFSET)
-                    {
-                        ui_state.new_offset = 0;
-                        ui_state.new_offset_neg = (state.channel.tx_frequency <=
-                                                   state.channel.rx_frequency);
-                    }
-                    // Reset input position
-                    ui_state.input_position = 0;
-                }
                 else if(msg.keys & KEY_ESC)
                     _ui_menuBack(MENU_SETTINGS);
+            }
                 break;
+            // Settings of the channel in use
+            case MENU_CHANNEL_SETUP:
+                _ui_fsmChannelSetup(msg, sync_rtx, &f1Handled);
+                break;
+#ifdef CONFIG_M17
+            // Recently heard M17 stations, enter sets the destination
+            case MENU_LAST_HEARD:
+                if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
+                {
+                    if(ui_state.menu_selected > 0)
+                        ui_state.menu_selected -= 1;
+                }
+                else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
+                {
+                    if((ui_state.menu_selected + 1) < _ui_lastHeardCount())
+                        ui_state.menu_selected += 1;
+                }
+                else if(msg.keys & KEY_ENTER)
+                {
+                    const char *call = _ui_lastHeardCallsign(ui_state.menu_selected);
+                    if(call != NULL)
+                    {
+                        strncpy(state.channel.m17_dest, call,
+                                sizeof(state.channel.m17_dest));
+                        *sync_rtx       = true;
+                        state.ui_screen = ui_state.last_main_state;
+                        ui_state.menu_selected = 0;
+                    }
+                }
+                else if(msg.keys & KEY_ESC)
+                    _ui_menuBack(MENU_TOP);
+                break;
+#endif
 #ifdef CONFIG_M17
             // M17 Settings
             case SETTINGS_M17:
@@ -3076,52 +3439,6 @@ void ui_updateFSM(bool *sync_rtx)
                                                   true, true, ui_state.new_callsign);
                                 f1Handled=true;
                             }
-                            break;
-                        case M17_METATEXT:
-                            // Handle text input for the M17 meta text
-                            if(msg.keys & KEY_ENTER)
-                            {
-                                _ui_textInputConfirm(ui_state.new_meta_text);
-                                // Save selected message and disable input mode
-                                strncpy(state.channel.M17_meta_text, ui_state.new_meta_text, 52);
-                                ui_state.edit_meta_text = false;
-                                ui_state.edit_mode = false;
-                                vp_announceBuffer(&currentLanguage->metaText,
-                                                  false, true, state.channel.M17_meta_text);
-                            }
-                            else if(msg.keys & KEY_ESC)
-                            {
-                                // Discard selected message and disable input mode
-                                ui_state.edit_meta_text = false;
-                                ui_state.edit_mode = false;
-                                vp_announceBuffer(&currentLanguage->metaText,
-                                                  false, true, state.channel.M17_meta_text);
-                            }
-                            else if(msg.keys & KEY_UP || msg.keys & KEY_DOWN ||
-                                     msg.keys & KEY_LEFT || msg.keys & KEY_RIGHT)
-                            {
-                                _ui_textInputDel(ui_state.new_meta_text);
-                            }
-                            else if(input_isCharPressed(msg))
-                            {
-                                _ui_textInputKeypad(ui_state.new_meta_text, 52, msg, false);
-                            }
-                            else if (msg.long_press && (msg.keys & KEY_F1) && (state.settings.vpLevel > vpBeep))
-                            {
-                                vp_announceBuffer(&currentLanguage->metaText,
-                                                  true, true, ui_state.new_meta_text);
-                                f1Handled=true;
-                            }
-                            break;
-                        case M17_CAN:
-                            if(msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT)
-                                _ui_changeM17Can(-1);
-                            else if(msg.keys & KEY_UP || msg.keys & KNOB_RIGHT)
-                                _ui_changeM17Can(+1);
-                            else if(msg.keys & KEY_ENTER)
-                                ui_state.edit_mode = !ui_state.edit_mode;
-                            else if(msg.keys & KEY_ESC)
-                                ui_state.edit_mode = false;
                             break;
                         case M17_CAN_RX:
                             if(msg.keys & KEY_LEFT || msg.keys & KEY_RIGHT ||
@@ -3201,25 +3518,11 @@ void ui_updateFSM(bool *sync_rtx)
                             _ui_textInputReset(ui_state.new_callsign,
                                     sizeof(ui_state.new_callsign));
                         }
-                        // If message input, reset text input variables
-                        if(ui_state.menu_selected == M17_METATEXT)
-                        {
-                            //   ui_state.edit_mode = false;
-                            ui_state.edit_meta_text = true;
-                            _ui_textInputReset(ui_state.new_meta_text,
-                                    sizeof(ui_state.new_meta_text));
-                            vp_announceBuffer(&currentLanguage->metaText,
-                                            true, true, ui_state.new_meta_text);
-                        }
                     }
                     else if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
                         _ui_menuUp(settings_m17_num);
                     else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                         _ui_menuDown(settings_m17_num);
-                    else if((msg.keys & KEY_RIGHT) && (ui_state.menu_selected == M17_CAN))
-                            _ui_changeM17Can(+1);
-                    else if((msg.keys & KEY_LEFT)  && (ui_state.menu_selected == M17_CAN))
-                            _ui_changeM17Can(-1);
                     else if((msg.keys & KEY_RIGHT) && (ui_state.menu_selected == M17_MIC_GAIN))
                             _ui_changeM17MicGain(+1);
                     else if((msg.keys & KEY_LEFT)  && (ui_state.menu_selected == M17_MIC_GAIN))
@@ -3238,85 +3541,34 @@ void ui_updateFSM(bool *sync_rtx)
                 }
                 break;
 #endif
+#ifdef CONFIG_DTMF
             case SETTINGS_FM:
                 if (ui_state.edit_mode)
                 {
                     if (msg.keys & KEY_ESC)
                         ui_state.edit_mode = false;
-
-                    switch (ui_state.menu_selected)
-                    {
-                        case CTCSS_Tone:
-                            if (msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT)
-                            {
-                                if (state.channel.fm.txTone == 0)
-                                {
-                                    state.channel.fm.txTone =
-                                        CTCSS_FREQ_NUM - 1;
-                                }
-                                else
-                                {
-                                    state.channel.fm.txTone--;
-                                }
-                            }
-                            else if (msg.keys & KEY_UP || msg.keys & KNOB_RIGHT)
-                            {
-                                state.channel.fm.txTone++;
-                            } else if (msg.keys & KEY_ENTER) {
-                                ui_state.edit_mode = false;
-                            }
-                            state.channel.fm.txTone %= CTCSS_FREQ_NUM;
-                            state.channel.fm.rxTone = state.channel.fm.txTone;
-                            *sync_rtx = true;
-                            break;
-                        case CTCSS_Enabled:
-                            if (msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT)
-                            {
-                                _ui_handleToneSelectScroll(true);
-                            } else if (msg.keys & KEY_UP || msg.keys & KNOB_RIGHT)
-                            {
-                                _ui_handleToneSelectScroll(false);
-                            } else if (msg.keys & KEY_ENTER) {
-                                ui_state.edit_mode = false;
-                            }
-
-                            *sync_rtx = true;
-                            break;
-#ifdef CONFIG_DTMF
-                        case FM_DTMF_SIDETONE:
-                            _ui_fsmDtmfSidetone(msg);
-                            break;
-                        case FM_DTMF_MEM1:
-                        case FM_DTMF_MEM2:
-                        case FM_DTMF_MEM3:
-                        case FM_DTMF_MEM4:
-                            _ui_fsmDtmfEdit(msg);
-                            break;
-#endif
-                    }
+                    else if (ui_state.menu_selected == FM_DTMF_SIDETONE)
+                        _ui_fsmDtmfSidetone(msg);
+                    else
+                        _ui_fsmDtmfEdit(msg);
                 }
                 else if (msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
                     _ui_menuUp(settings_fm_num);
                 else if (msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                     _ui_menuDown(settings_fm_num);
-#ifdef CONFIG_DTMF
                 else if ((msg.keys & KEY_ENTER)
-                         && (ui_state.menu_selected >= FM_DTMF_MEM1))
+                         && (ui_state.menu_selected <= FM_DTMF_MEM4))
                 {
                     uint8_t mem = ui_state.menu_selected - FM_DTMF_MEM1;
                     strcpy(ui_state.new_dtmf, state.settings.dtmfMem[mem]);
                     ui_state.edit_mode = true;
                 }
-#endif
                 else if (msg.keys & KEY_ENTER)
-                    ui_state.edit_mode = !ui_state.edit_mode;
-                else if (msg.keys & KEY_ESC)
-                    _ui_menuBack(MENU_SETTINGS);
-                else if (msg.keys & KEY_ENTER)
-                    ui_state.edit_mode = !ui_state.edit_mode;
+                    ui_state.edit_mode = true;
                 else if (msg.keys & KEY_ESC)
                     _ui_menuBack(MENU_SETTINGS);
                 break;
+#endif
 
             case SETTINGS_ACCESSIBILITY:
                 if(msg.keys & KEY_LEFT || (ui_state.edit_mode &&
@@ -3433,6 +3685,9 @@ void ui_updateFSM(bool *sync_rtx)
     }
     else if(event.type == EVENT_STATUS)
     {
+#ifdef CONFIG_M17
+        _ui_lastHeardUpdate();
+#endif
 #ifdef CONFIG_GPS
         if ((state.ui_screen == MENU_GPS) &&
             (!vp_isPlaying()) &&
@@ -3495,6 +3750,16 @@ bool ui_updateGUI()
         case MENU_TOP:
             _ui_drawMenuTop(&ui_state);
             break;
+        // Settings of the channel in use
+        case MENU_CHANNEL_SETUP:
+            _ui_drawMenuChannelSetup(&ui_state);
+            break;
+#ifdef CONFIG_M17
+        // Recently heard M17 stations
+        case MENU_LAST_HEARD:
+            _ui_drawMenuLastHeard(&ui_state);
+            break;
+#endif
         // Zone menu screen
         case MENU_BANK:
             _ui_drawMenuBank(&ui_state);
@@ -3563,10 +3828,12 @@ bool ui_updateGUI()
             _ui_drawSettingsM17(&ui_state);
             break;
 #endif
+#ifdef CONFIG_DTMF
         // FM settings screen
         case SETTINGS_FM:
             _ui_drawSettingsFM(&ui_state);
             break;
+#endif
         case SETTINGS_ACCESSIBILITY:
             _ui_drawSettingsAccessibility(&ui_state);
             break;

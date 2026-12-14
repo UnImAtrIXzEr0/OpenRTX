@@ -35,6 +35,8 @@ enum uiScreen
     MODE_VFO,
     MODE_MEM,
     MENU_TOP,
+    MENU_CHANNEL_SETUP,
+    MENU_LAST_HEARD,
     MENU_BANK,
     MENU_CHANNEL,
     MENU_CONTACTS,
@@ -68,16 +70,21 @@ enum SetRxTx
 
 // This enum is needed to have item numbers that match
 // menu elements even if some elements may be missing (GPS)
+// Frequently used entries come first, rarely used ones last.
 enum menuItems
 {
-    M_BANK = 0,
+    M_CHANNEL_SETUP = 0,
     M_CHANNEL,
-    M_CONTACTS,
-#ifdef CONFIG_GPS
-    M_GPS,
+    M_BANK,
+#ifdef CONFIG_M17
+    M_LAST_HEARD,
 #endif
 #ifdef CONFIG_MESSAGES
     M_MESSAGES,
+#endif
+    M_CONTACTS,
+#ifdef CONFIG_GPS
+    M_GPS,
 #endif
     M_SETTINGS,
     M_INFO,
@@ -87,17 +94,19 @@ enum menuItems
 enum settingsItems
 {
     S_DISPLAY = 0,
-#ifdef CONFIG_RTC
-    S_TIMEDATE,
-#endif
-#ifdef CONFIG_GPS
-    S_GPS,
-#endif
     S_RADIO,
 #ifdef CONFIG_M17
     S_M17,
 #endif
+#ifdef CONFIG_DTMF
     S_FM,
+#endif
+#ifdef CONFIG_GPS
+    S_GPS,
+#endif
+#ifdef CONFIG_RTC
+    S_TIMEDATE,
+#endif
     S_ACCESSIBILITY,
 #ifdef CONFIG_EFLASH_BACKUP
     S_BACKUP_RESTORE,
@@ -115,14 +124,12 @@ enum displayItems
 {
 #ifdef CONFIG_SCREEN_BRIGHTNESS
     D_BRIGHTNESS = 0,
+    D_STANDBY,
 #endif
 #ifdef CONFIG_SCREEN_CONTRAST
     D_CONTRAST,
 #endif
     D_TIMER,
-#ifdef CONFIG_SCREEN_BRIGHTNESS
-    D_STANDBY,
-#endif
     D_BATTERY
 };
 
@@ -131,51 +138,67 @@ enum settingsGPSItems
 {
     G_ENABLED = 0,
 #ifdef CONFIG_RTC
+    G_TIMEZONE,
     G_SET_TIME,
-    G_TIMEZONE
 #endif
 };
 #endif
 
 enum settingsAccessibilityItems
 {
-    A_MACRO_LATCH = 0,
-    A_LEVEL,
+    A_LEVEL = 0,
     A_PHONETIC,
+    A_MACRO_LATCH,
 };
 
 enum settingsRadioItems
 {
-    R_OFFSET,
-    R_DIRECTION,
-    R_STEP,
+    R_STEP = 0,
     R_AUTO_SHIFT,
+    R_TX_TIMEOUT,
+};
+
+/*
+ * Settings of the channel in use (VFO or memory). Entries which do not apply
+ * to the current mode are shown greyed out.
+ */
+enum channelSetupItems
+{
+    CH_MODE = 0,
+    CH_POWER,
+    CH_SQUELCH,
+    CH_OFFSET,
+    CH_REVERSE,
+    CH_TONE_MODE,
+    CH_RX_TONE,
+    CH_TX_TONE,
+    CH_BANDWIDTH,
+#ifdef CONFIG_M17
+    CH_M17_CAN,
+    CH_M17_METATEXT,
+#endif
 };
 
 enum settingsM17Items
 {
     M17_CALLSIGN = 0,
-    M17_METATEXT,
-    M17_CAN,
-    M17_CAN_RX,
     M17_MIC_GAIN,
     M17_MIC_FILTER,
+    M17_CAN_RX,
     M17_LOCATOR,
     M17_SEND_LOCATOR,
 };
 
+#ifdef CONFIG_DTMF
 enum settingsFMItems
 {
-    CTCSS_Tone,
-    CTCSS_Enabled,
-#ifdef CONFIG_DTMF
-    FM_DTMF_SIDETONE,
-    FM_DTMF_MEM1,
+    FM_DTMF_MEM1 = 0,
     FM_DTMF_MEM2,
     FM_DTMF_MEM3,
     FM_DTMF_MEM4,
-#endif
+    FM_DTMF_SIDETONE,
 };
+#endif
 
 /**
  * Struct containing a set of positions and sizes that get
@@ -304,6 +327,7 @@ extern const char *settings_items[];
 extern const char *display_items[];
 extern const char *settings_gps_items[];
 extern const char *settings_radio_items[];
+extern const char *channel_setup_items[];
 extern const char *settings_m17_items[];
 extern const char *settings_fm_items[];
 extern const char * settings_accessibility_items[];
@@ -315,6 +339,7 @@ extern const uint8_t settings_num;
 extern const uint8_t display_num;
 extern const uint8_t settings_gps_num;
 extern const uint8_t settings_radio_num;
+extern const uint8_t channel_setup_num;
 extern const uint8_t settings_m17_num;
 extern const uint8_t settings_fm_num;
 extern const uint8_t settings_accessibility_num;

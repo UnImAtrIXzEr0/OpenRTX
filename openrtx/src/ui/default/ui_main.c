@@ -36,6 +36,14 @@ static void _ui_drawShiftLabel(point_t pos)
     if(tx == rx)
         return;
 
+    // Reverse: listening on the TX frequency, the shift is the other way
+    if(last_state.reverse)
+    {
+        freq_t tmp = rx;
+        rx = tx;
+        tx = tmp;
+    }
+
     char     sign  = (tx > rx) ? '+' : '-';
     uint32_t shift = (tx > rx) ? (tx - rx) : (rx - tx);
     char     buf[16];
@@ -63,7 +71,7 @@ static void _ui_drawShiftLabel(point_t pos)
         buf[len - 2] = '\0';
 
     gfx_print(pos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, yellow_fab413,
-              "%s%c", buf, prefix);
+              "%s%s%c", last_state.reverse ? "R" : "", buf, prefix);
 }
 
 void _ui_drawMainTop(ui_state_t * ui_state)
@@ -253,12 +261,11 @@ static void _ui_drawM17MetaText(ui_state_t *ui_state, point_t pos,
     gfx_print(pos, font, TEXT_ALIGN_CENTER, color_white, "%s", msg);
 }
 
-#if CONFIG_SCREEN_HEIGHT > 127
 /*
  * Own position: the GPS fix when GPS is on, otherwise the centre of the
  * locator square. Returns false if neither is available.
  */
-static bool _ui_m17OwnPosition(int32_t *lat, int32_t *lon, bool *approx)
+bool _ui_m17OwnPosition(int32_t *lat, int32_t *lon, bool *approx)
 {
     #ifdef CONFIG_GPS
     if(last_state.settings.gps_enabled
@@ -275,6 +282,7 @@ static bool _ui_m17OwnPosition(int32_t *lat, int32_t *lon, bool *approx)
     return position_fromLocator(last_state.settings.locator, lat, lon) == 0;
 }
 
+#if CONFIG_SCREEN_HEIGHT > 127
 /*
  * Where the remote station is: distance and direction when the own position
  * is known, e.g. "23 km NE" ("~" for a locator position), otherwise its
@@ -468,6 +476,14 @@ void _ui_drawModeInfo(ui_state_t* ui_state)
 {
     char bw_str[8] = { 0 };
 
+    // Transmit time limit reached: shown until the PTT is released
+    if(last_state.txTimeout)
+    {
+        gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+                  yellow_fab413, "TX Timeout");
+        return;
+    }
+
     switch(last_state.channel.mode)
     {
         case OPMODE_FM:
@@ -542,8 +558,15 @@ void _ui_drawModeInfo(ui_state_t* ui_state)
 
 void _ui_drawFrequency()
 {
-    freq_t freq = platform_getPttStatus() ? last_state.channel.tx_frequency
-                                          : last_state.channel.rx_frequency;
+    freq_t rx = last_state.channel.rx_frequency;
+    freq_t tx = last_state.channel.tx_frequency;
+    if(last_state.reverse)
+    {
+        rx = last_state.channel.tx_frequency;
+        tx = last_state.channel.rx_frequency;
+    }
+
+    freq_t freq = platform_getPttStatus() ? tx : rx;
 
     char freq_str[16] = {0};
     sniprintf(freq_str, sizeof(freq_str), "%03lu.%05lu",

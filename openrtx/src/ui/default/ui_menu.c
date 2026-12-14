@@ -18,6 +18,8 @@
 #include "core/memory_profiling.h"
 #include "ui/ui_strings.h"
 #include "core/voicePromptUtils.h"
+#include "core/position.h"
+#include "rtx/rtx.h"
 
 #ifdef PLATFORM_TTWRPLUS
 #include "drivers/baseband/SA8x8.h"
@@ -250,17 +252,93 @@ void _ui_drawMenuListValue(ui_state_t* ui_state, uint8_t selected,
                            getCurrentValue, NULL);
 }
 
+/*
+ * Menu entries hidden at runtime: the GPS menus on radios built with GPS
+ * support whose GPS module is not fitted. The helpers below map the position
+ * of an entry on screen to its item of enum menuItems or settingsItems.
+ */
+static bool _ui_menuTopHidden(uint8_t item)
+{
+#ifdef CONFIG_GPS
+    if((item == M_GPS) && (state.gpsDetected == false))
+        return true;
+#else
+    (void) item;
+#endif
+    return false;
+}
+
+static bool _ui_settingsHidden(uint8_t item)
+{
+#ifdef CONFIG_GPS
+    if((item == S_GPS) && (state.gpsDetected == false))
+        return true;
+#else
+    (void) item;
+#endif
+    return false;
+}
+
+static int8_t _ui_visibleItem(uint8_t pos, uint8_t num,
+                              bool (*hidden)(uint8_t item))
+{
+    for(uint8_t item = 0; item < num; item++)
+    {
+        if(hidden(item))
+            continue;
+        if(pos == 0)
+            return item;
+        pos--;
+    }
+
+    return -1;
+}
+
+static uint8_t _ui_visibleNum(uint8_t num, bool (*hidden)(uint8_t item))
+{
+    uint8_t count = 0;
+    for(uint8_t item = 0; item < num; item++)
+    {
+        if(hidden(item) == false)
+            count++;
+    }
+
+    return count;
+}
+
+int8_t _ui_menuTopItem(uint8_t pos)
+{
+    return _ui_visibleItem(pos, menu_num, _ui_menuTopHidden);
+}
+
+uint8_t _ui_menuTopNum()
+{
+    return _ui_visibleNum(menu_num, _ui_menuTopHidden);
+}
+
+int8_t _ui_settingsItem(uint8_t pos)
+{
+    return _ui_visibleItem(pos, settings_num, _ui_settingsHidden);
+}
+
+uint8_t _ui_settingsNum()
+{
+    return _ui_visibleNum(settings_num, _ui_settingsHidden);
+}
+
 int _ui_getMenuTopEntryName(char *buf, uint8_t max_len, uint8_t index)
 {
-    if(index >= menu_num) return -1;
-    sniprintf(buf, max_len, "%s", menu_items[index]);
+    int8_t item = _ui_menuTopItem(index);
+    if(item < 0) return -1;
+    sniprintf(buf, max_len, "%s", menu_items[item]);
     return 0;
 }
 
 int _ui_getSettingsEntryName(char *buf, uint8_t max_len, uint8_t index)
 {
-    if(index >= settings_num) return -1;
-    sniprintf(buf, max_len, "%s", settings_items[index]);
+    int8_t item = _ui_settingsItem(index);
+    if(item < 0) return -1;
+    sniprintf(buf, max_len, "%s", settings_items[item]);
     return 0;
 }
 
@@ -338,22 +416,14 @@ int _ui_getSettingsGPSValueName(char *buf, uint8_t max_len, uint8_t index)
             break;
         case G_TIMEZONE:
         {
-            int8_t tz_hr = (last_state.settings.utc_timezone / 2);
-            int8_t tz_mn = (last_state.settings.utc_timezone % 2) * 5;
-            char   sign  = ' ';
+            // Half hour units, shown as hours and minutes: "+5:30"
+            int8_t tz    = last_state.settings.utc_timezone;
+            char   sign  = (tz < 0) ? '-' : '+';
 
-            if(last_state.settings.utc_timezone > 0)
-            {
-                sign = '+';
-            }
-            else if(last_state.settings.utc_timezone < 0)
-            {
-                sign   = '-';
-                tz_hr *= (-1);
-                tz_mn *= (-1);
-            }
+            if(tz < 0)
+                tz = -tz;
 
-            sniprintf(buf, max_len, "%c%d.%d", sign, tz_hr, tz_mn);
+            sniprintf(buf, max_len, "%c%d:%02d", sign, tz / 2, (tz % 2) * 30);
         }
             break;
 #endif
@@ -369,51 +439,13 @@ int _ui_getRadioEntryName(char *buf, uint8_t max_len, uint8_t index)
     return 0;
 }
 
-int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
+/*
+ * Frequency as an x.y string with unit, e.g. "12.5kHz" or "7.6MHz", with an
+ * optional leading sign.
+ */
+static void _ui_printFreqValue(char *buf, uint8_t max_len, uint32_t value,
+                               const char *sign)
 {
-    if(index >= settings_radio_num)
-        return -1;
-
-    if(index == R_AUTO_SHIFT)
-    {
-        static const char *plans[] = { "R1 EU", "R2 US", "R3 VK", "Off" };
-        sniprintf(buf, max_len, "%s", plans[last_state.settings.autoShift]);
-        return 0;
-    }
-
-    // Only returning the sign
-    if(index == R_DIRECTION)
-    {
-        buf[0] = (last_state.channel.tx_frequency >= last_state.channel.rx_frequency) ? '+' : '-';
-        buf[1] = '\0';
-
-        return 0;
-    }
-
-    // Return an x.y string
-    uint32_t value  = 0;
-    switch(index)
-    {
-        case R_OFFSET:
-        {
-            uint32_t txFreq = last_state.channel.tx_frequency;
-            uint32_t rxFreq = last_state.channel.rx_frequency;
-
-            // Yes, we're basically reinventing the abs() here. The problem is
-            // that abs() works on signed integers and using it would mean
-            // casting values back and forth between signed and unsigned.
-            if(txFreq > rxFreq)
-                value = txFreq - rxFreq;
-            else
-                value = rxFreq - txFreq;
-        }
-            break;
-
-        case R_STEP:
-            value = freq_steps[last_state.step_index];
-            break;
-    }
-
     uint32_t div    = 1;
     char     prefix = ' ';
 
@@ -439,14 +471,172 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
                                           (unsigned int)(value % div));
     stripTrailingZeroes(str);
 
-    // Give the offset with its direction
-    const char *sign = "";
-    if(index == R_OFFSET && value != 0)
-        sign = (last_state.channel.tx_frequency > last_state.channel.rx_frequency) ? "+" : "-";
-
     sniprintf(buf, max_len, "%s%s%cHz", sign, str, prefix);
+}
+
+extern const char *_ui_getTxTimeoutName(uint8_t value);
+
+int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
+{
+    if(index >= settings_radio_num)
+        return -1;
+
+    switch(index)
+    {
+        case R_STEP:
+            _ui_printFreqValue(buf, max_len, freq_steps[last_state.step_index], "");
+            break;
+        case R_AUTO_SHIFT:
+        {
+            static const char *plans[] = { "R1 EU", "R2 US", "R3 VK", "Off" };
+            sniprintf(buf, max_len, "%s", plans[last_state.settings.autoShift]);
+            break;
+        }
+        case R_TX_TIMEOUT:
+            if(last_state.settings.txTimeout == TX_TIMEOUT_OFF)
+                sniprintf(buf, max_len, "%s", currentLanguage->off);
+            else
+                sniprintf(buf, max_len, "%s",
+                          _ui_getTxTimeoutName(last_state.settings.txTimeout));
+            break;
+    }
 
     return 0;
+}
+
+int _ui_getChannelSetupEntryName(char *buf, uint8_t max_len, uint8_t index)
+{
+    if(index >= channel_setup_num) return -1;
+    sniprintf(buf, max_len, "%s", channel_setup_items[index]);
+    return 0;
+}
+
+static void _ui_printTone(char *buf, uint8_t max_len, uint8_t index)
+{
+    uint16_t tone = ctcss_tone[index % CTCSS_FREQ_NUM];
+    sniprintf(buf, max_len, "%d.%d", (tone / 10), (tone % 10));
+}
+
+int _ui_getChannelSetupValueName(char *buf, uint8_t max_len, uint8_t index)
+{
+    if(index >= channel_setup_num)
+        return -1;
+
+    const channel_t *ch = &last_state.channel;
+
+    switch(index)
+    {
+        case CH_MODE:
+            sniprintf(buf, max_len, "%s", (ch->mode == OPMODE_M17) ? "M17" : "FM");
+            break;
+        case CH_POWER:
+        {
+            // Watts with one decimal below 1 W: "0.5 W", "5 W"
+            uint32_t pwr = ch->power;
+            if(pwr < 1000)
+                sniprintf(buf, max_len, "0.%u W", (unsigned int) (pwr / 100));
+            else if((pwr % 1000) != 0)
+                sniprintf(buf, max_len, "%u.%u W", (unsigned int) (pwr / 1000),
+                          (unsigned int) ((pwr % 1000) / 100));
+            else
+                sniprintf(buf, max_len, "%u W", (unsigned int) (pwr / 1000));
+            break;
+        }
+        case CH_SQUELCH:
+            sniprintf(buf, max_len, "%d", ch->sqlLevel);
+            break;
+        case CH_OFFSET:
+        {
+            freq_t   tx    = ch->tx_frequency;
+            freq_t   rx    = ch->rx_frequency;
+            uint32_t value = (tx > rx) ? (tx - rx) : (rx - tx);
+            if(value == 0)
+            {
+                sniprintf(buf, max_len, "Simplex");
+                break;
+            }
+            _ui_printFreqValue(buf, max_len, value, (tx > rx) ? "+" : "-");
+            break;
+        }
+        case CH_REVERSE:
+            sniprintf(buf, max_len, "%s", last_state.reverse ?
+                      currentLanguage->on : currentLanguage->off);
+            break;
+        case CH_TONE_MODE:
+            sniprintf(buf, max_len, "%s",
+                      _ui_getToneEnabledString(ch->fm.txToneEn, ch->fm.rxToneEn,
+                                               false));
+            break;
+        case CH_RX_TONE:
+            _ui_printTone(buf, max_len, ch->fm.rxTone);
+            break;
+        case CH_TX_TONE:
+            _ui_printTone(buf, max_len, ch->fm.txTone);
+            break;
+        case CH_BANDWIDTH:
+            sniprintf(buf, max_len, "%s", (ch->bandwidth == BW_12_5) ?
+                      "12.5 kHz" : "25 kHz");
+            break;
+#ifdef CONFIG_M17
+        case CH_M17_CAN:
+            sniprintf(buf, max_len, "%d", ch->m17_can);
+            break;
+        case CH_M17_METATEXT:
+            // limit display to 8 characters
+            if (strlen(ch->M17_meta_text) > 7)
+            {
+                char tmp[8];
+                memcpy(tmp, ch->M17_meta_text, 7);
+                tmp[7] = 0;
+                // append asterisk to indicate more characters than displayed
+                sniprintf(buf, max_len, "%s*", tmp);
+            }
+            else
+                sniprintf(buf, max_len, "%s",
+                          (ch->M17_meta_text[0] != '\0') ? ch->M17_meta_text : "-");
+            break;
+#endif
+    }
+
+    return 0;
+}
+
+/*
+ * Channel setup entries which do not apply to the current mode, or to the
+ * VFO while the band plan sets the repeater shift.
+ */
+bool _ui_channelSetupDisabled(const state_t *st, uint8_t index, bool vfo)
+{
+    bool fm = (st->channel.mode == OPMODE_FM);
+
+    switch(index)
+    {
+        case CH_SQUELCH:
+        case CH_TONE_MODE:
+        case CH_RX_TONE:
+        case CH_TX_TONE:
+        case CH_BANDWIDTH:
+            return !fm;
+        case CH_OFFSET:
+            return vfo && (st->settings.autoShift != AUTO_SHIFT_OFF);
+#ifdef CONFIG_M17
+        case CH_M17_CAN:
+        case CH_M17_METATEXT:
+            return fm;
+#endif
+        default:
+            break;
+    }
+
+    return false;
+}
+
+// Channel setup drawn for the VFO, see _ui_drawMenuChannelSetup()
+static bool channelSetupVfo = false;
+
+static bool _ui_channelSetupEntryDisabled(uint8_t index)
+{
+    return _ui_channelSetupDisabled(&last_state, index, channelSetupVfo);
 }
 
 #ifdef CONFIG_M17
@@ -466,22 +656,6 @@ int _ui_getM17ValueName(char *buf, uint8_t max_len, uint8_t index)
     {
         case M17_CALLSIGN:
             sniprintf(buf, max_len, "%s", last_state.settings.callsign);
-            break;
-        case M17_METATEXT:
-            // limit display to 8 characters
-            if (strlen(last_state.channel.M17_meta_text) > 7)
-            {
-                char tmp[8];
-                memcpy(tmp, last_state.channel.M17_meta_text, 7);
-                tmp[7] = 0;
-                // append asterisk to indicate more characters than displayed
-                sniprintf(buf, max_len, "%s*", tmp);
-            }
-            else
-                sniprintf(buf, max_len, "%s", last_state.channel.M17_meta_text);
-        break;
-        case M17_CAN:
-            sniprintf(buf, max_len, "%d", last_state.channel.m17_can);
             break;
         case M17_CAN_RX:
             sniprintf(buf, max_len, "%s", (last_state.settings.m17_can_rx) ?
@@ -526,6 +700,7 @@ int _ui_getM17ValueName(char *buf, uint8_t max_len, uint8_t index)
 }
 #endif
 
+#ifdef CONFIG_DTMF
 int _ui_getFMEntryName(char* buf, uint8_t max_len, uint8_t index)
 {
     if (index >= settings_fm_num)
@@ -541,20 +716,6 @@ int _ui_getFMValueName(char* buf, uint8_t max_len, uint8_t index)
         return -1;
 
     switch (index) {
-        case CTCSS_Tone: {
-            uint16_t tone = ctcss_tone[last_state.channel.fm.txTone];
-            sniprintf(buf, max_len, "%d.%d", (tone / 10), (tone % 10));
-            break;
-        }
-
-        case CTCSS_Enabled:
-            sniprintf(buf, max_len, "%s",
-                    _ui_getToneEnabledString(last_state.channel.fm.txToneEn,
-                                             last_state.channel.fm.rxToneEn,
-                                             false));
-            break;
-
-#ifdef CONFIG_DTMF
         case FM_DTMF_SIDETONE:
             if (last_state.settings.dtmfSidetone == 0)
                 sniprintf(buf, max_len, "%s", currentLanguage->off);
@@ -571,11 +732,11 @@ int _ui_getFMValueName(char* buf, uint8_t max_len, uint8_t index)
             sniprintf(buf, max_len, "%s", (seq[0] != '\0') ? seq : "-");
             break;
         }
-#endif
     }
 
     return 0;
 }
+#endif
 
 int _ui_getAccessibilityEntryName(char *buf, uint8_t max_len, uint8_t index)
 {
@@ -716,13 +877,22 @@ int _ui_getChannelName(char *buf, uint8_t max_len, uint8_t index)
     return result;
 }
 
+#ifdef CONFIG_M17
+extern int _ui_m17ContactName(uint16_t index, char *buf, size_t len);
+#endif
+
 int _ui_getContactName(char *buf, uint8_t max_len, uint8_t index)
 {
+#ifdef CONFIG_M17
+    // Only M17 contacts are listed: they can be set as destination
+    return _ui_m17ContactName(index, buf, max_len);
+#else
     contact_t contact;
     int result = cps_readContact(&contact, index);
     if(result != -1)
         sniprintf(buf, max_len, "%s", contact.name);
     return result;
+#endif
 }
 
 void _ui_drawMenuTop(ui_state_t* ui_state)
@@ -1108,41 +1278,6 @@ void _ui_drawSettingsM17(ui_state_t* ui_state)
                       TEXT_ALIGN_CENTER, color_white, ui_state->new_callsign);
     }
     else
-    if((ui_state->edit_meta_text) && (ui_state->menu_selected == M17_METATEXT))
-    {
-        const uint8_t BOX_PAD = 2;
-        uint16_t rect_width = CONFIG_SCREEN_WIDTH - (layout.horizontal_pad * 2);
-        uint16_t rect_height = (CONFIG_SCREEN_HEIGHT - (layout.top_h + layout.bottom_h))/2;
-        point_t rect_origin = {(CONFIG_SCREEN_WIDTH - rect_width) / 2,
-            (CONFIG_SCREEN_HEIGHT - rect_height) / 2};
-
-        gfx_printLine(1, 4, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
-                    layout.horizontal_pad, layout.menu_font,
-                    TEXT_ALIGN_LEFT, color_white, currentLanguage->metaText);
-        gfx_drawRect(rect_origin, rect_width, rect_height, color_white, false);
-
-        // Print the M17 meta text being typed inside the box, shifted up so
-        // that the character being edited stays visible once the text grows
-        // past the bottom of the box. Left alignment is required: the scroll
-        // offset is computed from the same wrap decisions gfx_measureText()
-        // makes, and those only match the rendered layout for left-aligned
-        // text.
-        uint8_t font_h    = gfx_getFontHeight(layout.message_font);
-        int16_t text_x    = rect_origin.x + BOX_PAD;
-        uint16_t max_x    = rect_origin.x + rect_width - BOX_PAD;
-        int16_t clip_top  = rect_origin.y + 1;
-        int16_t clip_bot  = rect_origin.y + rect_height - 1;
-        int16_t scroll    = gfx_scrollOffsetForCursor(layout.message_font,
-                                ui_state->new_meta_text,
-                                ui_state->input_position, text_x, max_x,
-                                clip_bot - clip_top);
-        point_t text_start = {text_x, clip_top + font_h - scroll};
-
-        gfx_printBufferClipped(text_start, layout.message_font, TEXT_ALIGN_LEFT,
-                               color_white, ui_state->new_meta_text, max_x,
-                               clip_top, clip_bot);
-    }
-    else
     {
         _ui_drawMenuListValue(ui_state, ui_state->menu_selected, _ui_getM17EntryName,
                               _ui_getM17ValueName);
@@ -1150,15 +1285,15 @@ void _ui_drawSettingsM17(ui_state_t* ui_state)
 }
 #endif
 
+#ifdef CONFIG_DTMF
 void _ui_drawSettingsFM(ui_state_t* ui_state)
 {
     gfx_clearScreen();
     // Print "FM Settings" on top bar
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER, color_white,
               currentLanguage->fm);
-#ifdef CONFIG_DTMF
     // DTMF sequence editor
-    if ((ui_state->edit_mode) && (ui_state->menu_selected >= FM_DTMF_MEM1))
+    if ((ui_state->edit_mode) && (ui_state->menu_selected <= FM_DTMF_MEM4))
     {
         uint16_t rect_width  = CONFIG_SCREEN_WIDTH - (layout.horizontal_pad * 2);
         uint16_t rect_height = (CONFIG_SCREEN_HEIGHT - (layout.top_h + layout.bottom_h))/2;
@@ -1177,11 +1312,11 @@ void _ui_drawSettingsFM(ui_state_t* ui_state)
                       TEXT_ALIGN_CENTER, color_white, "Up: A-D  Down: del");
         return;
     }
-#endif
     // Print FM settings entries
     _ui_drawMenuListValue(ui_state, ui_state->menu_selected, _ui_getFMEntryName,
                           _ui_getFMValueName);
 }
+#endif
 
 void _ui_drawSettingsAccessibility(ui_state_t* ui_state)
 {
@@ -1223,14 +1358,6 @@ void _ui_drawSettingsReset2Defaults(ui_state_t* ui_state)
     drawcnt++;
 }
 
-// Repeater shift set by the band plan while drawing the radio settings
-static bool radioAutoShift = false;
-
-static bool _ui_radioEntryDisabled(uint8_t index)
-{
-    return radioAutoShift && ((index == R_OFFSET) || (index == R_DIRECTION));
-}
-
 void _ui_drawSettingsRadio(ui_state_t* ui_state)
 {
     gfx_clearScreen();
@@ -1239,53 +1366,117 @@ void _ui_drawSettingsRadio(ui_state_t* ui_state)
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
               color_white, currentLanguage->radioSettings);
 
-    // In VFO mode the band plan sets the repeater shift when automatic shift
-    // is on: the manual offset and direction have no effect there.
-    radioAutoShift = (last_state.settings.autoShift != AUTO_SHIFT_OFF)
-                  && (ui_state->last_main_state == MAIN_VFO);
+    _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
+                          _ui_getRadioEntryName, _ui_getRadioValueName);
+}
 
-    // Handle the special case where a frequency is being input
-    if ((ui_state->menu_selected == R_OFFSET) && (ui_state->edit_mode))
+// Popup of the repeater offset being typed
+static void _ui_drawOffsetInput(ui_state_t *ui_state)
+{
+    char buf[17] = { 0 };
+    uint16_t rect_width = CONFIG_SCREEN_WIDTH - (layout.horizontal_pad * 2);
+    uint16_t rect_height = (CONFIG_SCREEN_HEIGHT - (layout.top_h + layout.bottom_h))/2;
+    point_t rect_origin = {(CONFIG_SCREEN_WIDTH - rect_width) / 2,
+                           (CONFIG_SCREEN_HEIGHT - rect_height) / 2};
+
+    gfx_printLine(1, 4, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                  layout.horizontal_pad, layout.menu_font,
+                  TEXT_ALIGN_LEFT, color_white, "Offset kHz");
+    gfx_drawRect(rect_origin, rect_width, rect_height, color_white, false);
+    gfx_printLine(4, 4, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                  layout.horizontal_pad, layout.bottom_font,
+                  TEXT_ALIGN_CENTER, color_white, "# or *: + / -");
+
+    // The offset is typed in kHz, print it with the most sensible unit
+    // and its direction
+    char     prefix = 'k';
+    uint32_t div    = 1;
+    if(ui_state->new_offset >= 1000)
     {
-        char buf[17] = { 0 };
-        uint16_t rect_width = CONFIG_SCREEN_WIDTH - (layout.horizontal_pad * 2);
-        uint16_t rect_height = (CONFIG_SCREEN_HEIGHT - (layout.top_h + layout.bottom_h))/2;
-        point_t rect_origin = {(CONFIG_SCREEN_WIDTH - rect_width) / 2,
-                               (CONFIG_SCREEN_HEIGHT - rect_height) / 2};
-
-        gfx_drawRect(rect_origin, rect_width, rect_height, color_white, false);
-
-        // The offset is typed in kHz, print it with the most sensible unit
-        // and its direction
-        char     prefix = 'k';
-        uint32_t div    = 1;
-        if(ui_state->new_offset >= 1000)
-        {
-            prefix = 'M';
-            div    = 1000;
-        }
-
-        // NOTE: casts are there only to squelch -Wformat warnings on the
-        // sniprintf.
-        sniprintf(buf, sizeof(buf), "%c%u.%03u", ui_state->new_offset_neg ? '-' : '+',
-                                             (unsigned int)(ui_state->new_offset / div),
-                                             (unsigned int)(ui_state->new_offset % div));
-        if(div == 1)
-            buf[strlen(buf) - 4] = '\0';   // Drop the ".000" of a kHz value
-        else
-            stripTrailingZeroes(buf);
-
-        gfx_printLine(1, 1, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
-                      layout.horizontal_pad, layout.input_font,
-                      TEXT_ALIGN_CENTER, color_white, "%s%cHz", buf, prefix);
+        prefix = 'M';
+        div    = 1000;
     }
+
+    // NOTE: casts are there only to squelch -Wformat warnings on the
+    // sniprintf.
+    sniprintf(buf, sizeof(buf), "%c%u.%03u", ui_state->new_offset_neg ? '-' : '+',
+                                         (unsigned int)(ui_state->new_offset / div),
+                                         (unsigned int)(ui_state->new_offset % div));
+    if(div == 1)
+        buf[strlen(buf) - 4] = '\0';   // Drop the ".000" of a kHz value
     else
+        stripTrailingZeroes(buf);
+
+    gfx_printLine(1, 1, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                  layout.horizontal_pad, layout.input_font,
+                  TEXT_ALIGN_CENTER, color_white, "%s%cHz", buf, prefix);
+}
+
+#ifdef CONFIG_M17
+// Popup of the M17 meta text being typed
+static void _ui_drawMetaTextInput(ui_state_t *ui_state)
+{
+    const uint8_t BOX_PAD = 2;
+    uint16_t rect_width = CONFIG_SCREEN_WIDTH - (layout.horizontal_pad * 2);
+    uint16_t rect_height = (CONFIG_SCREEN_HEIGHT - (layout.top_h + layout.bottom_h))/2;
+    point_t rect_origin = {(CONFIG_SCREEN_WIDTH - rect_width) / 2,
+        (CONFIG_SCREEN_HEIGHT - rect_height) / 2};
+
+    gfx_printLine(1, 4, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                layout.horizontal_pad, layout.menu_font,
+                TEXT_ALIGN_LEFT, color_white, currentLanguage->metaText);
+    gfx_drawRect(rect_origin, rect_width, rect_height, color_white, false);
+
+    // Print the M17 meta text being typed inside the box, shifted up so
+    // that the character being edited stays visible once the text grows
+    // past the bottom of the box. Left alignment is required: the scroll
+    // offset is computed from the same wrap decisions gfx_measureText()
+    // makes, and those only match the rendered layout for left-aligned
+    // text.
+    uint8_t font_h    = gfx_getFontHeight(layout.message_font);
+    int16_t text_x    = rect_origin.x + BOX_PAD;
+    uint16_t max_x    = rect_origin.x + rect_width - BOX_PAD;
+    int16_t clip_top  = rect_origin.y + 1;
+    int16_t clip_bot  = rect_origin.y + rect_height - 1;
+    int16_t scroll    = gfx_scrollOffsetForCursor(layout.message_font,
+                            ui_state->new_meta_text,
+                            ui_state->input_position, text_x, max_x,
+                            clip_bot - clip_top);
+    point_t text_start = {text_x, clip_top + font_h - scroll};
+
+    gfx_printBufferClipped(text_start, layout.message_font, TEXT_ALIGN_LEFT,
+                           color_white, ui_state->new_meta_text, max_x,
+                           clip_top, clip_bot);
+}
+#endif
+
+void _ui_drawMenuChannelSetup(ui_state_t* ui_state)
+{
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "Channel Setup");
+
+    // In VFO mode the band plan sets the repeater shift when automatic shift
+    // is on: the manual offset has no effect there.
+    channelSetupVfo = (ui_state->last_main_state == MAIN_VFO);
+
+    if((ui_state->menu_selected == CH_OFFSET) && (ui_state->edit_mode))
     {
-        // Print radio settings entries
-        _ui_drawMenuListGreyed(ui_state, ui_state->menu_selected,
-                               _ui_getRadioEntryName, _ui_getRadioValueName,
-                               _ui_radioEntryDisabled);
+        _ui_drawOffsetInput(ui_state);
+        return;
     }
+#ifdef CONFIG_M17
+    if((ui_state->menu_selected == CH_M17_METATEXT) && ui_state->edit_meta_text)
+    {
+        _ui_drawMetaTextInput(ui_state);
+        return;
+    }
+#endif
+
+    _ui_drawMenuListGreyed(ui_state, ui_state->menu_selected,
+                           _ui_getChannelSetupEntryName,
+                           _ui_getChannelSetupValueName,
+                           _ui_channelSetupEntryDisabled);
 }
 
 void _ui_drawMacroTop()
@@ -1537,3 +1728,153 @@ bool _ui_drawMacroMenu(ui_state_t* ui_state)
     _ui_drawMainBottom();
     return true;
 }
+
+#ifdef CONFIG_M17
+/*
+ * Recently heard M17 stations, newest first. A station heard again moves to
+ * the top, the oldest one is dropped when the list is full.
+ */
+#define LAST_HEARD_NUM 10
+
+struct lastHeard
+{
+    char      call[10];
+    long long tick;           // Last time heard
+    int32_t   lat;            // Position, micro degrees
+    int32_t   lon;
+    bool      gnssValid;
+};
+
+static struct lastHeard lastHeard[LAST_HEARD_NUM];
+static uint8_t          lastHeardNum = 0;
+
+extern bool _ui_m17OwnPosition(int32_t *lat, int32_t *lon, bool *approx);
+
+void _ui_lastHeardUpdate()
+{
+    rtxStatus_t status = *rtx_getStatus();
+
+    if((status.opMode != OPMODE_M17) || (status.lsfOk == false)
+       || platform_getPttStatus())
+        return;
+
+    char call[10];
+    memcpy(call, status.M17_src, sizeof(call));
+    call[9] = '\0';
+    if(call[0] == '\0')
+        return;
+
+    uint8_t pos;
+    for(pos = 0; pos < lastHeardNum; pos++)
+    {
+        if(strcmp(lastHeard[pos].call, call) == 0)
+            break;
+    }
+
+    struct lastHeard entry;
+    if(pos < lastHeardNum)
+    {
+        entry = lastHeard[pos];
+    }
+    else
+    {
+        memset(&entry, 0, sizeof(entry));
+        strcpy(entry.call, call);
+        if(lastHeardNum < LAST_HEARD_NUM)
+            lastHeardNum++;
+        pos = lastHeardNum - 1;
+    }
+
+    // Move the station to the top of the list
+    memmove(&lastHeard[1], &lastHeard[0], pos * sizeof(lastHeard[0]));
+
+    entry.tick = getTick();
+    if(status.M17_gnssValid)
+    {
+        entry.lat       = status.M17_lat;
+        entry.lon       = status.M17_lon;
+        entry.gnssValid = true;
+    }
+
+    lastHeard[0] = entry;
+}
+
+uint8_t _ui_lastHeardCount()
+{
+    return lastHeardNum;
+}
+
+const char *_ui_lastHeardCallsign(uint8_t index)
+{
+    if(index >= lastHeardNum)
+        return NULL;
+
+    return lastHeard[index].call;
+}
+
+static int _ui_getLastHeardName(char *buf, uint8_t max_len, uint8_t index)
+{
+    if(index >= lastHeardNum)
+        return -1;
+
+    sniprintf(buf, max_len, "%s", lastHeard[index].call);
+    return 0;
+}
+
+// Time since the station was heard and its distance, e.g. "5m 23km"
+static int _ui_getLastHeardValue(char *buf, uint8_t max_len, uint8_t index)
+{
+    if(index >= lastHeardNum)
+        return -1;
+
+    const struct lastHeard *entry = &lastHeard[index];
+    uint32_t age = (getTick() - entry->tick) / 1000;
+    char     ageStr[12];
+
+    if(age < 60)
+        sniprintf(ageStr, sizeof(ageStr), "%us", (unsigned int) age);
+    else if(age < 3600)
+        sniprintf(ageStr, sizeof(ageStr), "%um", (unsigned int) (age / 60));
+    else
+        sniprintf(ageStr, sizeof(ageStr), "%uh", (unsigned int) (age / 3600));
+
+    int32_t lat;
+    int32_t lon;
+    bool    approx;
+    if(entry->gnssValid && _ui_m17OwnPosition(&lat, &lon, &approx))
+    {
+        uint32_t dist = position_distance(lat, lon, entry->lat, entry->lon);
+        if(dist < 10000)
+            sniprintf(buf, max_len, "%s %u.%ukm", ageStr,
+                      (unsigned int) (dist / 1000),
+                      (unsigned int) ((dist % 1000) / 100));
+        else
+            sniprintf(buf, max_len, "%s %ukm", ageStr,
+                      (unsigned int) ((dist + 500) / 1000));
+    }
+    else
+    {
+        sniprintf(buf, max_len, "%s", ageStr);
+    }
+
+    return 0;
+}
+
+void _ui_drawMenuLastHeard(ui_state_t* ui_state)
+{
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "Last Heard");
+
+    if(lastHeardNum == 0)
+    {
+        gfx_printLine(2, 4, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                      layout.horizontal_pad, layout.menu_font,
+                      TEXT_ALIGN_CENTER, color_white, "No station heard");
+        return;
+    }
+
+    _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
+                          _ui_getLastHeardName, _ui_getLastHeardValue);
+}
+#endif
