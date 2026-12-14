@@ -61,6 +61,30 @@ bool codec_startDecode(const pathId path, const uint8_t gain);
 void codec_stop(const pathId path);
 
 /**
+ * Set the mic processing used by the next and by a running encoder: the gain
+ * applied after decimation and DC removal, and the optional voice filter.
+ * Takes effect from the next 20 ms frame.
+ *
+ * @param gain: linear mic gain, 0 for the platform default.
+ * @param filter: true to run the mic voice filter (dsp_micFilter).
+ */
+void codec_setMicConfig(const uint8_t gain, const bool filter);
+
+/**
+ * Translate the stored M17 mic gain setting into a linear gain.
+ *
+ * @param step: setting value, 0 for the platform default, 1 to
+ * CODEC_MIC_GAIN_STEPS for the steps 4, 8, 16, 24, 32.
+ * @return linear mic gain.
+ */
+uint8_t codec_micGainFromSetting(const uint8_t step);
+
+/**
+ * Number of selectable mic gain steps, see codec_micGainFromSetting().
+ */
+#define CODEC_MIC_GAIN_STEPS 5
+
+/**
  * Get current oprational status of the codec thread.
  *
  * @return true if the codec thread is active.

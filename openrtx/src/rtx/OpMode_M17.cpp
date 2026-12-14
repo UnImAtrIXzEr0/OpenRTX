@@ -516,6 +516,8 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         encoder.encodeLsf(lsf, m17Frame);
 
         txAudioPath = audioPath_request(SOURCE_MIC, SINK_MCU, PRIO_TX);
+        codec_setMicConfig(codec_micGainFromSetting(state.settings.m17MicGain),
+                           state.settings.m17MicFilter);
         codec_startEncode(txAudioPath);
 
         // Start the baseband output, idling at its center value, before

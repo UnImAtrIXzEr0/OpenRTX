@@ -96,7 +96,9 @@ struct settings
              gpsSetTime      : 1,  ///< Use GPS to ajust RTC time
              m17_can_rx      : 1,  ///< Check M17 CAN on RX
              showBatteryIcon : 1,  ///< Battery display true: icon, false: percentage
-             _reserved       : 19; ///< Reserved for future use, keep set to 0
+             m17MicGain      : 3,  ///< M17 mic gain step, 0 = platform default
+             m17MicFilter    : 1,  ///< M17 mic filter (150 Hz HP, 3.2 kHz LP)
+             _reserved       : 15; ///< Reserved for future use, keep set to 0
 }
 __attribute__((packed));
 
@@ -119,6 +121,8 @@ static const struct settings default_settings =
     false,                        // Don't update RTC with GPS
     false,                        // Do not check M17 CAN on RX
     false,                        // No battery icon
+    0,                            // M17 mic gain: platform default
+    false,                        // M17 mic filter off
     0,                            // not used
 };
 

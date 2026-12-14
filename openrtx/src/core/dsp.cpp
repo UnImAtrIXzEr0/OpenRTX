@@ -5,6 +5,7 @@
  */
 
 #include <cerrno>
+#include <cmath>
 #include <new>
 
 #include "core/dsp.h"
@@ -99,6 +100,38 @@ int16_t dsp_dcBlockFilter(struct dcBlock *dcb, int16_t sample)
     dcb->prevOut = dcb->accum >> 15;
 
     return static_cast<int16_t>(dcb->prevOut);
+}
+
+/**
+ * One second order section in transposed direct form II, a0 = 1.
+ */
+static inline float biquad(float *z, const float b[3], const float a[3],
+                           float in)
+{
+    const float out = b[0] * in + z[0];
+    z[0] = b[1] * in - a[1] * out + z[1];
+    z[1] = b[2] * in - a[2] * out;
+    return out;
+}
+
+int16_t dsp_micFilter(struct micFilter *mf, int16_t sample)
+{
+    // Butterworth, fs 8 kHz: scipy.signal.butter(2, 150, 'highpass', fs=8000)
+    static const float hpB[3] = { 0.92006616f, -1.84013232f, 0.92006616f };
+    static const float hpA[3] = { 1.0f, -1.83373266f, 0.84653197f };
+    // scipy.signal.butter(2, 3200, 'lowpass', fs=8000)
+    static const float lpB[3] = { 0.63894553f, 1.27789105f, 0.63894553f };
+    static const float lpA[3] = { 1.0f, 1.14298050f, 0.41280160f };
+
+    float out = biquad(mf->hp, hpB, hpA, static_cast<float>(sample));
+    out = biquad(mf->lp, lpB, lpA, out);
+
+    if (out > 32767.0f)
+        return INT16_MAX;
+    if (out < -32768.0f)
+        return INT16_MIN;
+
+    return static_cast<int16_t>(lrintf(out));
 }
 
 bool dsp_decimator(struct decimatorState *state, int16_t *sample,

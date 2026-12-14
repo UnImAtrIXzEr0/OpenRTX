@@ -149,7 +149,9 @@ enum settingsM17Items
     M17_CALLSIGN = 0,
     M17_METATEXT,
     M17_CAN,
-    M17_CAN_RX
+    M17_CAN_RX,
+    M17_MIC_GAIN,
+    M17_MIC_FILTER
 };
 
 enum settingsFMItems
