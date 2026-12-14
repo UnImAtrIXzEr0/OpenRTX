@@ -63,6 +63,7 @@
 #include "core/input.h"
 #include "core/utils.h"
 #include "core/bandplan.h"
+#include "core/position.h"
 #include "core/audio_codec.h"
 #include "hwconfig.h"
 #include "core/voicePromptUtils.h"
@@ -196,7 +197,9 @@ const char * settings_m17_items[] =
     "CAN",
     "CAN RX Check",
     "Mic Gain",
-    "Mic Filter"
+    "Mic Filter",
+    "Locator",
+    "Send Loc.",
 };
 
 const char* settings_fm_items[] =
@@ -1911,6 +1914,41 @@ static void _ui_fsmDtmfEdit(const kbd_msg_t msg)
 }
 #endif
 
+#ifdef CONFIG_M17
+/*
+ * Locator input in the M17 settings: keypad letters and digits, arrows delete,
+ * green stores the locator if it is empty or valid, red cancels.
+ */
+static void _ui_fsmLocatorEdit(const kbd_msg_t msg)
+{
+    if (msg.keys & KEY_ENTER) {
+        int32_t lat;
+        int32_t lon;
+
+        _ui_textInputConfirm(ui_state.new_callsign);
+        // An empty field holds the input placeholder
+        if (strcmp(ui_state.new_callsign, "_") == 0)
+            ui_state.new_callsign[0] = '\0';
+
+        const char *loc = ui_state.new_callsign;
+        bool valid = (loc[0] == '\0')
+                     || (position_fromLocator(loc, &lat, &lon) == 0);
+        if (valid) {
+            strcpy(state.settings.locator, loc);
+            ui_state.edit_mode = false;
+        }
+    } else if (msg.keys & KEY_ESC) {
+        ui_state.edit_mode = false;
+    } else if ((msg.keys & KEY_UP) || (msg.keys & KEY_DOWN)
+               || (msg.keys & KEY_LEFT) || (msg.keys & KEY_RIGHT)) {
+        _ui_textInputDel(ui_state.new_callsign);
+    } else if (input_isCharPressed(msg)) {
+        _ui_textInputKeypad(ui_state.new_callsign, POSITION_LOCATOR_LEN, msg,
+                            true);
+    }
+}
+#endif
+
 void ui_updateFSM(bool *sync_rtx)
 {
     // Check for events
@@ -3123,6 +3161,23 @@ void ui_updateFSM(bool *sync_rtx)
                                 ui_state.edit_mode = !ui_state.edit_mode;
                             else if(msg.keys & KEY_ESC)
                                 ui_state.edit_mode = false;
+                            break;
+                        case M17_LOCATOR:
+                            _ui_fsmLocatorEdit(msg);
+                            break;
+                        case M17_SEND_LOCATOR:
+                            if(msg.keys & KEY_LEFT || msg.keys & KEY_RIGHT ||
+                               msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT ||
+                               msg.keys & KEY_UP || msg.keys & KNOB_RIGHT)
+                            {
+                                state.settings.m17SendLocator =
+                                    !state.settings.m17SendLocator;
+                            }
+                            else if(msg.keys & KEY_ENTER)
+                                ui_state.edit_mode = !ui_state.edit_mode;
+                            else if(msg.keys & KEY_ESC)
+                                ui_state.edit_mode = false;
+                            break;
                     }
                 }
                 else
@@ -3139,6 +3194,12 @@ void ui_updateFSM(bool *sync_rtx)
                                     sizeof(ui_state.new_callsign));
                             vp_announceBuffer(&currentLanguage->callsign,
                                             true, true, ui_state.new_callsign);
+                        }
+                        // Locator input starts empty, like the callsign
+                        if(ui_state.menu_selected == M17_LOCATOR)
+                        {
+                            _ui_textInputReset(ui_state.new_callsign,
+                                    sizeof(ui_state.new_callsign));
                         }
                         // If message input, reset text input variables
                         if(ui_state.menu_selected == M17_METATEXT)
@@ -3166,6 +3227,9 @@ void ui_updateFSM(bool *sync_rtx)
                     else if((msg.keys & (KEY_LEFT | KEY_RIGHT)) &&
                             (ui_state.menu_selected == M17_MIC_FILTER))
                             state.settings.m17MicFilter = !state.settings.m17MicFilter;
+                    else if((msg.keys & (KEY_LEFT | KEY_RIGHT)) &&
+                            (ui_state.menu_selected == M17_SEND_LOCATOR))
+                            state.settings.m17SendLocator = !state.settings.m17SendLocator;
                     else if(msg.keys & KEY_ESC)
                     {
                         *sync_rtx = true;

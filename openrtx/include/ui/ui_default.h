@@ -159,7 +159,9 @@ enum settingsM17Items
     M17_CAN,
     M17_CAN_RX,
     M17_MIC_GAIN,
-    M17_MIC_FILTER
+    M17_MIC_FILTER,
+    M17_LOCATOR,
+    M17_SEND_LOCATOR,
 };
 
 enum settingsFMItems

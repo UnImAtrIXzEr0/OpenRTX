@@ -13,6 +13,7 @@
 #include <string.h>
 #include "ui/ui_strings.h"
 #include "core/utils.h"
+#include "core/position.h"
 #include "ui/utils.h"
 #include "core/messages.h"
 
@@ -158,6 +159,9 @@ static struct
     char      refl[10];
     char      meta_text[53];
     long long last_tick;
+    int32_t   lat;            // Remote position, micro degrees
+    int32_t   lon;
+    bool      gnss_valid;     // Remote position received
     bool      valid;
 }
 m17LastHeard;
@@ -184,9 +188,19 @@ static void _ui_m17UpdateLastHeard(ui_state_t *ui_state)
 
     if(status.lsfOk)
     {
-        // New station: restart the meta text scroll
+        // New station: restart the meta text scroll, forget its position
         if(strncmp(m17LastHeard.src, status.M17_src, 10) != 0)
+        {
             ui_state->m17_meta_text_scroll_position = 0;
+            m17LastHeard.gnss_valid = false;
+        }
+
+        if(status.M17_gnssValid)
+        {
+            m17LastHeard.lat        = status.M17_lat;
+            m17LastHeard.lon        = status.M17_lon;
+            m17LastHeard.gnss_valid = true;
+        }
 
         memcpy(m17LastHeard.src,  status.M17_src,  sizeof(m17LastHeard.src));
         memcpy(m17LastHeard.dst,  status.M17_dst,  sizeof(m17LastHeard.dst));
@@ -237,6 +251,60 @@ static void _ui_drawM17MetaText(ui_state_t *ui_state, point_t pos,
 
 #if CONFIG_SCREEN_HEIGHT > 127
 /*
+ * Own position: the GPS fix when GPS is on, otherwise the centre of the
+ * locator square. Returns false if neither is available.
+ */
+static bool _ui_m17OwnPosition(int32_t *lat, int32_t *lon, bool *approx)
+{
+    #ifdef CONFIG_GPS
+    if(last_state.settings.gps_enabled
+       && (last_state.gps_data.fix_type >= FIX_TYPE_2D))
+    {
+        *lat    = last_state.gps_data.latitude;
+        *lon    = last_state.gps_data.longitude;
+        *approx = false;
+        return true;
+    }
+    #endif
+
+    *approx = true;
+    return position_fromLocator(last_state.settings.locator, lat, lon) == 0;
+}
+
+/*
+ * Where the remote station is: distance and direction when the own position
+ * is known, e.g. "23 km NE" ("~" for a locator position), otherwise its
+ * locator.
+ */
+static void _ui_m17RemotePosition(char *buf, size_t len)
+{
+    int32_t lat;
+    int32_t lon;
+    bool    approx;
+
+    if(_ui_m17OwnPosition(&lat, &lon, &approx) == false)
+    {
+        position_toLocator(m17LastHeard.lat, m17LastHeard.lon, buf, len);
+        return;
+    }
+
+    uint32_t    dist  = position_distance(lat, lon, m17LastHeard.lat,
+                                          m17LastHeard.lon);
+    uint16_t    brg   = position_bearing(lat, lon, m17LastHeard.lat,
+                                         m17LastHeard.lon);
+    const char *dir   = position_compassPoint(brg);
+    const char *tilde = approx ? "~" : "";
+
+    if(dist < 10000)
+        sniprintf(buf, len, "%s%u.%u km %s", tilde,
+                  (unsigned int) (dist / 1000),
+                  (unsigned int) ((dist % 1000) / 100), dir);
+    else
+        sniprintf(buf, len, "%s%u km %s", tilde,
+                  (unsigned int) ((dist + 500) / 1000), dir);
+}
+
+/*
  * Print a centered single line of text, stepping down the font size until it
  * fits the screen width instead of wrapping onto the next line.
  */
@@ -276,6 +344,14 @@ static void _ui_drawM17RxInfo(ui_state_t *ui_state)
 
     point_t pos = layout.line1_pos;
     gfx_print(pos, layout.line1_font, TEXT_ALIGN_LEFT, label, "FROM");
+
+    if(m17LastHeard.gnss_valid)
+    {
+        char where[16];
+        _ui_m17RemotePosition(where, sizeof(where));
+        gfx_print(pos, layout.line1_font, TEXT_ALIGN_CENTER, label, "%s",
+                  where);
+    }
 
     if(m17RxLive)
     {

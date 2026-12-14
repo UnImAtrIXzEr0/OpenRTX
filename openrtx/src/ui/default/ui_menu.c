@@ -510,6 +510,16 @@ int _ui_getM17ValueName(char *buf, uint8_t max_len, uint8_t index)
                                                            currentLanguage->on :
                                                            currentLanguage->off);
             break;
+        case M17_LOCATOR:
+            sniprintf(buf, max_len, "%s",
+                      (last_state.settings.locator[0] != '\0') ?
+                      last_state.settings.locator : "-");
+            break;
+        case M17_SEND_LOCATOR:
+            sniprintf(buf, max_len, "%s", (last_state.settings.m17SendLocator) ?
+                                                           currentLanguage->on :
+                                                           currentLanguage->off);
+            break;
     }
 
     return 0;
@@ -1078,8 +1088,11 @@ void _ui_drawSettingsM17(ui_state_t* ui_state)
     // Print "M17 Settings" on top bar
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
               color_white, currentLanguage->m17settings);
-    if((ui_state->edit_mode) && (ui_state->menu_selected == M17_CALLSIGN))
+    if((ui_state->edit_mode) && ((ui_state->menu_selected == M17_CALLSIGN)
+                                 || (ui_state->menu_selected == M17_LOCATOR)))
     {
+        const char *label = (ui_state->menu_selected == M17_LOCATOR) ?
+                            "Locator" : currentLanguage->callsign;
         uint16_t rect_width = CONFIG_SCREEN_WIDTH - (layout.horizontal_pad * 2);
         uint16_t rect_height = (CONFIG_SCREEN_HEIGHT - (layout.top_h + layout.bottom_h))/2;
         point_t rect_origin = {(CONFIG_SCREEN_WIDTH - rect_width) / 2,
@@ -1087,9 +1100,9 @@ void _ui_drawSettingsM17(ui_state_t* ui_state)
 
         gfx_printLine(1, 4, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
                     layout.horizontal_pad, layout.menu_font,
-                    TEXT_ALIGN_LEFT, color_white, currentLanguage->callsign);
+                    TEXT_ALIGN_LEFT, color_white, label);
         gfx_drawRect(rect_origin, rect_width, rect_height, color_white, false);
-        // Print M17 callsign being typed
+        // Print M17 callsign or locator being typed
         gfx_printLine(1, 1, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
                       layout.horizontal_pad, layout.input_font,
                       TEXT_ALIGN_CENTER, color_white, ui_state->new_callsign);
