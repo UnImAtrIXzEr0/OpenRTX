@@ -142,21 +142,14 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
     switch(status->opStatus)
     {
         case RX:
-            if(radio_checkRxDigitalSquelch())
-            {
-                platform_ledOn(GREEN);  // Red + green LEDs ("orange"): tone squelch open
-                platform_ledOn(RED);
-            }
-            else if(rfSqlOpen)
-            {
-                platform_ledOn(GREEN);  // Green LED only: RF squelch open
-                platform_ledOff(RED);
-            }
+            // Green LED when the squelch criterion in use is met: carrier
+            // above the squelch level, or the RX tone when tone squelch is
+            // on. A carrier without the right tone does not light it.
+            platform_ledOff(RED);
+            if(sqlOpen)
+                platform_ledOn(GREEN);
             else
-            {
                 platform_ledOff(GREEN);
-                platform_ledOff(RED);
-            }
 
             break;
 
