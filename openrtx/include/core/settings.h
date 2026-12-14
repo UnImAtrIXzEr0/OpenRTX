@@ -110,7 +110,9 @@ struct settings
              showBatteryIcon : 1,  ///< Battery display true: icon, false: percentage
              standbyBright   : 7,  ///< Backlight level in standby, 0 = off
              autoShift       : 2,  ///< VFO repeater shift by band plan, see enum autoShift
-             _reserved       : 10; ///< Reserved for future use, keep set to 0
+             m17MicGain      : 3,  ///< M17 mic gain step, 0 = platform default
+             m17MicFilter    : 1,  ///< M17 mic filter (150 Hz HP, 3.2 kHz LP)
+             _reserved       : 6;  ///< Reserved for future use, keep set to 0
 }
 __attribute__((packed));
 
@@ -135,6 +137,8 @@ static const struct settings default_settings =
     false,                        // No battery icon
     0,                            // Backlight off in standby
     AUTO_SHIFT_R1,                // Repeater shift by IARU Region 1 band plan
+    0,                            // M17 mic gain: platform default
+    false,                        // M17 mic filter off
     0,                            // not used
 };
 

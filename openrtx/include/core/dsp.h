@@ -135,6 +135,27 @@ bool dsp_lowPassDecimate(struct lowPassDecimator *state, int16_t *sample);
  */
 void dsp_lowPassTerminate(struct lowPassDecimator *state);
 
+/**
+ * State of the optional mic voice filter, for 8 kHz audio: a second order
+ * 150 Hz high pass against hum and handling noise, then a second order
+ * 3.2 kHz low pass that tames hiss and sibilants close to 4 kHz, where
+ * codec2 3200 tends to turn them into whistles. Flat from 300 Hz to 2.5 kHz.
+ */
+struct micFilter {
+    float hp[2]; ///< High pass state (transposed direct form II)
+    float lp[2]; ///< Low pass state (transposed direct form II)
+};
+
+/**
+ * Run one 8 kHz sample through the mic voice filter. Reset the state with
+ * dsp_resetState() before the first sample.
+ *
+ * @param mf: pointer to the filter state.
+ * @param sample: input sample.
+ * @return filtered sample, saturated to 16 bit.
+ */
+int16_t dsp_micFilter(struct micFilter *mf, int16_t sample);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

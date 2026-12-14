@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <inttypes.h>
 #include "core/utils.h"
+#include "core/audio_codec.h"
 #include "ui/ui_default.h"
 #include "interfaces/nvmem.h"
 #include "interfaces/cps_io.h"
@@ -469,6 +470,28 @@ int _ui_getM17ValueName(char *buf, uint8_t max_len, uint8_t index)
             break;
         case M17_CAN_RX:
             sniprintf(buf, max_len, "%s", (last_state.settings.m17_can_rx) ?
+                                                           currentLanguage->on :
+                                                           currentLanguage->off);
+            break;
+        case M17_MIC_GAIN:
+        {
+            // Linear gain and its value in dB, rounded: 4 is 12 dB, 32 is 30 dB
+            static const uint8_t gains[] = { 4, 8, 16, 24, 32 };
+            static const uint8_t gainDb[] = { 12, 18, 24, 28, 30 };
+            const uint8_t gain = codec_micGainFromSetting(last_state.settings.m17MicGain);
+            int db = -1;
+            for (size_t i = 0; i < sizeof(gains); i++) {
+                if (gains[i] == gain)
+                    db = gainDb[i];
+            }
+            if (db < 0)
+                sniprintf(buf, max_len, "%d", gain);
+            else
+                sniprintf(buf, max_len, "%d (%ddB)", gain, db);
+            break;
+        }
+        case M17_MIC_FILTER:
+            sniprintf(buf, max_len, "%s", (last_state.settings.m17MicFilter) ?
                                                            currentLanguage->on :
                                                            currentLanguage->off);
             break;

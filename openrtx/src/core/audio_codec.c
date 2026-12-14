@@ -54,6 +54,10 @@ static uint32_t droppedFrames;
 static uint32_t clippedFrames;
 static uint32_t underruns;
 static uint64_t dataBuffer[BUF_SIZE];
+static volatile uint8_t micGain = CONFIG_MIC_GAIN;
+static volatile bool micFilter = false;
+
+static const uint8_t micGainSteps[CODEC_MIC_GAIN_STEPS] = { 4, 8, 16, 24, 32 };
 
 static void *encodeFunc(void *arg);
 static void *decodeFunc(void *arg);
@@ -118,6 +122,20 @@ bool codec_running()
 uint32_t codec_droppedFrames()
 {
     return droppedFrames;
+}
+
+void codec_setMicConfig(const uint8_t gain, const bool filter)
+{
+    micGain = (gain == 0) ? CONFIG_MIC_GAIN : gain;
+    micFilter = filter;
+}
+
+uint8_t codec_micGainFromSetting(const uint8_t step)
+{
+    if ((step == 0) || (step > CODEC_MIC_GAIN_STEPS))
+        return CONFIG_MIC_GAIN;
+
+    return micGainSteps[step - 1];
 }
 
 uint32_t codec_clippedFrames()
@@ -204,6 +222,7 @@ static void *encodeFunc(void *arg)
     pathId iPath = *((pathId *)arg);
     struct CODEC2 *codec2;
     struct dcBlock dcBlock;
+    struct micFilter voiceFilter;
 
 #if CONFIG_MIC_OVERSAMPLE > 1
     // Decimate through a low pass filter, so mic audio above 4 kHz does not
@@ -228,6 +247,7 @@ static void *encodeFunc(void *arg)
         goto exit_free;
 
     dsp_resetState(dcBlock);
+    dsp_resetState(voiceFilter);
     codec2 = codec2_create(CODEC2_MODE_3200);
 
     while (reqStop == false) {
@@ -245,6 +265,8 @@ static void *encodeFunc(void *arg)
         // by CONFIG_MIC_OVERSAMPLE.
         size_t outIdx = 0;
         bool clipped = false;
+        const uint8_t gain = micGain;
+        const bool filter = micFilter;
         for (size_t i = 0; i < audio.len; i++) {
             int16_t sample = audio.data[i];
 
@@ -254,7 +276,9 @@ static void *encodeFunc(void *arg)
 #endif
 
             sample = dsp_dcBlockFilter(&dcBlock, sample);
-            sample = s16_mulSat(sample, CONFIG_MIC_GAIN);
+            if (filter)
+                sample = dsp_micFilter(&voiceFilter, sample);
+            sample = s16_mulSat(sample, gain);
             if ((sample == INT16_MAX) || (sample == INT16_MIN))
                 clipped = true;
 

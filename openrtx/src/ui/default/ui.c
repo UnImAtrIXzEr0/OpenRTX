@@ -63,6 +63,7 @@
 #include "core/input.h"
 #include "core/utils.h"
 #include "core/bandplan.h"
+#include "core/audio_codec.h"
 #include "hwconfig.h"
 #include "core/voicePromptUtils.h"
 #include "core/beeps.h"
@@ -193,7 +194,9 @@ const char * settings_m17_items[] =
     "Callsign",
     "Meta Txt",
     "CAN",
-    "CAN RX Check"
+    "CAN RX Check",
+    "Mic Gain",
+    "Mic Filter"
 };
 
 const char* settings_fm_items[] =
@@ -917,6 +920,30 @@ static inline void _ui_changeM17Can(int variation)
 {
     uint8_t can = state.channel.m17_can;
     state.channel.m17_can = (can + variation) % 16;
+}
+
+/**
+ * Step the M17 mic gain setting up or down through 4, 8, 16, 24, 32,
+ * starting from the gain in use (the platform default when not set).
+ */
+static void _ui_changeM17MicGain(int variation)
+{
+    const uint8_t cur = codec_micGainFromSetting(state.settings.m17MicGain);
+
+    // Closest step at or below the gain in use
+    int step = 1;
+    for (int i = 1; i <= CODEC_MIC_GAIN_STEPS; i++) {
+        if (codec_micGainFromSetting(i) <= cur)
+            step = i;
+    }
+
+    step += variation;
+    if (step < 1)
+        step = 1;
+    if (step > CODEC_MIC_GAIN_STEPS)
+        step = CODEC_MIC_GAIN_STEPS;
+
+    state.settings.m17MicGain = step;
 }
 #endif
 
@@ -2905,6 +2932,31 @@ void ui_updateFSM(bool *sync_rtx)
                                 ui_state.edit_mode = !ui_state.edit_mode;
                             else if(msg.keys & KEY_ESC)
                                 ui_state.edit_mode = false;
+                            break;
+                        case M17_MIC_GAIN:
+                            if(msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT ||
+                               msg.keys & KEY_LEFT)
+                                _ui_changeM17MicGain(-1);
+                            else if(msg.keys & KEY_UP || msg.keys & KNOB_RIGHT ||
+                                    msg.keys & KEY_RIGHT)
+                                _ui_changeM17MicGain(+1);
+                            else if(msg.keys & KEY_ENTER)
+                                ui_state.edit_mode = !ui_state.edit_mode;
+                            else if(msg.keys & KEY_ESC)
+                                ui_state.edit_mode = false;
+                            break;
+                        case M17_MIC_FILTER:
+                            if(msg.keys & KEY_LEFT || msg.keys & KEY_RIGHT ||
+                               msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT ||
+                               msg.keys & KEY_UP || msg.keys & KNOB_RIGHT)
+                            {
+                                state.settings.m17MicFilter =
+                                    !state.settings.m17MicFilter;
+                            }
+                            else if(msg.keys & KEY_ENTER)
+                                ui_state.edit_mode = !ui_state.edit_mode;
+                            else if(msg.keys & KEY_ESC)
+                                ui_state.edit_mode = false;
                     }
                 }
                 else
@@ -2941,6 +2993,13 @@ void ui_updateFSM(bool *sync_rtx)
                             _ui_changeM17Can(+1);
                     else if((msg.keys & KEY_LEFT)  && (ui_state.menu_selected == M17_CAN))
                             _ui_changeM17Can(-1);
+                    else if((msg.keys & KEY_RIGHT) && (ui_state.menu_selected == M17_MIC_GAIN))
+                            _ui_changeM17MicGain(+1);
+                    else if((msg.keys & KEY_LEFT)  && (ui_state.menu_selected == M17_MIC_GAIN))
+                            _ui_changeM17MicGain(-1);
+                    else if((msg.keys & (KEY_LEFT | KEY_RIGHT)) &&
+                            (ui_state.menu_selected == M17_MIC_FILTER))
+                            state.settings.m17MicFilter = !state.settings.m17MicFilter;
                     else if(msg.keys & KEY_ESC)
                     {
                         *sync_rtx = true;
