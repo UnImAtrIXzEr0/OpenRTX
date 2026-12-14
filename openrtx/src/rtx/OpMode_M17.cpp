@@ -279,7 +279,12 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                             // receiving extended callsign data: store the first
                             // extended callsign in M17_src.
                             strncpy(status->M17_src, exCall1, 10);
-                            strncpy(status->M17_refl, exCall2, 10);
+                            // An all-zero second callsign means none was
+                            // sent (MMDVMHost RF repeats): no reflector
+                            if (exCall2 == Callsign())
+                                status->M17_refl[0] = '\0';
+                            else
+                                strncpy(status->M17_refl, exCall2, 10);
                             strncpy(status->M17_link, src, 10);
                             break;
                         }
