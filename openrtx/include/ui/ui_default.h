@@ -79,9 +79,6 @@ enum menuItems
     M_MESSAGES,
 #endif
     M_SETTINGS,
-#ifdef CONFIG_EFLASH_BACKUP
-    M_BACKUP_RESTORE,
-#endif
     M_INFO,
     M_ABOUT
 };
@@ -101,6 +98,9 @@ enum settingsItems
 #endif
     S_FM,
     S_ACCESSIBILITY,
+#ifdef CONFIG_EFLASH_BACKUP
+    S_BACKUP_RESTORE,
+#endif
     S_RESET2DEFAULTS,
 };
 

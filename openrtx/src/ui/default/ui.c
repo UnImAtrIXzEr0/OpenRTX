@@ -128,9 +128,6 @@ const char *menu_items[] =
     "Messages",
 #endif
     "Settings",
-#ifdef CONFIG_EFLASH_BACKUP
-    "Backup & Restore",
-#endif
     "Info",
     "About"
 };
@@ -150,6 +147,9 @@ const char *settings_items[] =
 #endif
     "FM",
     "Accessibility",
+#ifdef CONFIG_EFLASH_BACKUP
+    "Backup & Restore",
+#endif
     "Default Settings"
 };
 
@@ -1982,11 +1982,6 @@ void ui_updateFSM(bool *sync_rtx)
                         case M_SETTINGS:
                             state.ui_screen = MENU_SETTINGS;
                             break;
-#ifdef CONFIG_EFLASH_BACKUP
-                        case M_BACKUP_RESTORE:
-                            state.ui_screen = MENU_BACKUP_RESTORE;
-                            break;
-#endif
                         case M_INFO:
                             state.ui_screen = MENU_INFO;
                             break;
@@ -2125,6 +2120,11 @@ void ui_updateFSM(bool *sync_rtx)
                         case S_ACCESSIBILITY:
                             state.ui_screen = SETTINGS_ACCESSIBILITY;
                             break;
+#ifdef CONFIG_EFLASH_BACKUP
+                        case S_BACKUP_RESTORE:
+                            state.ui_screen = MENU_BACKUP_RESTORE;
+                            break;
+#endif
                         case S_RESET2DEFAULTS:
                             state.ui_screen = SETTINGS_RESET2DEFAULTS;
                             break;
@@ -2161,12 +2161,12 @@ void ui_updateFSM(bool *sync_rtx)
                     ui_state.menu_selected = 0;
                 }
                 else if(msg.keys & KEY_ESC)
-                    _ui_menuBack(MENU_TOP);
+                    _ui_menuBack(MENU_SETTINGS);
                 break;
             case MENU_BACKUP:
             case MENU_RESTORE:
                 if(msg.keys & KEY_ESC)
-                    _ui_menuBack(MENU_TOP);
+                    _ui_menuBack(MENU_SETTINGS);
                 break;
             // Info menu screen
             case MENU_INFO:
