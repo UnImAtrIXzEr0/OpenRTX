@@ -223,35 +223,6 @@ bool toneGen_beepLocked()
     return (beepLockCount > 0) ? true : false;
 }
 
-void toneGen_holdBeepCenter(const bool enable)
-{
-    static bool held = false;
-
-    if(enable)
-    {
-        if(held == false)
-        {
-            toneGen_lockBeep();
-            held = true;
-        }
-
-        FastInterruptDisableLock dLock;
-        TIM3->CCR3  = 0x80;     // Center of the 0 - 255 range
-        TIM3->CCER |= TIM_CCER_CC3E;
-        TIM3->CR1  |= TIM_CR1_CEN;
-    }
-    else if(held)
-    {
-        {
-            FastInterruptDisableLock dLock;
-            TIM3->CCER &= ~TIM_CCER_CC3E;
-        }
-
-        toneGen_unlockBeep();
-        held = false;
-    }
-}
-
 bool toneGen_toneBusy()
 {
     /*
