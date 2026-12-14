@@ -39,7 +39,12 @@
 #define BKLIGHT_USART_BRR   159U
 #define BKLIGHT_PWM_STEPS   11U
 
-static volatile uint16_t pwmWord = 0;
+/*
+ * The DMA cannot reach the CCM RAM, where .data and .bss live on this target:
+ * keep the PWM word in the main SRAM. The section is not initialised, the word
+ * is always written before the DMA is started.
+ */
+static volatile uint16_t __attribute__((section(".bss2"))) pwmWord;
 
 static void pwm_start()
 {

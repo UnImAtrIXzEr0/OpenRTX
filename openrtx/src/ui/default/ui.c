@@ -2720,7 +2720,15 @@ void ui_updateFSM(bool *sync_rtx)
         }
 #endif //            CONFIG_GPS
 
-        if (txOngoing || rtx_rxSquelchOpen() || (state.volume != last_state.volume))
+        // Only a real movement of the volume knob counts as user activity:
+        // the reading jitters by a few counts and would otherwise keep the
+        // display from ever entering standby.
+        static uint8_t activityVolume = 0;
+        bool volumeMoved = abs((int) state.volume - (int) activityVolume) > 3;
+        if (volumeMoved)
+            activityVolume = state.volume;
+
+        if (txOngoing || rtx_rxSquelchOpen() || volumeMoved)
         {
             _ui_exitStandby(now);
             return;
