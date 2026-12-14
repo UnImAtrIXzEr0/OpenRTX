@@ -304,6 +304,13 @@ void radio_enableTx()
     //
     sleepFor(0, 50);
 
+    // TEST ONLY: keep the PA off for 300ms more with the AT1846S and the
+    // HR_C6000 already in TX, to see on an IQ capture whether the ~3kHz
+    // offset at the start of each transmission settles while unkeyed (then it
+    // comes from the synthesizer / reference oscillator settling after the TX
+    // switch) or still shows up once the PA is on. Not for merging.
+    sleepFor(0, 300);
+
 
     if(currTxBand == BND_VHF)
     {
