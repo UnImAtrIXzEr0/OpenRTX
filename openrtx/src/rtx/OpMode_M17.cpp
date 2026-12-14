@@ -15,6 +15,7 @@
 #include "hwconfig.h"
 #include <errno.h>
 #include "core/gps.h"
+#include "core/position.h"
 #include "core/state.h"
 #include "core/utils.h"
 #include "rtx/rtx.h"
@@ -332,6 +333,16 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                             strncpy(status->M17_link, src, 10);
                             break;
                         }
+                        case META_GNSS: {
+                            int32_t lat;
+                            int32_t lon;
+                            if (lsf.getGnssPosition(lat, lon)) {
+                                status->M17_lat = lat;
+                                status->M17_lon = lon;
+                                status->M17_gnssValid = true;
+                            }
+                            break;
+                        }
                         case META_TEXT: {
                             metaText.addBlock(meta);
                             const char *txt = metaText.getText();
@@ -444,6 +455,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
         status->M17_meta_text[0] = '\0';
         status->M17_link[0] = '\0';
         status->M17_refl[0] = '\0';
+        status->M17_gnssValid = false;
 
         metaText.reset();
 
@@ -513,11 +525,11 @@ void OpMode_M17::txState(rtxStatus_t *const status)
 
         if (strlen(state.channel.M17_meta_text) > 0) {
             metaText.setText(state.channel.M17_meta_text);
-            metaText.getNextBlock(lsf.metadata());
+            setMetaText(lsf);
         }
 
-        if (state.settings.gps_enabled) {
-            lsf.setGnssData(&state.gps_data, GNSS_STATION_HANDHELD);
+        if (ownPositionEnabled()) {
+            setOwnPosition(lsf);
             gpsTimer = 0;
         }
 
@@ -616,16 +628,16 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     if (encoder.superframeBoundary()) {
         if (strlen(state.channel.M17_meta_text) > 0) {
             auto lsf = encoder.getCurrentLsf();
-            metaText.getNextBlock(lsf.metadata());
+            setMetaText(lsf);
             encoder.updateLsfData(lsf);
         }
 
-        if (state.settings.gps_enabled) {
+        if (ownPositionEnabled()) {
             gpsTimer++;
 
             if (gpsTimer >= GPS_UPDATE_TICKS) {
                 auto lsf = encoder.getCurrentLsf();
-                lsf.setGnssData(&state.gps_data, GNSS_STATION_HANDHELD);
+                setOwnPosition(lsf);
                 encoder.updateLsfData(lsf);
                 gpsTimer = 0;
             }
@@ -732,4 +744,40 @@ void OpMode_M17::cancelPackets()
 
     pktTxStarted = false;
     pktTxLastSent = false;
+}
+
+void OpMode_M17::setMetaText(M17::LinkSetupFrame &lsf)
+{
+    // A position sent before leaves the meta type set to GNSS
+    streamType_t type = lsf.getType();
+    type.fields.encSubType = META_TEXT;
+    lsf.setType(type);
+
+    metaText.getNextBlock(lsf.metadata());
+}
+
+bool OpMode_M17::ownPositionEnabled() const
+{
+    if (state.settings.gps_enabled)
+        return true;
+
+    return (state.settings.m17SendLocator != 0)
+        && (state.settings.locator[0] != '\0');
+}
+
+void OpMode_M17::setOwnPosition(M17::LinkSetupFrame &lsf)
+{
+    if ((state.settings.gps_enabled)
+        && (state.gps_data.fix_type >= FIX_TYPE_2D)) {
+        lsf.setGnssData(&state.gps_data, GNSS_STATION_HANDHELD);
+        return;
+    }
+
+    if (state.settings.m17SendLocator == 0)
+        return;
+
+    int32_t lat;
+    int32_t lon;
+    if (position_fromLocator(state.settings.locator, &lat, &lon) == 0)
+        lsf.setGnssPosition(lat, lon, GNSS_STATION_HANDHELD);
 }

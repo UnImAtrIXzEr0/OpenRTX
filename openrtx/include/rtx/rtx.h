@@ -54,6 +54,9 @@ typedef struct {
     char M17_link[10];            /**  M17 LSF traffic originator */
     char M17_refl[10];            /**  M17 LSF reflector module   */
     char M17_meta_text[53];       /**< M17 Meta Text              */
+    bool M17_gnssValid;           /**< M17 remote position received */
+    int32_t M17_lat;              /**< M17 remote latitude, udeg    */
+    int32_t M17_lon;              /**< M17 remote longitude, udeg   */
 #ifdef CONFIG_DTMF
     uint16_t dtmfLow;             /**< FM TX DTMF low tone, Hz, 0 = off */
     uint16_t dtmfHigh;            /**< FM TX DTMF high tone, Hz         */

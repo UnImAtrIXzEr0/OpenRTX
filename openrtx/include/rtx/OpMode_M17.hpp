@@ -145,6 +145,30 @@ private:
      */
     void cancelPackets();
 
+    /**
+     * Put the next block of the meta text into an LSF, marking its meta
+     * field as text.
+     *
+     * @param lsf: link setup frame to update.
+     */
+    void setMetaText(M17::LinkSetupFrame &lsf);
+
+    /**
+     * Tell whether the own position is sent: from GPS when enabled, or
+     * from the locator when its sending is enabled.
+     *
+     * @return true if the position is sent.
+     */
+    bool ownPositionEnabled() const;
+
+    /**
+     * Put the own position into an LSF: the GPS fix if there is one,
+     * otherwise the locator if its sending is enabled.
+     *
+     * @param lsf: link setup frame to update.
+     */
+    void setOwnPosition(M17::LinkSetupFrame &lsf);
+
     // GPS update interval in superframes. Each superframe is 6 LICH frames
     // (~240 ms), so 25 superframes ≈ 6 seconds.
     static constexpr uint16_t GPS_UPDATE_TICKS = 25;
