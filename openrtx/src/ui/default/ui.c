@@ -1563,6 +1563,13 @@ void ui_updateFSM(bool *sync_rtx)
         macro_menu = false;
     }
 
+    // Monitor ends when transmitting
+    if(state.monitor && txOngoing)
+    {
+        state.monitor = false;
+        *sync_rtx     = true;
+    }
+
     // The function key 1750 Hz tone ends with the transmission, so that it is
     // not sent again at the next PTT press.
     if(f1ToneActive && !txOngoing)
@@ -1642,6 +1649,27 @@ void ui_updateFSM(bool *sync_rtx)
                 *sync_rtx          = true;
             }
             return;
+        }
+        // In FM mode, with voice prompts off, holding the function key outside
+        // of a transmission opens the squelch (monitor). With voice prompts on,
+        // the key keeps repeating the prompts.
+        if ((msg.keys & KEY_F1) && (state.channel.mode == OPMODE_FM)
+            && (txOngoing == false)
+            && ((state.ui_screen == MAIN_VFO) || (state.ui_screen == MAIN_MEM))
+            && (ui_state.edit_mode == false)
+            && (state.settings.vpLevel <= vpBeep))
+        {
+            if(!state.monitor)
+            {
+                state.monitor = true;
+                *sync_rtx     = true;
+            }
+            return;
+        }
+        if(state.monitor)
+        {
+            state.monitor = false;
+            *sync_rtx     = true;
         }
 #if defined(PLATFORM_TTWRPLUS)
         // T-TWR Plus has no KEY_MONI, using KEY_VOLDOWN long press instead
