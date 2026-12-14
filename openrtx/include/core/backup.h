@@ -44,6 +44,15 @@ void eflash_restore();
  *                 Reply "OK FW". Read only, MD-UV3x0 and MD-3x0 (capability
  *                 "FW").
  *  "ORTX-WRITE"   start a flash restore (XMODEM receive), like the menu entry.
+ *  "ORTX-GET"     list the radio settings, one "key=value" line each, then
+ *                 "END" (capability "SET").
+ *  "ORTX-SET key=value" change one radio setting, reply "OK", "ERR KEY",
+ *                 "ERR VALUE" or "ERR SYNTAX". The radio stores the change
+ *                 like a change made in the menu. Keys: callsign, locator,
+ *                 brightness, standby, contrast, timer, battery_icon,
+ *                 timezone (half hours), gps, gps_time, voice, phonetic,
+ *                 macro_latch, auto_shift, step, tx_timeout, m17_can_rx,
+ *                 m17_mic_gain, m17_mic_filter, m17_send_loc.
  *
  * The commands contain no 'C': firmware without this function waits for 'C'
  * (XMODEM CRC request) in its backup menu and must not mistake a command for it.

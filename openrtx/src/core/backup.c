@@ -14,6 +14,11 @@
 #include "drivers/usb_vcom.h"
 #include <string.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <ctype.h>
+#include "interfaces/display.h"
+#include "core/voicePrompts.h"
 
 extern const struct nvmDevice eflash;
 
@@ -379,9 +384,9 @@ void eflash_restore()
 #endif
 
 #if SECREG_NUM > 0
-#define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW
+#define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW " SET"
 #else
-#define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW
+#define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET"
 #endif
 
 #define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1" \
@@ -395,7 +400,7 @@ static void fwIdString(char *buf, size_t len)
 }
 #endif
 
-static char   usbCmd[24];
+static char   usbCmd[64];
 static size_t usbCmdLen = 0;
 
 static void usbReply(const char *msg)
@@ -410,11 +415,244 @@ static bool radioTransmitting()
     return (status->opStatus == TX) || platform_getPttStatus();
 }
 
+/*
+ * Radio settings over USB ("ORTX-GET", "ORTX-SET key=value"). Each setting
+ * has a stable text key, so host tools do not depend on the binary layout of
+ * struct settings. Values are integers, except callsign and locator.
+ */
+enum usbSettingKind
+{
+    US_INT,
+    US_TEXT
+};
+
+struct usbSetting
+{
+    const char         *key;
+    enum usbSettingKind kind;
+    int                 min;
+    int                 max;
+};
+
+static const struct usbSetting usbSettings[] =
+{
+    { "callsign",      US_TEXT, 0,   9  },
+    { "locator",       US_TEXT, 0,   POSITION_LOCATOR_LEN },
+    { "brightness",    US_INT,  5,   100 },
+    { "standby",       US_INT,  0,   100 },
+    { "contrast",      US_INT,  0,   255 },
+    { "timer",         US_INT,  0,   15  },
+    { "battery_icon",  US_INT,  0,   1   },
+    { "timezone",      US_INT,  -24, 28  },
+    { "gps",           US_INT,  0,   1   },
+    { "gps_time",      US_INT,  0,   1   },
+    { "voice",         US_INT,  0,   vpHigh },
+    { "phonetic",      US_INT,  0,   1   },
+    { "macro_latch",   US_INT,  0,   1   },
+    { "auto_shift",    US_INT,  0,   3   },
+    { "step",          US_INT,  0,   10  },
+    { "tx_timeout",    US_INT,  0,   7   },
+    { "m17_can_rx",    US_INT,  0,   1   },
+    { "m17_mic_gain",  US_INT,  0,   7   },
+    { "m17_mic_filter",US_INT,  0,   1   },
+    { "m17_send_loc",  US_INT,  0,   1   },
+};
+
+#define USB_SETTINGS_NUM (sizeof(usbSettings) / sizeof(usbSettings[0]))
+
+static int usbSettingGet(size_t idx, const struct settings *s)
+{
+    switch(idx)
+    {
+        case 2:  return s->brightness;
+        case 3:  return s->standbyBright;
+        case 4:  return s->contrast;
+        case 5:  return s->display_timer;
+        case 6:  return s->showBatteryIcon;
+        case 7:  return s->utc_timezone;
+        case 8:  return s->gps_enabled;
+        case 9:  return s->gpsSetTime;
+        case 10: return s->vpLevel;
+        case 11: return s->vpPhoneticSpell;
+        case 12: return s->macroMenuLatch;
+        case 13: return s->autoShift;
+        case 14: return s->vfoStep;
+        case 15: return s->txTimeout;
+        case 16: return s->m17_can_rx;
+        case 17: return s->m17MicGain;
+        case 18: return s->m17MicFilter;
+        case 19: return s->m17SendLocator;
+        default: return 0;
+    }
+}
+
+static void usbSettingSet(size_t idx, struct settings *s, int v)
+{
+    switch(idx)
+    {
+        case 2:  s->brightness      = v; break;
+        case 3:  s->standbyBright   = v; break;
+        case 4:  s->contrast        = v; break;
+        case 5:  s->display_timer   = v; break;
+        case 6:  s->showBatteryIcon = v; break;
+        case 7:  s->utc_timezone    = v; break;
+        case 8:  s->gps_enabled     = v; break;
+        case 9:  s->gpsSetTime      = v; break;
+        case 10: s->vpLevel         = v; break;
+        case 11: s->vpPhoneticSpell = v; break;
+        case 12: s->macroMenuLatch  = v; break;
+        case 13: s->autoShift       = v; break;
+        case 14: s->vfoStep         = v; break;
+        case 15: s->txTimeout       = v; break;
+        case 16: s->m17_can_rx      = v; break;
+        case 17: s->m17MicGain      = v; break;
+        case 18: s->m17MicFilter    = v; break;
+        case 19: s->m17SendLocator  = v; break;
+        default: break;
+    }
+}
+
+static void usbSendSettings()
+{
+    struct settings s;
+    char line[48];
+
+    pthread_mutex_lock(&state_mutex);
+    s = state.settings;
+    pthread_mutex_unlock(&state_mutex);
+
+    for(size_t i = 0; i < USB_SETTINGS_NUM; i++)
+    {
+        if(i == 0)
+            snprintf(line, sizeof(line), "callsign=%.9s", s.callsign);
+        else if(i == 1)
+            snprintf(line, sizeof(line), "locator=%s", s.locator);
+        else
+            snprintf(line, sizeof(line), "%s=%d", usbSettings[i].key,
+                     usbSettingGet(i, &s));
+        usbReply(line);
+    }
+
+    usbReply("END");
+}
+
+static bool usbValidText(const char *v, size_t maxLen, bool locator)
+{
+    size_t len = strlen(v);
+    if(len > maxLen)
+        return false;
+
+    for(size_t i = 0; i < len; i++)
+    {
+        char c = v[i];
+        if(locator)
+        {
+            if(isalnum((unsigned char) c) == 0)
+                return false;
+        }
+        else if((isalnum((unsigned char) c) == 0) && (c != '/') && (c != '-')
+                && (c != '.'))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/*
+ * Apply "key=value". The state thread saves changed settings to flash after a
+ * short time, as for a change made in the menu.
+ */
+static void usbSetSetting(const char *arg)
+{
+    const char *eq = strchr(arg, '=');
+    if(eq == NULL)
+    {
+        usbReply("ERR SYNTAX");
+        return;
+    }
+
+    size_t keyLen = eq - arg;
+    const char *val = eq + 1;
+    size_t idx;
+    for(idx = 0; idx < USB_SETTINGS_NUM; idx++)
+    {
+        if((strlen(usbSettings[idx].key) == keyLen)
+           && (strncmp(usbSettings[idx].key, arg, keyLen) == 0))
+            break;
+    }
+
+    if(idx >= USB_SETTINGS_NUM)
+    {
+        usbReply("ERR KEY");
+        return;
+    }
+
+    const struct usbSetting *set = &usbSettings[idx];
+    if(set->kind == US_TEXT)
+    {
+        if(usbValidText(val, set->max, idx == 1) == false)
+        {
+            usbReply("ERR VALUE");
+            return;
+        }
+
+        pthread_mutex_lock(&state_mutex);
+        if(idx == 0)
+        {
+            memset(state.settings.callsign, 0, sizeof(state.settings.callsign));
+            for(size_t i = 0; val[i] != '\0'; i++)
+                state.settings.callsign[i] = toupper((unsigned char) val[i]);
+        }
+        else
+        {
+            memset(state.settings.locator, 0, sizeof(state.settings.locator));
+            strncpy(state.settings.locator, val, POSITION_LOCATOR_LEN);
+        }
+        pthread_mutex_unlock(&state_mutex);
+        usbReply("OK");
+        return;
+    }
+
+    char *end;
+    long v = strtol(val, &end, 10);
+    if((*val == '\0') || (*end != '\0') || (v < set->min) || (v > set->max))
+    {
+        usbReply("ERR VALUE");
+        return;
+    }
+
+    pthread_mutex_lock(&state_mutex);
+    usbSettingSet(idx, &state.settings, (int) v);
+    if((idx == 14) && (v > 0))
+        state.step_index = v - 1;
+    pthread_mutex_unlock(&state_mutex);
+
+    // Show a new brightness right away, as the menu does
+    if(idx == 2)
+        display_setBacklightLevel((uint8_t) v);
+
+    usbReply("OK");
+}
+
 static void usbHandleCommand(const char *cmd)
 {
     if(strcmp(cmd, "ORTX?") == 0)
     {
         usbReply(USB_ID_STRING);
+        return;
+    }
+
+    if(strcmp(cmd, "ORTX-GET") == 0)
+    {
+        usbSendSettings();
+        return;
+    }
+
+    if(strncmp(cmd, "ORTX-SET ", 9) == 0)
+    {
+        usbSetSetting(cmd + 9);
         return;
     }
 
