@@ -156,6 +156,17 @@ void radio_enableRx()
     at1846s.setFrequency(config->rxFrequency);
     at1846s.setFuncMode(AT1846S_FuncMode::RX);
 
+    #ifndef PLATFORM_DM1701
+    // M17 TX test: the M17 baseband enters the HR_C6000 through an AC coupled
+    // codec input and the M17 modulation path is DC coupled (no band-pass).
+    // That input (codec register 0xE0, bit 1) was only enabled when TX
+    // started, so its bias step had to settle through the coupling capacitor
+    // and every transmission started some kHz off frequency, decaying in
+    // about 50ms. Keep it enabled while receiving in M17 mode.
+    if(config->opMode == OPMODE_M17)
+        C6000.writeCfgRegister(0xE0, 0xCB);
+    #endif
+
     if(currRxBand == BND_VHF)
     {
         gpio_setPin(VHF_LNA_EN);
