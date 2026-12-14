@@ -929,7 +929,7 @@ int _ui_handleToneSelectScroll(bool direction_up)
 
 #ifdef CONFIG_M17
 /*
- * M17 destination shortcuts for the macro menu: broadcast, the M17 contacts
+ * M17 destination shortcuts (function key + channel knob): broadcast, the M17 contacts
  * of the codeplug (e.g. "M17-DEU B") and the reflector gateway commands.
  * The list of M17 contacts is read once, the codeplug only changes with a
  * flash restore, which is followed by a reboot.
@@ -1042,15 +1042,6 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
     switch(ui_state.input_number)
     {
         case 1:
-            #ifdef CONFIG_M17
-            if(state.channel.mode == OPMODE_M17)
-            {
-                // Previous M17 destination shortcut
-                _ui_m17StepDest(-1);
-                *sync_rtx = true;
-                vp_announceM17Info(NULL, false, queueFlags);
-            }
-            #endif
             if(state.channel.mode == OPMODE_FM)
             {
                 _ui_handleToneSelectScroll(true);
@@ -1085,15 +1076,6 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             break;
 
         case 3:
-            #ifdef CONFIG_M17
-            if(state.channel.mode == OPMODE_M17)
-            {
-                // Next M17 destination shortcut
-                _ui_m17StepDest(+1);
-                *sync_rtx = true;
-                vp_announceM17Info(NULL, false, queueFlags);
-            }
-            #endif
             if(state.channel.mode == OPMODE_FM)
             {
                 state.channel.fm.txTone++;
