@@ -94,6 +94,12 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.bandwidth   = state.channel.bandwidth;
             rtx_cfg.rxFrequency = state.channel.rx_frequency;
             rtx_cfg.txFrequency = state.channel.tx_frequency;
+            // Reverse: listen on the TX frequency, transmit on the RX one
+            if(state.reverse)
+            {
+                rtx_cfg.rxFrequency = state.channel.tx_frequency;
+                rtx_cfg.txFrequency = state.channel.rx_frequency;
+            }
             rtx_cfg.txPower     = state.channel.power;
             rtx_cfg.sqlLevel    = state.channel.sqlLevel;
             rtx_cfg.rxToneEn    = state.channel.fm.rxToneEn;
@@ -112,10 +118,12 @@ void *ui_threadFunc(void *arg)
                 rtx_cfg.rxToneEn = 0;
             }
 
-            // Hard channel TX lockout: rx-only channels block all transmission.
+            // Hard channel TX lockout: rx-only channels and a reached
+            // transmit time limit block all transmission, ending one in
+            // progress.
             // PTT gate: additionally blocked when the UI is outside VFO/MEM screens.
-            rtx_cfg.txDisable  = state.channel.rx_only;
-            rtx_cfg.pttDisable = state.channel.rx_only || state.pttDisable;
+            rtx_cfg.txDisable  = state.channel.rx_only || state.txTimeout;
+            rtx_cfg.pttDisable = rtx_cfg.txDisable || state.pttDisable;
 
             // Copy new M17 CAN, source and destination addresses
             rtx_cfg.m17_can = state.channel.m17_can;

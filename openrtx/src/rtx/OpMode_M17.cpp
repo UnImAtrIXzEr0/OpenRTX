@@ -581,7 +581,8 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     codec_popFrame(dataFrame.data(), true);
     codec_popFrame(dataFrame.data() + 8, true);
 
-    if (platform_getPttStatus() == false) {
+    // TX ends on PTT release or on a hard lockout (transmit time limit)
+    if ((platform_getPttStatus() == false) || status->txDisable) {
         lastFrame = true;
         startRx = true;
         status->opStatus = OFF;

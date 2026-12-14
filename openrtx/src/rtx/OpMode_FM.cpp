@@ -149,7 +149,9 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         status->opStatus = TX;
     }
 
-    if(!platform_getPttStatus() && (status->opStatus == TX))
+    // TX ends on PTT release or on a hard lockout (transmit time limit)
+    if((!platform_getPttStatus() || status->txDisable) &&
+       (status->opStatus == TX))
     {
         audioPath_release(txAudioPath);
         radio_disableRtx();
