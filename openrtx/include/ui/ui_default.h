@@ -238,7 +238,8 @@ typedef struct ui_state_t
     char new_time_buf[9];
 #endif
     char new_callsign[10];
-    freq_t new_offset;
+    freq_t new_offset;          // Offset being typed, in kHz
+    bool   new_offset_neg;      // Direction of the offset being typed
     // Which state to return to when we exit menu
     uint8_t last_main_state;
 #if defined(CONFIG_UI_NO_KEYBOARD)
