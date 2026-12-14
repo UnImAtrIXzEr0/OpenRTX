@@ -128,6 +128,9 @@ const char *menu_items[] =
     "Messages",
 #endif
     "Settings",
+#ifdef CONFIG_EFLASH_BACKUP
+    "Backup & Restore",
+#endif
     "Info",
     "About"
 };
@@ -2089,6 +2092,11 @@ void ui_updateFSM(bool *sync_rtx)
                         case M_SETTINGS:
                             state.ui_screen = MENU_SETTINGS;
                             break;
+#ifdef CONFIG_EFLASH_BACKUP
+                        case M_BACKUP_RESTORE:
+                            state.ui_screen = MENU_BACKUP_RESTORE;
+                            break;
+#endif
                         case M_INFO:
                             state.ui_screen = MENU_INFO;
                             break;
@@ -2242,9 +2250,9 @@ void ui_updateFSM(bool *sync_rtx)
             // Flash backup and restore menu screen
             case MENU_BACKUP_RESTORE:
                 if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
-                    _ui_menuUp(settings_num);
+                    _ui_menuUp(backup_restore_num);
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
-                    _ui_menuDown(settings_num);
+                    _ui_menuDown(backup_restore_num);
                 else if(msg.keys & KEY_ENTER)
                 {
 
