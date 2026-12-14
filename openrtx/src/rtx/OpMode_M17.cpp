@@ -300,8 +300,12 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 Callsign src = lsf.getSource();
                 strncpy(status->M17_dst, dst, 10);
 
-                // Copy source callsign (may be overridden for extended callsigns)
-                strncpy(status->M17_src, src, 10);
+                // Copy source callsign (may be overridden for extended callsigns).
+                // Once extended callsign data was seen in this stream keep its
+                // originator: relays may alternate it with META text, and the
+                // source field then only holds the relay callsign.
+                if (extendedCall == false)
+                    strncpy(status->M17_src, src, 10);
 
                 // Retrieve extended callsign data
                 streamType_t streamType = lsf.getType();
