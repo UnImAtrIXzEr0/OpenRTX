@@ -177,9 +177,14 @@ void _ui_drawMenuList(uint8_t selected, int (*getCurrentEntry)(char *buf, uint8_
     }
 }
 
-void _ui_drawMenuListValue(ui_state_t* ui_state, uint8_t selected,
-                           int (*getCurrentEntry)(char *buf, uint8_t max_len, uint8_t index),
-                           int (*getCurrentValue)(char *buf, uint8_t max_len, uint8_t index))
+/*
+ * Draw a menu list with values. Entries for which isDisabled returns true are
+ * drawn in grey; isDisabled may be NULL.
+ */
+static void _ui_drawMenuListGreyed(ui_state_t* ui_state, uint8_t selected,
+                                   int (*getCurrentEntry)(char *buf, uint8_t max_len, uint8_t index),
+                                   int (*getCurrentValue)(char *buf, uint8_t max_len, uint8_t index),
+                                   bool (*isDisabled)(uint8_t index))
 {
     point_t pos = layout.line1_pos;
     // Number of menu entries that fit in the screen height
@@ -200,6 +205,8 @@ void _ui_drawMenuListValue(ui_state_t* ui_state, uint8_t selected,
         if(result != -1)
         {
             text_color = color_white;
+            if((isDisabled != NULL) && isDisabled(item + scroll))
+                text_color = color_grey;
             if(item + scroll == selected)
             {
                 // Draw rectangle under selected item, compensating for text height
@@ -233,6 +240,14 @@ void _ui_drawMenuListValue(ui_state_t* ui_state, uint8_t selected,
             pos.y += layout.menu_h;
         }
     }
+}
+
+void _ui_drawMenuListValue(ui_state_t* ui_state, uint8_t selected,
+                           int (*getCurrentEntry)(char *buf, uint8_t max_len, uint8_t index),
+                           int (*getCurrentValue)(char *buf, uint8_t max_len, uint8_t index))
+{
+    _ui_drawMenuListGreyed(ui_state, selected, getCurrentEntry,
+                           getCurrentValue, NULL);
 }
 
 int _ui_getMenuTopEntryName(char *buf, uint8_t max_len, uint8_t index)
@@ -1195,6 +1210,14 @@ void _ui_drawSettingsReset2Defaults(ui_state_t* ui_state)
     drawcnt++;
 }
 
+// Repeater shift set by the band plan while drawing the radio settings
+static bool radioAutoShift = false;
+
+static bool _ui_radioEntryDisabled(uint8_t index)
+{
+    return radioAutoShift && ((index == R_OFFSET) || (index == R_DIRECTION));
+}
+
 void _ui_drawSettingsRadio(ui_state_t* ui_state)
 {
     gfx_clearScreen();
@@ -1202,6 +1225,11 @@ void _ui_drawSettingsRadio(ui_state_t* ui_state)
     // Print "Radio Settings" on top bar
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
               color_white, currentLanguage->radioSettings);
+
+    // In VFO mode the band plan sets the repeater shift when automatic shift
+    // is on: the manual offset and direction have no effect there.
+    radioAutoShift = (last_state.settings.autoShift != AUTO_SHIFT_OFF)
+                  && (ui_state->last_main_state == MAIN_VFO);
 
     // Handle the special case where a frequency is being input
     if ((ui_state->menu_selected == R_OFFSET) && (ui_state->edit_mode))
@@ -1241,8 +1269,9 @@ void _ui_drawSettingsRadio(ui_state_t* ui_state)
     else
     {
         // Print radio settings entries
-        _ui_drawMenuListValue(ui_state, ui_state->menu_selected, _ui_getRadioEntryName,
-                               _ui_getRadioValueName);
+        _ui_drawMenuListGreyed(ui_state, ui_state->menu_selected,
+                               _ui_getRadioEntryName, _ui_getRadioValueName,
+                               _ui_radioEntryDisabled);
     }
 }
 
