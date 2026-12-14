@@ -41,7 +41,7 @@ typedef struct {
     uint16_t bank;
     uint8_t rtxStatus;
     bool tone_enabled;
-    bool monitor;          ///< FM squelch held open (function key)
+    bool monitor; ///< FM squelch held open (function key)
 
     bool emergency;
     struct settings settings;
