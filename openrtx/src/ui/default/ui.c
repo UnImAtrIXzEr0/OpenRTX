@@ -80,6 +80,13 @@ extern void _ui_drawMEMBottom();
 extern void _ui_drawMainVFO(ui_state_t* ui_state);
 extern void _ui_drawMainVFOInput(ui_state_t* ui_state);
 extern void _ui_drawMainMEM(ui_state_t* ui_state);
+#ifdef CONFIG_M17
+extern bool _ui_m17RxInfoShown();
+extern void _ui_m17DismissRxInfo();
+extern void _ui_m17ShowDest();
+#else
+static inline void _ui_m17ShowDest() { }
+#endif
 /* UI menu functions, their implementation is in "ui_menu.c" */
 extern void _ui_drawMenuTop(ui_state_t* ui_state);
 extern void _ui_drawMenuBank(ui_state_t* ui_state);
@@ -1274,6 +1281,7 @@ static void _ui_m17SetCommandDest(const char *cmd)
     strncpy(state.channel.m17_dest, cmd, sizeof(state.channel.m17_dest));
     m17CommandPending = true;
     m17CommandSent    = false;
+    _ui_m17ShowDest();
 }
 
 /*
@@ -1291,6 +1299,7 @@ static void _ui_m17RestoreDest()
 
     m17CommandPending = false;
     m17CommandSent    = false;
+    _ui_m17ShowDest();
 }
 
 static void _ui_m17CheckCommandDone(bool txOngoing, bool *sync_rtx)
@@ -2476,8 +2485,24 @@ void ui_updateFSM(bool *sync_rtx)
             && (ui_state.edit_mode == false) && (ui_state.input_locked == false))
         {
             _ui_m17StepDest((msg.keys & KNOB_RIGHT) ? 1 : -1);
+            _ui_m17ShowDest();
             *sync_rtx = true;
             vp_announceM17Info(NULL, false, queueFlags);
+            return;
+        }
+        // In M17 mode, while a received station covers the destination, the
+        // red key or the function key put it aside until the next
+        // transmission, so that the destination can be seen and changed
+        // (function key + knob, macro keys). The red key then keeps its usual
+        // function again.
+        if ((msg.keys & (KEY_ESC | KEY_F1))
+            && ((msg.keys & (KNOB_LEFT | KNOB_RIGHT)) == 0)
+            && (state.channel.mode == OPMODE_M17)
+            && ((state.ui_screen == MAIN_VFO) || (state.ui_screen == MAIN_MEM))
+            && (ui_state.edit_mode == false) && (ui_state.input_locked == false)
+            && _ui_m17RxInfoShown())
+        {
+            _ui_m17DismissRxInfo();
             return;
         }
 #endif
@@ -2565,6 +2590,7 @@ void ui_updateFSM(bool *sync_rtx)
                             _ui_textInputConfirm(ui_state.new_callsign);
                             // Save selected dst ID and disable input mode
                             strncpy(state.channel.m17_dest, ui_state.new_callsign, 10);
+                            _ui_m17ShowDest();
                             ui_state.edit_mode = false;
                             *sync_rtx = true;
                             vp_announceM17Info(NULL,  ui_state.edit_mode,
@@ -2574,6 +2600,7 @@ void ui_updateFSM(bool *sync_rtx)
                         {
                             // Save selected dst ID and disable input mode
                             strncpy(state.channel.m17_dest, "", 1);
+                            _ui_m17ShowDest();
                             ui_state.edit_mode = false;
                             *sync_rtx = true;
                             vp_announceM17Info(NULL,  ui_state.edit_mode,
@@ -2759,6 +2786,7 @@ void ui_updateFSM(bool *sync_rtx)
                             _ui_textInputConfirm(ui_state.new_callsign);
                             // Save selected dst ID and disable input mode
                             strncpy(state.channel.m17_dest, ui_state.new_callsign, 10);
+                            _ui_m17ShowDest();
                             ui_state.edit_mode = false;
                             *sync_rtx = true;
                         }
@@ -2766,6 +2794,7 @@ void ui_updateFSM(bool *sync_rtx)
                         {
                             // Save selected dst ID and disable input mode
                             strncpy(state.channel.m17_dest, "", 1);
+                            _ui_m17ShowDest();
                             ui_state.edit_mode = false;
                             *sync_rtx = true;
                         }

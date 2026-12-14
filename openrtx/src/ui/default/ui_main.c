@@ -182,6 +182,32 @@ m17LastHeard;
 static bool m17RxShown   = false;
 // RX info belongs to a transmission being received right now
 static bool m17RxLive    = false;
+// RX info put aside by the user, until the next transmission starts
+static bool m17RxDismissed = false;
+// A transmission was being received at the last redraw
+static bool m17RxWasLive   = false;
+// Destination shown in place of the RX info until this tick
+static long long m17DestShowUntil = 0;
+
+// Time the destination stays on screen after it was changed, in ms
+#define M17_DEST_SHOW_MS 10000
+
+bool _ui_m17RxInfoShown()
+{
+    return m17RxShown;
+}
+
+void _ui_m17DismissRxInfo()
+{
+    m17RxDismissed = true;
+    m17RxShown     = false;
+}
+
+void _ui_m17ShowDest()
+{
+    m17DestShowUntil = getTick() + M17_DEST_SHOW_MS;
+    m17RxShown       = false;
+}
 
 static void _ui_m17UpdateLastHeard(ui_state_t *ui_state)
 {
@@ -195,8 +221,16 @@ static void _ui_m17UpdateLastHeard(ui_state_t *ui_state)
     if((status.opMode != OPMODE_M17) || platform_getPttStatus())
     {
         m17LastHeard.valid = false;
+        m17RxDismissed     = false;
+        m17RxWasLive       = false;
         return;
     }
+
+    // A new transmission brings the RX info back
+    if(status.lsfOk && (m17RxWasLive == false))
+        m17RxDismissed = false;
+
+    m17RxWasLive = status.lsfOk;
 
     if(status.lsfOk)
     {
@@ -238,8 +272,12 @@ static void _ui_m17UpdateLastHeard(ui_state_t *ui_state)
         m17LastHeard.valid = false;
     }
 
-    // Callsign editing takes the screen back
-    m17RxShown = m17LastHeard.valid && (ui_state->edit_mode == false);
+    // Callsign editing takes the screen back, and so do the red key and the
+    // function key (until the next transmission) and a destination change
+    // (for a few seconds), so that the destination can be seen and changed
+    // while a station is received or held on screen
+    m17RxShown = m17LastHeard.valid && (ui_state->edit_mode == false)
+                 && (m17RxDismissed == false) && (now >= m17DestShowUntil);
 }
 
 static void _ui_drawM17MetaText(ui_state_t *ui_state, point_t pos,
