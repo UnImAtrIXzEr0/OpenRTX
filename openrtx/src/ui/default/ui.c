@@ -678,6 +678,11 @@ static bool _ui_drawDarkOverlay()
     return true;
 }
 
+#ifdef CONFIG_M17
+// M17 destination of the last loaded memory channel, see _ui_m17RestoreDest()
+static char m17ChannelDest[10] = "";
+#endif
+
 static int _ui_fsm_loadChannel(int16_t channel_index, bool *sync_rtx)
 {
     channel_t channel;
@@ -701,6 +706,9 @@ static int _ui_fsm_loadChannel(int16_t channel_index, bool *sync_rtx)
         // Codeplug channels carry no M17 meta text, keep the current one
         strncpy(channel.M17_meta_text, state.channel.M17_meta_text,
                 sizeof(channel.M17_meta_text));
+#ifdef CONFIG_M17
+        strncpy(m17ChannelDest, channel.m17_dest, sizeof(m17ChannelDest));
+#endif
         // Copy channel read to state
         state.channel = channel;
         *sync_rtx = true;
@@ -1098,6 +1106,73 @@ static void _ui_m17StepDest(int8_t step)
     _ui_m17GetDest(next, dest);
     strncpy(state.channel.m17_dest, dest, sizeof(state.channel.m17_dest));
 }
+
+/*
+ * Gateway command shortcuts of the M17 macro menu (keys 1-3). A command only
+ * applies to the next transmission: once PTT is released, the destination
+ * goes back to the one in use before, unless it was changed meanwhile.
+ */
+static char m17RevertDest[10]  = "";  // Destination before the command
+static char m17CommandDest[10] = "";  // Command currently set
+static bool m17CommandPending  = false;
+static bool m17CommandSent     = false;
+
+static void _ui_m17SetCommandDest(const char *cmd)
+{
+    if(!m17CommandPending)
+        strncpy(m17RevertDest, state.channel.m17_dest, sizeof(m17RevertDest));
+
+    strncpy(m17CommandDest, cmd, sizeof(m17CommandDest));
+    strncpy(state.channel.m17_dest, cmd, sizeof(state.channel.m17_dest));
+    m17CommandPending = true;
+    m17CommandSent    = false;
+}
+
+/*
+ * Key 4 of the M17 macro menu: drop a pending command, otherwise go back to
+ * the destination of the current memory channel (broadcast in VFO mode).
+ */
+static void _ui_m17RestoreDest()
+{
+    if(m17CommandPending)
+        strncpy(state.channel.m17_dest, m17RevertDest, sizeof(state.channel.m17_dest));
+    else if(state.ui_screen == MAIN_MEM)
+        strncpy(state.channel.m17_dest, m17ChannelDest, sizeof(state.channel.m17_dest));
+    else
+        state.channel.m17_dest[0] = '\0';
+
+    m17CommandPending = false;
+    m17CommandSent    = false;
+}
+
+static void _ui_m17CheckCommandDone(bool txOngoing, bool *sync_rtx)
+{
+    if(!m17CommandPending)
+        return;
+
+    if(txOngoing)
+    {
+        if(state.channel.mode == OPMODE_M17)
+            m17CommandSent = true;
+
+        return;
+    }
+
+    if(!m17CommandSent)
+        return;
+
+    // Revert only if nobody changed the destination in the meantime
+    if(strncmp(state.channel.m17_dest, m17CommandDest,
+               sizeof(m17CommandDest)) == 0)
+    {
+        strncpy(state.channel.m17_dest, m17RevertDest,
+                sizeof(state.channel.m17_dest));
+        *sync_rtx = true;
+    }
+
+    m17CommandPending = false;
+    m17CommandSent    = false;
+}
 #endif // CONFIG_M17
 
 static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
@@ -1128,6 +1203,14 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
     switch(ui_state.input_number)
     {
         case 1:
+            #ifdef CONFIG_M17
+            if(state.channel.mode == OPMODE_M17)
+            {
+                _ui_m17SetCommandDest("UNLINK");
+                *sync_rtx = true;
+                vp_announceM17Info(NULL, false, queueFlags);
+            }
+            #endif
             if(state.channel.mode == OPMODE_FM)
             {
                 _ui_handleToneSelectScroll(true);
@@ -1139,6 +1222,14 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             }
             break;
         case 2:
+            #ifdef CONFIG_M17
+            if(state.channel.mode == OPMODE_M17)
+            {
+                _ui_m17SetCommandDest("INFO");
+                *sync_rtx = true;
+                vp_announceM17Info(NULL, false, queueFlags);
+            }
+            #endif
             if (state.channel.mode == OPMODE_FM)
             {
                 if (state.channel.fm.txTone == 0)
@@ -1162,6 +1253,14 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             break;
 
         case 3:
+            #ifdef CONFIG_M17
+            if(state.channel.mode == OPMODE_M17)
+            {
+                _ui_m17SetCommandDest("ECHO");
+                *sync_rtx = true;
+                vp_announceM17Info(NULL, false, queueFlags);
+            }
+            #endif
             if(state.channel.mode == OPMODE_FM)
             {
                 state.channel.fm.txTone++;
@@ -1176,6 +1275,14 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             }
             break;
         case 4:
+            #ifdef CONFIG_M17
+            if(state.channel.mode == OPMODE_M17)
+            {
+                _ui_m17RestoreDest();
+                *sync_rtx = true;
+                vp_announceM17Info(NULL, false, queueFlags);
+            }
+            #endif
             if(state.channel.mode == OPMODE_FM)
             {
                 state.channel.bandwidth++;
@@ -1649,6 +1756,10 @@ void ui_updateFSM(bool *sync_rtx)
         macro_latched = false;
         macro_menu = false;
     }
+
+#ifdef CONFIG_M17
+    _ui_m17CheckCommandDone(txOngoing, sync_rtx);
+#endif
 
     long long now = getTick();
     // Process pressed keys
