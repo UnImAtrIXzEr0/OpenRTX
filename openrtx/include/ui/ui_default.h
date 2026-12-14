@@ -110,7 +110,8 @@ enum settingsItems
     S_TIMEDATE,
 #endif
     S_ACCESSIBILITY,
-#ifdef CONFIG_EFLASH_BACKUP
+// Backup & Restore runs from qRTX over USB; the menu entry is optional
+#ifdef CONFIG_EFLASH_BACKUP_MENU
     S_BACKUP_RESTORE,
 #endif
     S_RESET2DEFAULTS,
@@ -202,6 +203,8 @@ enum settingsFMItems
     FM_DTMF_MEM3,
     FM_DTMF_MEM4,
     FM_DTMF_SIDETONE,
+    FM_PREEMPH,
+    FM_DEEMPH,
 };
 #endif
 

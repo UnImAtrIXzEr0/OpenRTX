@@ -77,6 +77,18 @@ enum txTimeout
     TX_TIMEOUT_15M  = 7,
 };
 
+/**
+ * FM TX pre-emphasis. On MD-UV3x0 both the HR_C6000 (mic path) and the
+ * AT1846S can apply it; until it is measured which one is needed, it can be
+ * set here. The default keeps the original behaviour (both).
+ */
+enum fmPreEmph
+{
+    FM_PREEMPH_DOUBLE = 0,   ///< HR_C6000 and AT1846S (original behaviour)
+    FM_PREEMPH_SINGLE = 1,   ///< AT1846S only
+    FM_PREEMPH_OFF    = 2,   ///< No pre-emphasis
+};
+
 struct oldSettings
 {
     uint8_t brightness;           // Display brightness
@@ -134,7 +146,9 @@ struct settings
              _reserved       : 5;  ///< Reserved for future use, keep set to 0
 #ifdef CONFIG_DTMF
     uint8_t  dtmfSidetone    : 3,  ///< DTMF sidetone level, 0 = off
-             _reservedDtmf   : 5;  ///< Reserved for future use, keep set to 0
+             fmPreEmph       : 2,  ///< FM TX pre-emphasis, see enum fmPreEmph
+             fmDeEmphOff     : 1,  ///< FM RX de-emphasis off
+             _reservedDtmf   : 2;  ///< Reserved for future use, keep set to 0
     char     dtmfMem[DTMF_MEM_NUM][DTMF_SEQ_LEN + 1]; ///< Stored DTMF sequences
 #endif
     char     locator[POSITION_LOCATOR_LEN + 1]; ///< Own Maidenhead locator
@@ -171,6 +185,8 @@ static const struct settings default_settings =
     0,                            // not used
 #ifdef CONFIG_DTMF
     2,                            // DTMF sidetone at a low level
+    FM_PREEMPH_DOUBLE,            // FM pre-emphasis as before (both chips)
+    false,                        // FM de-emphasis on
     0,                            // not used
     { "", "", "", "" },           // No stored DTMF sequences
 #endif

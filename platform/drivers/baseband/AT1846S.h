@@ -177,6 +177,17 @@ public:
     }
 
     /**
+     * Enable or disable the FM pre-emphasis (TX) and de-emphasis (RX) of the
+     * AT1846S. The FM operating mode turns it on.
+     *
+     * @param enable: true to enable pre/de-emphasis.
+     */
+    void setEmphasis(const bool enable)
+    {
+        maskSetRegister(0x58, 0x0080, enable ? 0x0000 : 0x0080);
+    }
+
+    /**
      * Read a DTMF code detected during reception, if one is ready.
      *
      * @return the DTMF character ('0'-'9', 'A'-'D', '*', '#') or 0 if no

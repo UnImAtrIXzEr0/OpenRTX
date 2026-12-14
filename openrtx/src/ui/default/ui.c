@@ -181,7 +181,8 @@ const char *settings_items[] =
     "Time & Date",
 #endif
     "Accessibility",
-#ifdef CONFIG_EFLASH_BACKUP
+// Backup & Restore runs from qRTX over USB; the menu entry is optional
+#ifdef CONFIG_EFLASH_BACKUP_MENU
     "Backup & Restore",
 #endif
     "Default Settings"
@@ -256,6 +257,8 @@ const char* settings_fm_items[] =
     "DTMF Mem 3",
     "DTMF Mem 4",
     "DTMF Sidetone",
+    "Pre-emph",
+    "De-emph",
 };
 #endif
 
@@ -2307,6 +2310,32 @@ static void _ui_fsmDtmfSidetone(const kbd_msg_t msg)
     state.settings.dtmfSidetone = level;
 }
 
+// FM pre-emphasis (double, single, off) and de-emphasis (on, off) settings
+static void _ui_fsmFmEmphasis(const kbd_msg_t msg, bool *sync_rtx)
+{
+    bool up   = (msg.keys & KEY_UP) || (msg.keys & KNOB_RIGHT);
+    bool down = (msg.keys & KEY_DOWN) || (msg.keys & KNOB_LEFT);
+
+    if (msg.keys & KEY_ENTER) {
+        ui_state.edit_mode = false;
+        return;
+    }
+
+    if (ui_state.menu_selected == FM_PREEMPH) {
+        uint8_t val = state.settings.fmPreEmph;
+        if (up && (val < FM_PREEMPH_OFF))
+            val++;
+        else if (down && (val > FM_PREEMPH_DOUBLE))
+            val--;
+        state.settings.fmPreEmph = val;
+    } else if (up || down) {
+        state.settings.fmDeEmphOff = !state.settings.fmDeEmphOff;
+    }
+
+    // Apply at once: the radio driver reads them at the next RX/TX start
+    *sync_rtx = true;
+}
+
 /*
  * DTMF sequence editor: keypad digits, '*' and '#' are appended, up appends
  * 'A' or steps a trailing A-D to the next letter, down deletes the last
@@ -3645,7 +3674,8 @@ void ui_updateFSM(bool *sync_rtx)
                         case S_ACCESSIBILITY:
                             state.ui_screen = SETTINGS_ACCESSIBILITY;
                             break;
-#ifdef CONFIG_EFLASH_BACKUP
+// Backup & Restore runs from qRTX over USB; the menu entry is optional
+#ifdef CONFIG_EFLASH_BACKUP_MENU
                         case S_BACKUP_RESTORE:
                             state.ui_screen = MENU_BACKUP_RESTORE;
                             break;
@@ -4123,6 +4153,8 @@ void ui_updateFSM(bool *sync_rtx)
                         ui_state.edit_mode = false;
                     else if (ui_state.menu_selected == FM_DTMF_SIDETONE)
                         _ui_fsmDtmfSidetone(msg);
+                    else if (ui_state.menu_selected >= FM_PREEMPH)
+                        _ui_fsmFmEmphasis(msg, sync_rtx);
                     else
                         _ui_fsmDtmfEdit(msg);
                 }

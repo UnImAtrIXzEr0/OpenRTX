@@ -15,6 +15,7 @@
 #include "radioUtils.h"
 #include "drivers/baseband/HR_C6000.h"
 #include "drivers/baseband/AT1846S.h"
+#include "core/state.h"
 
 
 static const rtxStatus_t *config;                // Pointer to data structure with radio configuration
@@ -155,6 +156,29 @@ void radio_disableAfOutput()
     C6000.writeCfgRegister(0x26, 0xFE);
 }
 
+/*
+ * FM pre-emphasis and de-emphasis as set in Settings > FM. Without the FM
+ * settings menu the original behaviour is kept: pre-emphasis in both chips,
+ * de-emphasis on.
+ */
+static uint8_t fmPreEmphasis()
+{
+    #ifdef CONFIG_DTMF
+    return state.settings.fmPreEmph;
+    #else
+    return FM_PREEMPH_DOUBLE;
+    #endif
+}
+
+static bool fmDeEmphasis()
+{
+    #ifdef CONFIG_DTMF
+    return state.settings.fmDeEmphOff == 0;
+    #else
+    return true;
+    #endif
+}
+
 void radio_enableRx()
 {
     gpio_clearPin(TX_PA_EN);
@@ -169,7 +193,10 @@ void radio_enableRx()
     at1846s.setFrequency(config->rxFrequency);
     at1846s.setFuncMode(AT1846S_FuncMode::RX);
 
-    #ifndef PLATFORM_DM1701
+    // De-emphasis of the received FM audio, done by the AT1846S
+    if(config->opMode == OPMODE_FM)
+        at1846s.setEmphasis(fmDeEmphasis());
+
     // M17 TX test: the M17 baseband enters the HR_C6000 through an AC coupled
     // codec input and the M17 modulation path is DC coupled (no band-pass).
     // That input (codec register 0xE0, bit 1) was only enabled when TX
@@ -178,7 +205,6 @@ void radio_enableRx()
     // about 50ms. Keep it enabled while receiving in M17 mode.
     if(config->opMode == OPMODE_M17)
         C6000.writeCfgRegister(0xE0, 0xCB);
-    #endif
 
     if(currRxBand == BND_VHF)
     {
@@ -339,7 +365,13 @@ void radio_enableTx()
         {
             FmConfig cfg = (config->bandwidth == BW_12_5) ? FmConfig::BW_12p5kHz
                                                           : FmConfig::BW_25kHz;
-            C6000.startAnalogTx(TxAudioSource::MIC, cfg | FmConfig::PREEMPH_EN);
+            // Pre-emphasis: HR_C6000 mic path and AT1846S, AT1846S only or
+            // none, see Settings > FM
+            uint8_t preEmph = fmPreEmphasis();
+            if(preEmph == FM_PREEMPH_DOUBLE)
+                cfg = cfg | FmConfig::PREEMPH_EN;
+            at1846s.setEmphasis(preEmph != FM_PREEMPH_OFF);
+            C6000.startAnalogTx(TxAudioSource::MIC, cfg);
         }
             break;
 
