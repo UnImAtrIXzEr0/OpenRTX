@@ -167,12 +167,24 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         case RX:
             // Green LED when the squelch criterion in use is met: carrier
             // above the squelch level, or the RX tone when tone squelch is
-            // on. A carrier without the right tone does not light it.
-            platform_ledOff(RED);
+            // on. A carrier above a set squelch level without the right
+            // tone shows green and red (mixed colour): a signal is there,
+            // but blocked.
             if(sqlOpen)
+            {
+                platform_ledOff(RED);
                 platform_ledOn(GREEN);
+            }
+            else if(status->rxToneEn && (status->sqlLevel > 0) && rfSqlOpen)
+            {
+                platform_ledOn(GREEN);
+                platform_ledOn(RED);
+            }
             else
+            {
+                platform_ledOff(RED);
                 platform_ledOff(GREEN);
+            }
 
             break;
 

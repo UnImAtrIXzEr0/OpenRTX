@@ -50,9 +50,9 @@ static inline void setPktError(struct pktDesc *pkt, int error)
 OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     extendedCall(false), invertTxPhase(false), invertRxPhase(false),
-    txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txGlitchTicks(0),
-    txClipTicks(0), rxUnderruns(0), rxDroppedFrames(0), rxGlitchTicks(0),
-    currRxPkt(nullptr), currTxPkt(nullptr)
+    txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txClipTicks(0),
+    rxUnderruns(0), rxDroppedFrames(0), rxGlitchTicks(0), currRxPkt(nullptr),
+    currTxPkt(nullptr)
 {
 }
 
@@ -175,17 +175,11 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
         }
 
         case TX:
-            // For about one second, see txState():
-            // - green and red (orange): a voice frame was dropped or a
-            //   baseband block was late;
-            // - green alone: the mic audio clipped.
-            if (txGlitchTicks > 0) {
+            // Green and red (mixed colour) for about one second after the
+            // mic audio clipped, see txState(); red alone otherwise.
+            if (txClipTicks > 0) {
                 platform_ledOn(GREEN);
                 platform_ledOn(RED);
-                txGlitchTicks--;
-            } else if (txClipTicks > 0) {
-                platform_ledOn(GREEN);
-                platform_ledOff(RED);
             } else {
                 platform_ledOff(GREEN);
                 platform_ledOn(RED);
@@ -542,7 +536,6 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         txLateBlocks = modulator.lateBlocks();
         txDroppedFrames = codec_droppedFrames();
         txClippedFrames = codec_clippedFrames();
-        txGlitchTicks = 0;
         txClipTicks = 0;
     }
     payload_t dataFrame;
@@ -562,17 +555,7 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     encoder.encodeStreamFrame(dataFrame, m17Frame, lastFrame);
     modulator.sendFrame(m17Frame);
 
-    // Signal, on the LED, a voice frame dropped by the encoder or a baseband
-    // block that was not ready in time: either one is heard as a click or a
-    // chirp at the receiving end.
-    uint32_t late = modulator.lateBlocks();
-    uint32_t dropped = codec_droppedFrames();
-    if ((late != txLateBlocks) || (dropped != txDroppedFrames)) {
-        txLateBlocks = late;
-        txDroppedFrames = dropped;
-        txGlitchTicks = 25;
-    }
-
+    // Signal mic clipping on the LED
     uint32_t clipped = codec_clippedFrames();
     if (clipped != txClippedFrames) {
         txClippedFrames = clipped;
