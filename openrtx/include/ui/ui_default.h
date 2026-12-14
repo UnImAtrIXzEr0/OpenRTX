@@ -202,7 +202,6 @@ enum settingsFMItems
     FM_DTMF_MEM2,
     FM_DTMF_MEM3,
     FM_DTMF_MEM4,
-    FM_DTMF_SIDETONE,
     FM_PREEMPH,
     FM_DEEMPH,
 };

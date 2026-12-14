@@ -256,7 +256,6 @@ const char* settings_fm_items[] =
     "DTMF Mem 2",
     "DTMF Mem 3",
     "DTMF Mem 4",
-    "DTMF Sidetone",
     "Pre-emph",
     "De-emph",
 };
@@ -2292,24 +2291,6 @@ static bool _ui_fsmDtmf(const kbd_msg_t msg, const long long now)
     return true;
 }
 
-// DTMF sidetone level setting: off and DTMF_SIDETONE_LEVELS steps
-static void _ui_fsmDtmfSidetone(const kbd_msg_t msg)
-{
-    uint8_t level = state.settings.dtmfSidetone;
-
-    if ((msg.keys & KEY_UP) || (msg.keys & KNOB_RIGHT)) {
-        if (level < DTMF_SIDETONE_LEVELS)
-            level++;
-    } else if ((msg.keys & KEY_DOWN) || (msg.keys & KNOB_LEFT)) {
-        if (level > 0)
-            level--;
-    } else if (msg.keys & KEY_ENTER) {
-        ui_state.edit_mode = false;
-    }
-
-    state.settings.dtmfSidetone = level;
-}
-
 // FM pre-emphasis (double, single, off) and de-emphasis (on, off) settings
 static void _ui_fsmFmEmphasis(const kbd_msg_t msg, bool *sync_rtx)
 {
@@ -4151,8 +4132,6 @@ void ui_updateFSM(bool *sync_rtx)
                 {
                     if (msg.keys & KEY_ESC)
                         ui_state.edit_mode = false;
-                    else if (ui_state.menu_selected == FM_DTMF_SIDETONE)
-                        _ui_fsmDtmfSidetone(msg);
                     else if (ui_state.menu_selected >= FM_PREEMPH)
                         _ui_fsmFmEmphasis(msg, sync_rtx);
                     else

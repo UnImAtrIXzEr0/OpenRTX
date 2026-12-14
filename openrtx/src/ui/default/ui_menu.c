@@ -787,14 +787,6 @@ int _ui_getFMValueName(char* buf, uint8_t max_len, uint8_t index)
         return -1;
 
     switch (index) {
-        case FM_DTMF_SIDETONE:
-            if (last_state.settings.dtmfSidetone == 0)
-                sniprintf(buf, max_len, "%s", currentLanguage->off);
-            else
-                sniprintf(buf, max_len, "%d",
-                          last_state.settings.dtmfSidetone);
-            break;
-
         case FM_PREEMPH: {
             static const char *preEmph[] = {"double", "single", "off"};
             uint8_t val = last_state.settings.fmPreEmph;

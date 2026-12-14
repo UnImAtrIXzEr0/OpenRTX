@@ -18,13 +18,13 @@ extern "C" {
  * DTMF sender for FM transmissions: plays digits from the keypad as long as
  * a key is held, or a stored sequence with fixed tone and pause durations.
  * The tone pair to transmit is read with dtmf_getTones() and handed to the
- * radio through the rtx configuration. If enabled in the settings, a sidetone
- * is played on the speaker.
+ * radio through the rtx configuration. The digits sent in a transmission
+ * are shown on screen, see dtmf_txDigits(); there is no sidetone, the
+ * speaker path is not heard while transmitting.
  */
 
-#define DTMF_SEQ_LEN 16        ///< Maximum length of a stored DTMF sequence
-#define DTMF_MEM_NUM 4         ///< Number of stored DTMF sequences
-#define DTMF_SIDETONE_LEVELS 4 ///< Sidetone levels, without "off"
+#define DTMF_SEQ_LEN 16 ///< Maximum length of a stored DTMF sequence
+#define DTMF_MEM_NUM 4  ///< Number of stored DTMF sequences
 
 /**
  * Check if a character is a DTMF digit: '0'-'9', 'A'-'D', '*' or '#'.

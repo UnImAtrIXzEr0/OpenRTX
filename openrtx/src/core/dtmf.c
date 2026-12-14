@@ -35,42 +35,12 @@ static bool keyHeld;      // Key of a DTMF_KEY digit still held
 static long long toneEnd; // Earliest end of the current tone or pause
 static char sequence[DTMF_SEQ_LEN + 1];
 static size_t seqPos;
-static pathId sidetonePath;
 static char txDigits[DTMF_SEQ_LEN + 1]; // Digits sent in this transmission
 static bool txWas;                      // Transmitting at the last task run
 
 bool dtmf_isDigit(const char c)
 {
     return (c != '\0') && (strchr(dtmfKeys, c) != NULL);
-}
-
-static void sidetoneStart(const char c)
-{
-#ifdef CONFIG_DTMF
-    uint8_t level = state.settings.dtmfSidetone;
-    if (level == 0)
-        return;
-
-    if (audioPath_getStatus(sidetonePath) == PATH_CLOSED)
-        sidetonePath = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_PROMPT);
-
-    size_t idx = strchr(dtmfKeys, c) - dtmfKeys;
-    platform_dualBeepStart(dtmfRowFreq[idx / 4], dtmfColFreq[idx % 4],
-                           DTMF_SIDETONE_LEVELS - level);
-#else
-    (void)c;
-#endif
-}
-
-static void sidetoneStop()
-{
-#ifdef CONFIG_DTMF
-    if (audioPath_getStatus(sidetonePath) == PATH_CLOSED)
-        return;
-
-    platform_beepStop();
-    audioPath_release(sidetonePath);
-#endif
 }
 
 void dtmf_keyDown(const char c, const long long now)
@@ -171,10 +141,7 @@ bool dtmf_task(const bool txOngoing, const long long now)
     if (activeCode == sentCode)
         return false;
 
-    sidetoneStop();
     if (activeCode != 0) {
-        sidetoneStart(activeCode);
-
         // Keep the latest digits, dropping the oldest one when full
         size_t len = strlen(txDigits);
         if (len >= DTMF_SEQ_LEN) {
