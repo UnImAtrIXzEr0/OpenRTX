@@ -42,9 +42,29 @@ static bool syncPoint = false;
 static bool stopReq   = false;
 static size_t readPos;
 static size_t beepIncr;
+static size_t readPos2;     // Second tone of a dual tone beep
+static size_t beepIncr2;    // Zero for a single tone beep
+static uint8_t beepShift;   // Dual tone beep attenuation, 6 dB per step
 static struct streamCtx *stream;
 static pthread_mutex_t  mutex;
 static pthread_cond_t   wakeup_cond;
+
+// Swap the bytes of a DAC sample, the HR_Cx000 DAC is big endian
+static inline int16_t swapSample(const uint16_t sample)
+{
+    return (int16_t) ((sample >> 8) | (sample << 8));
+}
+
+// Sum two big endian samples, halve the sum and attenuate it by 6 dB for
+// each step of shift
+static inline uint16_t mixSamples(const uint16_t a, const uint16_t b,
+                                  const uint8_t shift)
+{
+    int32_t sum = (int32_t) swapSample(a) + (int32_t) swapSample(b);
+    uint16_t mix = (uint16_t) (int16_t) (sum >> (1 + shift));
+
+    return (uint16_t) ((mix >> 8) | (mix << 8));
+}
 
 static inline void stopStream()
 {
@@ -93,6 +113,13 @@ void Cx000dac_task()
         {
             readPos += beepIncr;
             data[i] = sineTable[(readPos >> 16) & 0x3F];
+
+            if(beepIncr2 != 0)
+            {
+                readPos2 += beepIncr2;
+                uint16_t s2 = sineTable[(readPos2 >> 16) & 0x3F];
+                data[i] = mixSamples(data[i], s2, beepShift);
+            }
         }
 
         c6000->sendAudio((uint8_t *) data);
@@ -159,9 +186,32 @@ int Cx000dac_startBeep(const uint16_t freq)
     if(funcMode != DAC_OFF)
         return -EBUSY;
 
-    beepIncr = (freq << 16) / TONE_BASE_FREQ;
-    readPos  = 0;
-    funcMode = DAC_BEEP;
+    beepIncr  = (freq << 16) / TONE_BASE_FREQ;
+    beepIncr2 = 0;
+    readPos   = 0;
+    funcMode  = DAC_BEEP;
+
+    // Set the "OpenMusic" bit
+    c6000->writeCfgRegister(0x06, 0x22);
+
+    return 0;
+}
+
+int Cx000dac_startDualBeep(const uint16_t freq1, const uint16_t freq2,
+                           const uint8_t attenuation)
+{
+    if((freq1 < TONE_BASE_FREQ) || (freq2 < TONE_BASE_FREQ))
+        return -EINVAL;
+
+    if(funcMode != DAC_OFF)
+        return -EBUSY;
+
+    beepIncr  = (freq1 << 16) / TONE_BASE_FREQ;
+    beepIncr2 = (freq2 << 16) / TONE_BASE_FREQ;
+    beepShift = attenuation;
+    readPos   = 0;
+    readPos2  = 0;
+    funcMode  = DAC_BEEP;
 
     // Set the "OpenMusic" bit
     c6000->writeCfgRegister(0x06, 0x22);

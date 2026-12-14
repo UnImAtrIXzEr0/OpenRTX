@@ -144,11 +144,54 @@ public:
     }
 
     /**
+     * Setup and enable a dual tone output, e.g. a DTMF digit. The microphone
+     * is not transmitted while the tones are on.
+     *
+     * @param freq1: frequency of the first tone, in 1/10 Hz.
+     * @param freq2: frequency of the second tone, in 1/10 Hz.
+     */
+    void enableDualTone(const tone_t freq1, const tone_t freq2)
+    {
+        i2c_writeReg16(0x35, freq1);           // Set tone 1 freq
+        i2c_writeReg16(0x36, freq2);           // Set tone 2 freq
+        maskSetRegister(0x3A, 0x7000, 0x3000); // Use tone 1 + tone 2
+        maskSetRegister(0x79, 0xF000, 0xC000); // Enable tone output
+    }
+
+    /**
      * Change output back to microphone
      */
     void disableTone()
     {
         maskSetRegister(0x3A, 0x7000, 0x4000); // Use microphone
+    }
+
+    /**
+     * Enable or disable the DTMF decoder for reception.
+     *
+     * @param enable: true to enable the decoder.
+     */
+    void enableRxDtmf(const bool enable)
+    {
+        maskSetRegister(0x7A, 0x8000, enable ? 0x8000 : 0x0000);
+    }
+
+    /**
+     * Read a DTMF code detected during reception, if one is ready.
+     *
+     * @return the DTMF character ('0'-'9', 'A'-'D', '*', '#') or 0 if no
+     * new code is available.
+     */
+    char readRxDtmf()
+    {
+        uint16_t reg = i2c_readReg16(0x7E);
+        if((reg & 0x0010) == 0)
+            return 0;
+
+        // Code table from the AT1846S programming guide, chapter 10:
+        // 1-9, A-D as hex, E = '*', F = '#', 0 = '0'.
+        static const char codes[] = "0123456789ABCD*#";
+        return codes[reg & 0x000F];
     }
 
     /**

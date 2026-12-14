@@ -180,6 +180,12 @@ void platform_beepStart(uint16_t freq)
     Cx000dac_startBeep(freq);
 }
 
+void platform_dualBeepStart(uint16_t freq1, uint16_t freq2,
+                            uint8_t attenuation)
+{
+    Cx000dac_startDualBeep(freq1, freq2, attenuation);
+}
+
 void platform_beepStop()
 {
     Cx000dac_stopBeep();

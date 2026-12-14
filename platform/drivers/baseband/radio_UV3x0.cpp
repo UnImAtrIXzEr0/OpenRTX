@@ -32,6 +32,19 @@ static enum opstatus radioStatus;                // Current operating status
 HR_C6000 C6000((const struct spiDevice *) &c6000_spi, { DMR_CS }); // HR_C6000 driver
 static AT1846S& at1846s = AT1846S::instance();   // AT1846S driver
 
+// TX configuration the transmitter was started with, to tell a change of the
+// tone settings alone from one needing a full TX restart.
+static struct
+{
+    freq_t   frequency;
+    uint32_t power;
+    uint16_t txTone;
+    uint8_t  opMode;
+    uint8_t  bandwidth;
+    bool     txToneEn;
+}
+txStarted;
+
 void radio_init(const rtxStatus_t *rtxState)
 {
     config      = rtxState;
@@ -170,7 +183,43 @@ void radio_enableRx()
         at1846s.enableRxCtcss(config->rxTone);
     }
 
+    #ifdef CONFIG_DTMF
+    at1846s.enableRxDtmf(config->opMode == OPMODE_FM);
+    #endif
+
     radioStatus = RX;
+}
+
+/*
+ * Set the 1750 Hz tone burst or the DTMF tones for transmission. Called when
+ * TX starts and again when only the tone settings change while transmitting.
+ */
+static void applyTxTones()
+{
+    #ifdef CONFIG_DTMF
+    if(config->dtmfLow != 0)
+    {
+        at1846s.enableDualTone(config->dtmfLow * 10, config->dtmfHigh * 10);
+        return;
+    }
+    #endif
+
+    if (config->toneEn)
+        at1846s.enableTone(17500);
+    else
+        at1846s.disableTone();
+}
+
+// True if the TX configuration differs from the one TX was started with in
+// more than the tone burst and DTMF settings.
+static bool txConfigChanged()
+{
+    return (txStarted.frequency != config->txFrequency)
+        || (txStarted.power     != config->txPower)
+        || (txStarted.txTone    != config->txTone)
+        || (txStarted.opMode    != config->opMode)
+        || (txStarted.bandwidth != config->bandwidth)
+        || (txStarted.txToneEn  != config->txToneEn);
 }
 
 void radio_enableTx()
@@ -329,16 +378,18 @@ void radio_enableTx()
         at1846s.enableTxCtcss(config->txTone);
     }
 
-    if (config->toneEn)
-    {
-        at1846s.enableTone(17500);
-    }
-    else
-    {
-        // Also called again during TX on configuration changes: the 1750 Hz
-        // tone can be switched off while transmitting.
-        at1846s.disableTone();
-    }
+    #ifdef CONFIG_DTMF
+    at1846s.enableRxDtmf(false);
+    #endif
+
+    applyTxTones();
+
+    txStarted.frequency = config->txFrequency;
+    txStarted.power     = config->txPower;
+    txStarted.txTone    = config->txTone;
+    txStarted.opMode    = config->opMode;
+    txStarted.bandwidth = config->bandwidth;
+    txStarted.txToneEn  = config->txToneEn;
 
     radioStatus = TX;
 }
@@ -434,7 +485,24 @@ void radio_updateConfiguration()
      * to do and avoids code duplication.
      */
     if(radioStatus == RX) radio_enableRx();
-    if(radioStatus == TX) radio_enableTx();
+
+    // While transmitting, a change of the tone burst or of a DTMF digit only
+    // switches the tone source: restarting TX would drop the carrier.
+    if(radioStatus == TX)
+    {
+        if(txConfigChanged())
+            radio_enableTx();
+        else
+            applyTxTones();
+    }
+}
+
+char radio_readRxDtmf()
+{
+    if(radioStatus != RX)
+        return 0;
+
+    return at1846s.readRxDtmf();
 }
 
 rssi_t radio_getRssi()

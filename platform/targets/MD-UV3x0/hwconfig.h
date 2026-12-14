@@ -90,4 +90,7 @@ extern const struct Adc adc1;
 #define CONFIG_EFLASH_BACKUP
 #define CONFIG_M17_SMS
 
+/* DTMF send and receive in FM mode */
+#define CONFIG_DTMF
+
 #endif /* HWCONFIG_H */

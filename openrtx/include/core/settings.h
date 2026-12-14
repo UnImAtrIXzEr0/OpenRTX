@@ -8,6 +8,7 @@
 #define SETTINGS_H
 
 #include "hwconfig.h"
+#include "core/dtmf.h"
 #include <stdbool.h>
 
 /**
@@ -113,6 +114,11 @@ struct settings
              m17MicGain      : 3,  ///< M17 mic gain step, 0 = platform default
              m17MicFilter    : 1,  ///< M17 mic filter (150 Hz HP, 3.2 kHz LP)
              _reserved       : 6;  ///< Reserved for future use, keep set to 0
+#ifdef CONFIG_DTMF
+    uint8_t  dtmfSidetone    : 3,  ///< DTMF sidetone level, 0 = off
+             _reservedDtmf   : 5;  ///< Reserved for future use, keep set to 0
+    char     dtmfMem[DTMF_MEM_NUM][DTMF_SEQ_LEN + 1]; ///< Stored DTMF sequences
+#endif
 }
 __attribute__((packed));
 
@@ -140,6 +146,11 @@ static const struct settings default_settings =
     0,                            // M17 mic gain: platform default
     false,                        // M17 mic filter off
     0,                            // not used
+#ifdef CONFIG_DTMF
+    2,                            // DTMF sidetone at a low level
+    0,                            // not used
+    { "", "", "", "" },           // No stored DTMF sequences
+#endif
 };
 
 /**

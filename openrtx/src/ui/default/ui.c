@@ -202,7 +202,14 @@ const char * settings_m17_items[] =
 const char* settings_fm_items[] =
 {
     "CTCSS Tone",
-    "CTCSS En."
+    "CTCSS En.",
+#ifdef CONFIG_DTMF
+    "DTMF Sidetone",
+    "DTMF Mem 1",
+    "DTMF Mem 2",
+    "DTMF Mem 3",
+    "DTMF Mem 4",
+#endif
 };
 
 const char * settings_accessibility_items[] =
@@ -1764,6 +1771,119 @@ static enum vpGPSInfoFlags GetGPSDirectionOrSpeedChanged()
 // 1750 Hz tone started by the function key during a transmission
 static bool f1ToneActive = false;
 
+#ifdef CONFIG_DTMF
+/*
+ * DTMF digit for the keys pressed while transmitting in FM: the keypad digits,
+ * '*' and '#', and A to D on up, down, green and red. Returns 0 for any other
+ * key.
+ */
+static char _ui_dtmfKeyChar(const keyboard_t keys)
+{
+    static const struct {
+        keyboard_t key;
+        char       digit;
+    } keyMap[] = {
+        { KEY_0, '0' }, { KEY_1, '1' }, { KEY_2, '2' }, { KEY_3, '3' },
+        { KEY_4, '4' }, { KEY_5, '5' }, { KEY_6, '6' }, { KEY_7, '7' },
+        { KEY_8, '8' }, { KEY_9, '9' }, { KEY_STAR, '*' }, { KEY_HASH, '#' },
+        { KEY_UP, 'A' }, { KEY_DOWN, 'B' }, { KEY_ENTER, 'C' },
+        { KEY_ESC, 'D' },
+    };
+
+    for (size_t i = 0; i < ARRAY_SIZE(keyMap); i++) {
+        if (keys & keyMap[i].key)
+            return keyMap[i].digit;
+    }
+
+    return 0;
+}
+
+/*
+ * Keys while transmitting in FM: DTMF digits as long as the key is held,
+ * MONI + 1 to 4 sends a stored DTMF sequence. Returns true if the key event
+ * has been used.
+ */
+static bool _ui_fsmDtmf(const kbd_msg_t msg, const long long now)
+{
+    if (msg.keys & KEY_MONI) {
+        if (input_isNumberPressed(msg) && (msg.long_press == 0)) {
+            uint8_t mem = input_getPressedNumber(msg);
+            if ((mem >= 1) && (mem <= DTMF_MEM_NUM))
+                dtmf_sendSequence(state.settings.dtmfMem[mem - 1], now);
+        }
+
+        return true;
+    }
+
+    char digit = _ui_dtmfKeyChar(msg.keys);
+    if (digit == 0) {
+        dtmf_keyUp();
+        return false;
+    }
+
+    if (msg.long_press == 0)
+        dtmf_keyDown(digit, now);
+
+    return true;
+}
+
+// DTMF sidetone level setting: off and DTMF_SIDETONE_LEVELS steps
+static void _ui_fsmDtmfSidetone(const kbd_msg_t msg)
+{
+    uint8_t level = state.settings.dtmfSidetone;
+
+    if ((msg.keys & KEY_UP) || (msg.keys & KNOB_RIGHT)) {
+        if (level < DTMF_SIDETONE_LEVELS)
+            level++;
+    } else if ((msg.keys & KEY_DOWN) || (msg.keys & KNOB_LEFT)) {
+        if (level > 0)
+            level--;
+    } else if (msg.keys & KEY_ENTER) {
+        ui_state.edit_mode = false;
+    }
+
+    state.settings.dtmfSidetone = level;
+}
+
+/*
+ * DTMF sequence editor: keypad digits, '*' and '#' are appended, up appends
+ * 'A' or steps a trailing A-D to the next letter, down deletes the last
+ * digit, green saves and red cancels.
+ */
+static void _ui_fsmDtmfEdit(const kbd_msg_t msg)
+{
+    char  *seq = ui_state.new_dtmf;
+    size_t len = strlen(seq);
+    char   add = 0;
+
+    if (msg.keys & KEY_ENTER) {
+        uint8_t mem = ui_state.menu_selected - FM_DTMF_MEM1;
+        strcpy(state.settings.dtmfMem[mem], seq);
+        ui_state.edit_mode = false;
+    } else if (msg.keys & KEY_UP) {
+        char last = (len > 0) ? seq[len - 1] : 0;
+        if ((last >= 'A') && (last <= 'D'))
+            seq[len - 1] = (last == 'D') ? 'A' : last + 1;
+        else
+            add = 'A';
+    } else if (msg.keys & KEY_DOWN) {
+        if (len > 0)
+            seq[len - 1] = '\0';
+    } else if (msg.keys & KEY_STAR) {
+        add = '*';
+    } else if (msg.keys & KEY_HASH) {
+        add = '#';
+    } else if (input_isNumberPressed(msg)) {
+        add = '0' + input_getPressedNumber(msg);
+    }
+
+    if ((add != 0) && (len < DTMF_SEQ_LEN)) {
+        seq[len] = add;
+        seq[len + 1] = '\0';
+    }
+}
+#endif
+
 void ui_updateFSM(bool *sync_rtx)
 {
     // Check for events
@@ -1843,6 +1963,16 @@ void ui_updateFSM(bool *sync_rtx)
         // unless is the MONI key for the MACRO functions
         if (_ui_exitStandby(now) && !(msg.keys & KEY_MONI))
             return;
+#ifdef CONFIG_DTMF
+        // While transmitting in FM the keypad sends DTMF tones
+        if (txOngoing && (state.channel.mode == OPMODE_FM)
+            && ((state.ui_screen == MAIN_VFO) || (state.ui_screen == MAIN_MEM))
+            && (ui_state.edit_mode == false))
+        {
+            if (_ui_fsmDtmf(msg, now))
+                return;
+        }
+#endif
         // If MONI is pressed, activate MACRO functions
         bool moniPressed = msg.keys & KEY_MONI;
         if(moniPressed || macro_latched)
@@ -3052,12 +3182,32 @@ void ui_updateFSM(bool *sync_rtx)
 
                             *sync_rtx = true;
                             break;
+#ifdef CONFIG_DTMF
+                        case FM_DTMF_SIDETONE:
+                            _ui_fsmDtmfSidetone(msg);
+                            break;
+                        case FM_DTMF_MEM1:
+                        case FM_DTMF_MEM2:
+                        case FM_DTMF_MEM3:
+                        case FM_DTMF_MEM4:
+                            _ui_fsmDtmfEdit(msg);
+                            break;
+#endif
                     }
                 }
                 else if (msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
                     _ui_menuUp(settings_fm_num);
                 else if (msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                     _ui_menuDown(settings_fm_num);
+#ifdef CONFIG_DTMF
+                else if ((msg.keys & KEY_ENTER)
+                         && (ui_state.menu_selected >= FM_DTMF_MEM1))
+                {
+                    uint8_t mem = ui_state.menu_selected - FM_DTMF_MEM1;
+                    strcpy(ui_state.new_dtmf, state.settings.dtmfMem[mem]);
+                    ui_state.edit_mode = true;
+                }
+#endif
                 else if (msg.keys & KEY_ENTER)
                     ui_state.edit_mode = !ui_state.edit_mode;
                 else if (msg.keys & KEY_ESC)
