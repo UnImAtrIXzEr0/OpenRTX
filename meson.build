@@ -451,6 +451,8 @@ md3x0_def += openrtx_def + stm32f405_def
 ## TYT MD-UV380
 ##
 mduv3x0_src = ['platform/drivers/CPS/cps_io_native_MDUV3x0.c',
+               'openrtx/src/core/backup.c',
+               'openrtx/src/core/xmodem.c',
                'platform/targets/MD-UV3x0/platform.c',
                'platform/targets/MD-UV3x0/hwconfig.c',
                'platform/drivers/GPS/gps_stm32.cpp',
