@@ -16,7 +16,7 @@ static constexpr float FS = 48000.0f;
 static constexpr float PI = 3.14159265f;
 
 // Taps of the longest filter, ratio 8
-static constexpr size_t MAX_TAPS = 64;
+static constexpr size_t MAX_TAPS = 320;
 
 /**
  * Level of a tone after the low pass decimator, relative to its input level.
@@ -128,8 +128,8 @@ TEST_CASE("Low pass decimator passes DC at unity gain", "[dsp][lowpass]")
     for (size_t i = 0; i < MAX_TAPS; i++)
         input[i] = 1000;
 
-    REQUIRE(std::abs(lastOutput(6, input, 48) - 1000) <= 1);
-    REQUIRE(std::abs(lastOutput(8, input, 64) - 1000) <= 1);
+    REQUIRE(std::abs(lastOutput(6, input, 240) - 1000) <= 1);
+    REQUIRE(std::abs(lastOutput(8, input, 320) - 1000) <= 1);
 }
 
 TEST_CASE("Low pass decimator starts settled on a DC level", "[dsp][lowpass]")
@@ -155,31 +155,35 @@ TEST_CASE("Low pass decimator passes the band", "[dsp][lowpass]")
     SECTION("Ratio 6, voice")
     {
         REQUIRE(std::fabs(toneGainDb(6, 1000.0f, 10000.0f)) < 0.5f);
-        REQUIRE(toneGainDb(6, 3000.0f, 10000.0f) > -3.0f);
+        REQUIRE(std::fabs(toneGainDb(6, 3000.0f, 10000.0f)) < 0.5f);
+        REQUIRE(toneGainDb(6, 3400.0f, 10000.0f) > -1.0f);
     }
 
     SECTION("Ratio 8, voice from 64 kHz")
     {
         REQUIRE(std::fabs(toneGainDb(8, 1000.0f, 10000.0f, 64000.0f)) < 0.5f);
-        REQUIRE(toneGainDb(8, 3000.0f, 10000.0f, 64000.0f) > -3.0f);
+        REQUIRE(std::fabs(toneGainDb(8, 3000.0f, 10000.0f, 64000.0f)) < 0.5f);
+        REQUIRE(toneGainDb(8, 3400.0f, 10000.0f, 64000.0f) > -1.0f);
     }
 }
 
 TEST_CASE("Low pass decimator rejects tones that would alias", "[dsp][lowpass]")
 {
+    // Above 4.2 kHz nothing may fold back into the voice band: a 4.6 kHz
+    // sibilant would come out as a 3.4 kHz whistle after codec2
     SECTION("Ratio 6, 8 kHz output")
     {
-        // 5 kHz is in the transition band: about -24 dB by design
-        REQUIRE(toneGainDb(6, 5000.0f, 10000.0f) < -20.0f);
-        REQUIRE(toneGainDb(6, 6000.0f, 10000.0f) < -60.0f);
+        REQUIRE(toneGainDb(6, 4400.0f, 10000.0f) < -60.0f);
+        REQUIRE(toneGainDb(6, 4600.0f, 10000.0f) < -60.0f);
+        REQUIRE(toneGainDb(6, 5000.0f, 10000.0f) < -60.0f);
         REQUIRE(toneGainDb(6, 7000.0f, 10000.0f) < -60.0f);
     }
 
     SECTION("Ratio 8, 8 kHz output from 64 kHz")
     {
-        // 5 kHz is in the transition band: about -24 dB by design
-        REQUIRE(toneGainDb(8, 5000.0f, 10000.0f, 64000.0f) < -20.0f);
-        REQUIRE(toneGainDb(8, 6000.0f, 10000.0f, 64000.0f) < -60.0f);
+        REQUIRE(toneGainDb(8, 4400.0f, 10000.0f, 64000.0f) < -60.0f);
+        REQUIRE(toneGainDb(8, 4600.0f, 10000.0f, 64000.0f) < -60.0f);
+        REQUIRE(toneGainDb(8, 5000.0f, 10000.0f, 64000.0f) < -60.0f);
         REQUIRE(toneGainDb(8, 7000.0f, 10000.0f, 64000.0f) < -60.0f);
     }
 }
@@ -188,26 +192,51 @@ TEST_CASE("Low pass decimator saturates full scale input without wrapping",
           "[dsp][lowpass]")
 {
     // Signs matching the taps': the largest output the input range allows
-    static constexpr int8_t SIGNS6[48] = {
-        -1, -1, -1, -1, -1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1,
-        -1, -1, 1,  1,  1,  1, 1, 1, 1, 1, 1, 1,  1,  1,  -1, -1,
-        -1, -1, -1, -1, -1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1,
+    static constexpr int8_t SIGNS6[240] = {
+        1,  1,  1,  1,  1,  1,  -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  1,
+        -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  -1, -1, -1, -1, -1, -1,
+        -1, 1,  1,  1,  1,  1,  1,  -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,
+        1,  1,  -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  1,  -1, -1, -1,
+        -1, -1, -1, 1,  1,  1,  1,  1,  1,  1,  -1, -1, -1, -1, -1, -1, 1,  1,
+        1,  1,  1,  1,  -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  -1,
+        -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  1,  1,  1,  1,  1,  1,
+        -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  -1, -1, -1, -1, -1,
+        -1, -1, 1,  1,  1,  1,  1,  1,  -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,
+        1,  1,  1,  -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  1,  -1, -1,
+        -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  -1, -1, -1, -1, -1, -1, -1, 1,
+        1,  1,  1,  1,  1,  -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,
+        -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  1,  -1, -1, -1, -1, -1,
+        1,  1,  1,  1,  1,  1,
     };
 
-    static constexpr int8_t SIGNS8[64] = {
-        -1, -1, -1, -1, -1, -1, 1,  1, 1, 1,  1,  1,  1,  1,  1,  -1,
-        -1, -1, -1, -1, -1, -1, -1, 1, 1, 1,  1,  1,  1,  1,  1,  1,
-        1,  1,  1,  1,  1,  1,  1,  1, 1, -1, -1, -1, -1, -1, -1, -1,
-        -1, 1,  1,  1,  1,  1,  1,  1, 1, 1,  -1, -1, -1, -1, -1, -1,
+    static constexpr int8_t SIGNS8[320] = {
+        1,  1,  1,  1,  1,  1,  1,  1,  -1, -1, -1, -1, -1, -1, 1,  1, 1, 1,
+        1,  1,  1,  1,  1,  1,  -1, -1, -1, -1, -1, -1, -1, -1, 1,  1, 1, 1,
+        1,  1,  1,  1,  1,  -1, -1, -1, -1, -1, -1, -1, -1, 1,  1,  1, 1, 1,
+        1,  1,  1,  1,  -1, -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1, 1, 1,
+        1,  1,  1,  -1, -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1, 1, 1,
+        1,  1,  -1, -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1, 1, 1,
+        1,  -1, -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  1, 1, 1,
+        -1, -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  1,  1, 1, -1,
+        -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  1,  1,  1, 1, 1,
+        1,  1,  1,  1,  1,  1,  1,  -1, -1, -1, -1, -1, -1, -1, -1, 1, 1, 1,
+        1,  1,  1,  1,  1,  1,  -1, -1, -1, -1, -1, -1, -1, -1, 1,  1, 1, 1,
+        1,  1,  1,  1,  1,  -1, -1, -1, -1, -1, -1, -1, -1, 1,  1,  1, 1, 1,
+        1,  1,  1,  1,  -1, -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1, 1, 1,
+        1,  1,  1,  -1, -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1, 1, 1,
+        1,  1,  -1, -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1, 1, 1,
+        1,  -1, -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  1, 1, 1,
+        -1, -1, -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  1,  1, 1, 1,
+        -1, -1, -1, -1, -1, -1, 1,  1,  1,  1,  1,  1,  1,  1,
     };
 
     int16_t input[MAX_TAPS];
 
-    for (size_t i = 0; i < 48; i++)
+    for (size_t i = 0; i < 240; i++)
         input[i] = static_cast<int16_t>(SIGNS6[i] * 32767);
-    REQUIRE(lastOutput(6, input, 48) == INT16_MAX);
+    REQUIRE(lastOutput(6, input, 240) == INT16_MAX);
 
-    for (size_t i = 0; i < 64; i++)
+    for (size_t i = 0; i < 320; i++)
         input[i] = static_cast<int16_t>(SIGNS8[i] * 32767);
-    REQUIRE(lastOutput(8, input, 64) == INT16_MAX);
+    REQUIRE(lastOutput(8, input, 320) == INT16_MAX);
 }
