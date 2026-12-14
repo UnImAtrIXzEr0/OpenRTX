@@ -32,6 +32,18 @@ extern const struct audioDriver Cx000_dac_audio_driver;
 int Cx000dac_startBeep(const uint16_t freq);
 
 /**
+ * Start generating a dual tone beep, e.g. a DTMF sidetone. The two tones are
+ * summed at half amplitude each.
+ *
+ * @param freq1: frequency of the first tone, in Hz.
+ * @param freq2: frequency of the second tone, in Hz.
+ * @param attenuation: further attenuation, in steps of 6 dB.
+ * @return zero on success, a negative error code otherwise.
+ */
+int Cx000dac_startDualBeep(const uint16_t freq1, const uint16_t freq2,
+                           const uint8_t attenuation);
+
+/**
  * Stop an ongoing "beep" tone.
  */
 void Cx000dac_stopBeep();
