@@ -17,6 +17,7 @@
 #include "core/position.h"
 #include "ui/utils.h"
 #include "core/messages.h"
+#include "core/dtmf.h"
 
 /*
  * Large colour screens use a calm main screen: white values, grey labels and
@@ -1198,6 +1199,12 @@ static void _ui_drawCalmTx(ui_state_t *ui_state, unsigned int secs)
     gfx_print(pos, layout.line3_large_font, TEXT_ALIGN_CENTER, color_white,
               "%u:%02u", secs / 60, secs % 60);
 
+    #ifdef CONFIG_DTMF
+    // DTMF digits sent in this transmission, the latest ones if many
+    const char *dtmf = dtmf_txDigits();
+    size_t      dtmfLen = strlen(dtmf);
+    #endif
+
     if(last_state.txTimeout)
     {
         pos.y = CALM_ROW1_Y;
@@ -1209,6 +1216,14 @@ static void _ui_drawCalmTx(ui_state_t *ui_state, unsigned int secs)
     {
         _ui_calmDest(ui_state, value, sizeof(value));
         _ui_drawCalmRow(CALM_ROW1_Y, "to", color_white, value);
+    }
+    #endif
+    #ifdef CONFIG_DTMF
+    else if((last_state.channel.mode == OPMODE_FM) && (dtmfLen > 0))
+    {
+        sniprintf(value, sizeof(value), "%s",
+                  (dtmfLen > 11) ? (dtmf + dtmfLen - 11) : dtmf);
+        _ui_drawCalmRow(CALM_ROW1_Y, "DTMF", yellow_fab413, value);
     }
     #endif
     else if(last_state.channel.mode == OPMODE_FM)

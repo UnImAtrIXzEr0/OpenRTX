@@ -36,6 +36,8 @@ static long long toneEnd; // Earliest end of the current tone or pause
 static char sequence[DTMF_SEQ_LEN + 1];
 static size_t seqPos;
 static pathId sidetonePath;
+static char txDigits[DTMF_SEQ_LEN + 1]; // Digits sent in this transmission
+static bool txWas;                      // Transmitting at the last task run
 
 bool dtmf_isDigit(const char c)
 {
@@ -146,6 +148,11 @@ bool dtmf_task(const bool txOngoing, const long long now)
     if (!txOngoing)
         dtmf_stop();
 
+    // A new transmission starts with an empty list of sent digits
+    if (txOngoing && !txWas)
+        txDigits[0] = '\0';
+    txWas = txOngoing;
+
     switch (mode) {
         case DTMF_KEY:
             if ((!keyHeld) && (now >= toneEnd))
@@ -165,8 +172,18 @@ bool dtmf_task(const bool txOngoing, const long long now)
         return false;
 
     sidetoneStop();
-    if (activeCode != 0)
+    if (activeCode != 0) {
         sidetoneStart(activeCode);
+
+        // Keep the latest digits, dropping the oldest one when full
+        size_t len = strlen(txDigits);
+        if (len >= DTMF_SEQ_LEN) {
+            memmove(txDigits, txDigits + 1, len);
+            len--;
+        }
+        txDigits[len] = activeCode;
+        txDigits[len + 1] = '\0';
+    }
 
     sentCode = activeCode;
 
@@ -184,4 +201,9 @@ void dtmf_getTones(uint16_t *low, uint16_t *high)
     size_t idx = strchr(dtmfKeys, sentCode) - dtmfKeys;
     *low = dtmfRowFreq[idx / 4];
     *high = dtmfColFreq[idx % 4];
+}
+
+const char *dtmf_txDigits()
+{
+    return txDigits;
 }

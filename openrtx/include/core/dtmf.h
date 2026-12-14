@@ -83,6 +83,14 @@ bool dtmf_task(const bool txOngoing, const long long now);
  */
 void dtmf_getTones(uint16_t *low, uint16_t *high);
 
+/**
+ * Digits sent in the current transmission, oldest first, for the display.
+ * Emptied when a new transmission starts.
+ *
+ * @return a NUL-terminated string of at most DTMF_SEQ_LEN digits.
+ */
+const char *dtmf_txDigits();
+
 #ifdef __cplusplus
 }
 #endif
