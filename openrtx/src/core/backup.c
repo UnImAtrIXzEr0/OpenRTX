@@ -275,11 +275,19 @@ void eflash_restore()
  *  FULL "ORTX-READ-FULL" sends the security registers (calibration,
  *       hardware info) in front of the flash backup
  *  WL   segmented restores are limited to the codeplug areas
+ *  RTXC an OpenRTX codeplug written to 0x110000 (see cps_rtxc_flash.h) is
+ *       used instead of the TYT codeplug
  */
-#if SECREG_NUM > 0
-#define USB_CAPABILITIES " FULL WL"
+#if defined(PLATFORM_MDUV3x0)
+#define USB_CAP_RTXC " RTXC"
 #else
-#define USB_CAPABILITIES ""
+#define USB_CAP_RTXC ""
+#endif
+
+#if SECREG_NUM > 0
+#define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC
+#else
+#define USB_CAPABILITIES "" USB_CAP_RTXC
 #endif
 
 static char   usbCmd[24];
