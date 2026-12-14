@@ -881,8 +881,15 @@ void _ui_drawMenuInfo(ui_state_t* ui_state)
                            _ui_getInfoValueName);
 }
 
+#include "ui/about_custom.h" /* DB2OE fork: custom About screen */
+
 void _ui_drawMenuAbout(ui_state_t* ui_state)
 {
+#ifdef UI_CUSTOM_ABOUT /* DB2OE fork: custom About screen */
+    ui_drawCustomAbout(ui_state);
+    return;
+#endif
+
     gfx_clearScreen();
 
     point_t logo_pos;
