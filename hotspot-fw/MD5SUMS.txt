@@ -1,3 +1,4 @@
+afcb1c3d4d4503caeda2d13a0173b431  mmdvm_hs_dual_hat_m17s59afclin.bin
 003d0de2538000ae46f4e63d6b8a3444  mmdvm_hs_dual_hat_m17s71afc.bin
 569cabfbb82672d2ff44dc4b677adfdc  mmdvm_hs_dual_hat_m17s71afclin.bin
 3d2d0e92035d0872f1316f9bf4c02b9f  mmdvm_hs_dual_hat_m17s71lin.bin

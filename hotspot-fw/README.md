@@ -22,3 +22,6 @@ Round 3 (all with slicer 71):
 * `m17s71afc`: `ADF7021_ENABLE_4FSK_AFC` (AFC for DMR, YSF, P25, NXDN and M17; upstream calls it experimental).
 * `m17s71lin`: `AD7021_GAIN_AUTO_LIN` (AGC with high LNA linearity) instead of `AD7021_GAIN_AUTO`.
 * `m17s71afclin`: both.
+
+Round 4 (control):
+* `m17s59afclin`: upstream slicer 59 with AFC and linear AGC, to see what the slicer change adds on top of AFC.
