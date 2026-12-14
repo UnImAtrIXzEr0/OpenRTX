@@ -18,6 +18,57 @@
 #include "ui/utils.h"
 #include "core/messages.h"
 
+/*
+ * Large colour screens use a calm main screen: white values, grey labels and
+ * colour only for the RX/TX state in the top left corner.
+ */
+#if (CONFIG_SCREEN_HEIGHT > 127) && defined(CONFIG_PIX_FMT_RGB565)
+#define UI_MAIN_CALM
+static const color_t mainLabel = {140, 140, 140, 255};
+static const color_t mainHeld  = {110, 110, 110, 255};
+static const color_t mainLine  = { 60,  60,  60, 255};
+static const color_t mainRx    = {  0, 220,   0, 255};
+static const color_t mainTx    = {230,  40,  40, 255};
+#endif
+
+/*
+ * TX power as text, e.g. "1 W" or "2.5 W", without floating point math.
+ */
+void _ui_formatPower(char *buf, size_t len, uint32_t mW)
+{
+    unsigned int w   = mW / 1000;
+    unsigned int dec = (mW % 1000) / 100;
+
+    if(dec == 0)
+        sniprintf(buf, len, "%u W", w);
+    else
+        sniprintf(buf, len, "%u.%u W", w, dec);
+}
+
+#ifdef UI_MAIN_CALM
+/*
+ * One line of the calm main screen: grey label on the left, value on the
+ * right.
+ */
+static void _ui_drawCalmRow(uint16_t y, const char *label, color_t color,
+                            const char *value)
+{
+    point_t pos = {layout.horizontal_pad, y};
+    gfx_print(pos, layout.line1_font, TEXT_ALIGN_LEFT, mainLabel, "%s", label);
+    gfx_print(pos, layout.line1_font, TEXT_ALIGN_RIGHT, color, "%s", value);
+}
+
+// Lines of the calm main screen
+#define CALM_NAME_Y   (layout.line1_pos.y - 3)
+#define CALM_FREQ_Y   (layout.line1_pos.y + 26)
+#define CALM_SEP_Y    (layout.line1_pos.y + 33)
+#define CALM_INFO_Y   (layout.line1_pos.y + 53)
+#define CALM_BIG_Y    (layout.line1_pos.y + 9)
+#define CALM_ROW1_Y   (layout.line1_pos.y + 25)
+#define CALM_ROW2_Y   (layout.line1_pos.y + 40)
+#define CALM_ROW3_Y   (layout.line1_pos.y + 55)
+#endif
+
 void _ui_drawMainBackground()
 {
     // Print top bar line of hline_h pixel height
@@ -77,6 +128,10 @@ static void _ui_drawShiftLabel(point_t pos)
 
 extern bool _ui_scanStatus(bool *holding);
 
+#ifdef UI_MAIN_CALM
+static point_t _ui_drawStateLabel(point_t pos);
+#endif
+
 void _ui_drawMainTop(ui_state_t * ui_state)
 {
     // A running scan takes the place of the clock
@@ -92,9 +147,16 @@ void _ui_drawMainTop(ui_state_t * ui_state)
         // Print clock on top bar
         datetime_t local_time = utcToLocalTime(last_state.time,
                                                last_state.settings.utc_timezone);
+#ifdef UI_MAIN_CALM
+        // Hours and minutes leave room for the state and the shift
+        gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+                  color_white, "%02d:%02d", local_time.hour,
+                  local_time.minute);
+#else
         gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
                   color_white, "%02d:%02d:%02d", local_time.hour,
                   local_time.minute, local_time.second);
+#endif
     }
 #endif
     // If the radio has no built-in battery, print input voltage
@@ -117,6 +179,10 @@ void _ui_drawMainTop(ui_state_t * ui_state)
     }
 #endif
     point_t icon_pos = layout.top_pos;
+#ifdef UI_MAIN_CALM
+    // RX, TX or the mode
+    icon_pos = _ui_drawStateLabel(icon_pos);
+#endif
     if (ui_state->input_locked == true)
       icon_pos = gfx_drawSymbol(icon_pos, layout.top_symbol_size,
                                 TEXT_ALIGN_LEFT, color_white, SYMBOL_LOCK);
@@ -408,7 +474,67 @@ static void _ui_drawM17RxInfo(ui_state_t *ui_state)
     if(m17LastHeard.meta_text[0] == '\0')
         ui_state->m17_meta_text_scroll_position = 0;
 
-    #if CONFIG_SCREEN_HEIGHT > 127
+    #if defined(UI_MAIN_CALM)
+    /*
+     * Remote callsign big, in white while it is received and in grey while
+     * it is held on screen afterwards. Below it the destination, then the
+     * route and the remote position, the meta text taking turns with the
+     * position when there is no room for both.
+     *
+     *            DL1ABC
+     *   to             M17-DEU A
+     *   via               DB0XYZ
+     *   Dist            23 km NE
+     */
+    point_t pos = {layout.horizontal_pad, CALM_BIG_Y};
+    _ui_m17PrintFit(pos, layout.line3_large_font,
+                    m17RxLive ? color_white : mainHeld, m17LastHeard.src);
+
+    _ui_drawCalmRow(CALM_ROW1_Y, "to", color_white, m17LastHeard.dst);
+
+    bool hasRoute = (m17LastHeard.link[0] != '\0')
+                    || (m17LastHeard.refl[0] != '\0');
+    bool hasMeta  = (m17LastHeard.meta_text[0] != '\0');
+    bool hasPos   = m17LastHeard.gnss_valid;
+    bool posTurn  = ((getTick() / M17_POSITION_TURN_MS) % 2) == 0;
+
+    char        where[16];
+    const char *whereLabel = "Dist";
+    if(hasPos)
+    {
+        int32_t lat;
+        int32_t lon;
+        bool    approx;
+        if(_ui_m17OwnPosition(&lat, &lon, &approx) == false)
+            whereLabel = "Loc";
+        _ui_m17RemotePosition(where, sizeof(where));
+    }
+
+    uint16_t y = CALM_ROW2_Y;
+    if(hasRoute)
+    {
+        // Gateway or repeater, otherwise the reflector module
+        _ui_drawCalmRow(y, "via", color_white,
+                        (m17LastHeard.link[0] != '\0') ? m17LastHeard.link
+                                                       : m17LastHeard.refl);
+        y = CALM_ROW3_Y;
+    }
+
+    // Position and meta text share the last free line when both are there
+    bool showPos  = hasPos && ((hasMeta == false) || (y == CALM_ROW2_Y)
+                               || posTurn);
+    if(showPos)
+    {
+        _ui_drawCalmRow(y, whereLabel, color_white, where);
+        y = (y == CALM_ROW2_Y) ? CALM_ROW3_Y : 0;
+    }
+
+    if(hasMeta && (y != 0))
+    {
+        point_t metaPos = {layout.horizontal_pad, y};
+        _ui_drawM17MetaText(ui_state, metaPos, layout.line1_font);
+    }
+    #elif CONFIG_SCREEN_HEIGHT > 127
     /*
      * Large screens: the remote station gets a "FROM" label and the big
      * font used for the frequency, the destination and the route follow
@@ -537,6 +663,85 @@ static bool _ui_drawDtmfRx(ui_state_t *ui_state)
 }
 #endif
 
+#ifdef UI_MAIN_CALM
+// Start of the current transmission, see _ui_txSeconds()
+static long long txStart = 0;
+static bool      txWas   = false;
+
+/*
+ * Seconds since the current transmission started, 0 when not transmitting.
+ */
+static unsigned int _ui_txSeconds()
+{
+    bool      tx  = (rtx_getStatus()->opStatus == TX);
+    long long now = getTick();
+
+    if(tx && (txWas == false))
+        txStart = now;
+    txWas = tx;
+
+    return tx ? (unsigned int) ((now - txStart) / 1000) : 0;
+}
+
+/*
+ * State in the top left corner: "TX" in red while transmitting, "RX" in
+ * green while a signal is received, the seconds since an M17 station was
+ * last heard while it is held on screen, otherwise the mode in grey.
+ * Returns the position right of the label.
+ */
+static point_t _ui_drawStateLabel(point_t pos)
+{
+    char    label[12];
+    color_t color = mainLabel;
+
+    if(rtx_getStatus()->opStatus == TX)
+    {
+        sniprintf(label, sizeof(label), "TX");
+        color = mainTx;
+    }
+    #ifdef CONFIG_M17
+    else if(m17RxLive)
+    {
+        sniprintf(label, sizeof(label), "RX");
+        color = mainRx;
+    }
+    else if(m17RxShown)
+    {
+        unsigned int age = (unsigned int) ((getTick() - m17LastHeard.last_tick)
+                                           / 1000);
+        sniprintf(label, sizeof(label), "%us", age);
+    }
+    #endif
+    else if((last_state.channel.mode == OPMODE_FM) && rtx_rxSquelchOpen())
+    {
+        sniprintf(label, sizeof(label), "RX");
+        color = mainRx;
+    }
+    else
+    {
+        switch(last_state.channel.mode)
+        {
+            case OPMODE_FM:
+                sniprintf(label, sizeof(label), "%s",
+                          (last_state.channel.bandwidth == BW_12_5) ? "NFM"
+                                                                    : "FM");
+                break;
+            case OPMODE_DMR:
+                sniprintf(label, sizeof(label), "DMR");
+                break;
+            default:
+                sniprintf(label, sizeof(label), "M17");
+                break;
+        }
+    }
+
+    gfx_print(pos, layout.top_font, TEXT_ALIGN_LEFT, color, "%s", label);
+    pos.x += gfx_getTextWidth(layout.top_font, label) + 4;
+    return pos;
+}
+
+#endif
+
 void _ui_drawModeInfo(ui_state_t* ui_state)
 {
     char bw_str[8] = { 0 };
@@ -621,7 +826,14 @@ void _ui_drawModeInfo(ui_state_t* ui_state)
     }
 }
 
+static void _ui_drawFrequencyAt(uint16_t y);
+
 void _ui_drawFrequency()
+{
+    _ui_drawFrequencyAt(layout.line3_large_pos.y);
+}
+
+static void _ui_drawFrequencyAt(uint16_t y)
 {
     freq_t rx = last_state.channel.rx_frequency;
     freq_t tx = last_state.channel.tx_frequency;
@@ -654,11 +866,11 @@ void _ui_drawFrequency()
     uint16_t total_width = main_width + small_width;
     int16_t start_x = (CONFIG_SCREEN_WIDTH - total_width) / 2;
 
-    point_t main_pos = { (uint16_t)start_x, layout.line3_large_pos.y };
+    point_t main_pos = { (uint16_t)start_x, y };
     gfx_print(main_pos, layout.line3_large_font, TEXT_ALIGN_LEFT,
               color_white, "%s", main_str);
 
-    point_t small_pos = { (uint16_t)(start_x + main_width), layout.line3_large_pos.y };
+    point_t small_pos = { (uint16_t)(start_x + main_width), y };
     gfx_print(small_pos, small_font, TEXT_ALIGN_LEFT,
               color_white, "%s", small_str);
 
@@ -770,8 +982,234 @@ void _ui_drawMainBottom()
     }
 }
 
+#ifdef UI_MAIN_CALM
+/*
+ * CTCSS tone of the channel as text, e.g. "88.5 Both" or "off".
+ */
+static void _ui_calmToneText(char *buf, size_t len)
+{
+    bool txEn = last_state.channel.fm.txToneEn;
+    bool rxEn = last_state.channel.fm.rxToneEn;
+
+    if(txEn || rxEn)
+    {
+        uint16_t tone = ctcss_tone[last_state.channel.fm.txTone];
+        sniprintf(buf, len, "%d.%d %s", tone / 10, tone % 10,
+                  (txEn && rxEn) ? "TX+RX" : (txEn ? "TX" : "RX"));
+    }
+    else
+    {
+        sniprintf(buf, len, "off");
+    }
+}
+
+/*
+ * M17 destination as shown on the main screen. Returns true while it is
+ * being edited.
+ */
+#ifdef CONFIG_M17
+static bool _ui_calmDest(ui_state_t *ui_state, char *buf, size_t len)
+{
+    const char *dst = rtx_getStatus()->destination_address;
+    bool        editing = ui_state->edit_mode;
+
+    if(editing)
+        dst = ui_state->new_callsign;
+    else if(strnlen(dst, 10) == 0)
+        dst = currentLanguage->broadcast;
+
+    sniprintf(buf, len, "%.10s", dst);
+    return editing;
+}
+#endif
+
+/*
+ * Mode line of the calm main screen, below the frequency: the CTCSS tone or
+ * received DTMF digits in FM, the destination in M17.
+ */
+static void _ui_drawCalmModeInfo(ui_state_t *ui_state)
+{
+    char value[24];
+
+    if(last_state.txTimeout)
+    {
+        point_t pos = {layout.horizontal_pad, CALM_INFO_Y};
+        gfx_print(pos, layout.line1_font, TEXT_ALIGN_CENTER, yellow_fab413,
+                  "TX Timeout");
+        return;
+    }
+
+    switch(last_state.channel.mode)
+    {
+        case OPMODE_FM:
+        {
+            #ifdef CONFIG_DTMF
+            const char *rx = rtx_getStatus()->dtmfRx;
+            long long now  = getTick();
+            if(strncmp(rx, ui_state->dtmf_rx_shown,
+                       sizeof(ui_state->dtmf_rx_shown)) != 0)
+            {
+                strncpy(ui_state->dtmf_rx_shown, rx,
+                        sizeof(ui_state->dtmf_rx_shown) - 1);
+                ui_state->dtmf_rx_tick = now;
+            }
+
+            if((ui_state->dtmf_rx_shown[0] != '\0')
+               && ((now - ui_state->dtmf_rx_tick) <= DTMF_RX_SHOW_MS))
+            {
+                _ui_drawCalmRow(CALM_INFO_Y, "DTMF", yellow_fab413,
+                                ui_state->dtmf_rx_shown);
+                break;
+            }
+            #endif
+
+            _ui_calmToneText(value, sizeof(value));
+            _ui_drawCalmRow(CALM_INFO_Y, "CTCSS", color_white, value);
+            break;
+        }
+
+        #ifdef CONFIG_M17
+        case OPMODE_M17:
+        {
+            bool editing = _ui_calmDest(ui_state, value, sizeof(value));
+            _ui_drawCalmRow(CALM_INFO_Y, "Dest",
+                            editing ? yellow_fab413 : color_white, value);
+            break;
+        }
+        #endif
+
+        default:
+            break;
+    }
+}
+
+/*
+ * Transmit screen: time on air big, below it the destination or the CTCSS
+ * tone, the power and the TX frequency.
+ *
+ *              0:12
+ *   to             M17-DEU A
+ *   Power                1 W
+ *   Freq           433.4750
+ */
+static void _ui_drawCalmTx(ui_state_t *ui_state, unsigned int secs)
+{
+    char    value[24];
+    point_t pos = {layout.horizontal_pad, CALM_BIG_Y};
+
+    gfx_print(pos, layout.line3_large_font, TEXT_ALIGN_CENTER, color_white,
+              "%u:%02u", secs / 60, secs % 60);
+
+    if(last_state.txTimeout)
+    {
+        pos.y = CALM_ROW1_Y;
+        gfx_print(pos, layout.line1_font, TEXT_ALIGN_CENTER, yellow_fab413,
+                  "TX Timeout");
+    }
+    #ifdef CONFIG_M17
+    else if(last_state.channel.mode == OPMODE_M17)
+    {
+        _ui_calmDest(ui_state, value, sizeof(value));
+        _ui_drawCalmRow(CALM_ROW1_Y, "to", color_white, value);
+    }
+    #endif
+    else if(last_state.channel.mode == OPMODE_FM)
+    {
+        _ui_calmToneText(value, sizeof(value));
+        _ui_drawCalmRow(CALM_ROW1_Y, "CTCSS", color_white, value);
+    }
+
+    _ui_formatPower(value, sizeof(value), last_state.channel.power);
+    _ui_drawCalmRow(CALM_ROW2_Y, "Power", color_white, value);
+
+    freq_t tx = last_state.reverse ? last_state.channel.rx_frequency
+                                   : last_state.channel.tx_frequency;
+    sniprintf(value, sizeof(value), "%lu.%04lu", (unsigned long) (tx / 1000000),
+              (unsigned long) ((tx % 1000000) / 100));
+    _ui_drawCalmRow(CALM_ROW3_Y, "Freq", color_white, value);
+}
+
+/*
+ * Calm main screen for VFO and memory mode:
+ *
+ *   NFM   -7.6M    21:05    [bat]
+ *   Hotspot                  1 W
+ *          433.47500
+ *   ---------------------------
+ *   Dest             M17-DEU A
+ *   [S-meter]
+ *
+ * While an M17 station is received or held, it takes the place of all lines
+ * but the top bar and the S-meter, and so does the transmit screen.
+ */
+static void _ui_drawMainCalm(ui_state_t *ui_state, bool mem)
+{
+    gfx_clearScreen();
+    #ifdef CONFIG_M17
+    _ui_m17UpdateLastHeard(ui_state);
+    #endif
+    unsigned int txSecs = _ui_txSeconds();
+    _ui_drawMainTop(ui_state);
+
+    if(rtx_getStatus()->opStatus == TX)
+    {
+        _ui_drawCalmTx(ui_state, txSecs);
+        _ui_drawMainBottom();
+        return;
+    }
+
+    #ifdef CONFIG_M17
+    if(m17RxShown)
+    {
+        _ui_drawM17RxInfo(ui_state);
+        _ui_drawMainBottom();
+        return;
+    }
+    #endif
+
+    char    name[24];
+    char    power[12];
+    point_t pos = {layout.horizontal_pad, CALM_NAME_Y};
+
+    if(mem == false)
+    {
+        sniprintf(name, sizeof(name), "VFO");
+    }
+    #ifdef CONFIG_DEVMEM
+    else if(last_state.bank_enabled && (last_state.bank == DEVMEM_BANK))
+    {
+        sniprintf(name, sizeof(name), "M%02d %.12s",
+                  last_state.channel_index + 1, last_state.channel.name);
+    }
+    #endif
+    else if(last_state.channel.name[0] == '\0')
+    {
+        sniprintf(name, sizeof(name), "Ch %03d", last_state.channel_index + 1);
+    }
+    else
+    {
+        sniprintf(name, sizeof(name), "%.12s", last_state.channel.name);
+    }
+
+    _ui_formatPower(power, sizeof(power), last_state.channel.power);
+    gfx_print(pos, layout.line1_font, TEXT_ALIGN_LEFT, color_white, "%s",
+              name);
+    gfx_print(pos, layout.line1_font, TEXT_ALIGN_RIGHT, mainLabel, "%s",
+              power);
+
+    _ui_drawFrequencyAt(CALM_FREQ_Y);
+    gfx_drawHLine(CALM_SEP_Y, 1, mainLine);
+    _ui_drawCalmModeInfo(ui_state);
+    _ui_drawMainBottom();
+}
+#endif
+
 void _ui_drawMainVFO(ui_state_t* ui_state)
 {
+#ifdef UI_MAIN_CALM
+    _ui_drawMainCalm(ui_state, false);
+    return;
+#endif
     gfx_clearScreen();
     _ui_drawMainTop(ui_state);
     #ifdef CONFIG_M17
@@ -798,6 +1236,10 @@ void _ui_drawMainVFOInput(ui_state_t* ui_state)
 
 void _ui_drawMainMEM(ui_state_t* ui_state)
 {
+#ifdef UI_MAIN_CALM
+    _ui_drawMainCalm(ui_state, true);
+    return;
+#endif
     gfx_clearScreen();
     _ui_drawMainTop(ui_state);
     #ifdef CONFIG_M17

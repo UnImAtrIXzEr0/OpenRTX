@@ -146,6 +146,23 @@ static void announceMenuItemIfNeeded(char* name, char* value, bool editMode)
     vp_play();
 }
 
+/*
+ * Menu colours. On colour screens the selected entry gets a dark bar with
+ * yellow text instead of a bright white bar, easier on the eyes in the dark;
+ * other entries are light grey. Monochrome screens keep the inverted bar.
+ */
+#ifdef CONFIG_PIX_FMT_RGB565
+static const color_t menuText     = {200, 200, 200, 255};
+static const color_t menuBar      = { 45,  45,  55, 255};
+static const color_t menuSelText  = {250, 180,  19, 255};
+static const color_t menuSelGrey  = {110, 110, 110, 255};
+#else
+#define menuText    color_white
+#define menuBar     color_white
+#define menuSelText color_black
+#define menuSelGrey color_black
+#endif
+
 void _ui_drawMenuList(uint8_t selected, int (*getCurrentEntry)(char *buf, uint8_t max_len, uint8_t index))
 {
     point_t pos = layout.line1_pos;
@@ -163,13 +180,13 @@ void _ui_drawMenuList(uint8_t selected, int (*getCurrentEntry)(char *buf, uint8_
         result = (*getCurrentEntry)(entry_buf, sizeof(entry_buf), item+scroll);
         if(result != -1)
         {
-            text_color = color_white;
+            text_color = menuText;
             if(item + scroll == selected)
             {
-                text_color = color_black;
+                text_color = menuSelText;
                 // Draw rectangle under selected item, compensating for text height
                 point_t rect_pos = {0, pos.y - layout.menu_h + 3};
-                gfx_drawRect(rect_pos, CONFIG_SCREEN_WIDTH, layout.menu_h, color_white, true);
+                gfx_drawRect(rect_pos, CONFIG_SCREEN_WIDTH, layout.menu_h, menuBar, true);
                 announceMenuItemIfNeeded(entry_buf, NULL, false);
             }
             gfx_print(pos, layout.menu_font, TEXT_ALIGN_LEFT, text_color, "%s",
@@ -206,22 +223,25 @@ static void _ui_drawMenuListGreyed(ui_state_t* ui_state, uint8_t selected,
         result = (*getCurrentValue)(value_buf, sizeof(value_buf), item+scroll);
         if(result != -1)
         {
-            text_color = color_white;
-            if((isDisabled != NULL) && isDisabled(item + scroll))
-                text_color = color_grey;
+            const bool disabled = (isDisabled != NULL) && isDisabled(item + scroll);
+            text_color = disabled ? color_grey : menuText;
             if(item + scroll == selected)
             {
                 // Draw rectangle under selected item, compensating for text height
                 // If we are in edit mode, draw a hollow rectangle
-                text_color = color_black;
+                text_color = disabled ? menuSelGrey : menuSelText;
                 bool full_rect = true;
+                color_t rect_color = menuBar;
                 if(ui_state->edit_mode)
                 {
                     text_color = color_white;
                     full_rect = false;
+#ifdef CONFIG_PIX_FMT_RGB565
+                    rect_color = menuSelText;
+#endif
                 }
                 point_t rect_pos = {0, pos.y - layout.menu_h + 3};
-                gfx_drawRect(rect_pos, CONFIG_SCREEN_WIDTH, layout.menu_h, color_white, full_rect);
+                gfx_drawRect(rect_pos, CONFIG_SCREEN_WIDTH, layout.menu_h, rect_color, full_rect);
                 bool editModeChanged = priorEditMode != ui_state->edit_mode;
                 priorEditMode = ui_state->edit_mode;
                 // force the menu item to be spoken  when the edit mode changes.
@@ -1561,10 +1581,133 @@ static void _ui_drawMacroItem(ui_state_t *ui_state, uint8_t index, point_t pos,
 }
 #endif // CONFIG_M17
 
+#if CONFIG_SCREEN_HEIGHT > 127
+extern void _ui_formatPower(char *buf, size_t len, uint32_t mW);
+
+/*
+ * One tile of the macro menu on large screens: key number and function in
+ * small font at the top, the current value below it. Without a value the
+ * function name is shown in the normal font instead.
+ */
+static void _ui_drawMacroTile(ui_state_t *ui_state, uint8_t index,
+                              const char *label, const char *value)
+{
+    static const color_t tileLine  = { 60,  60,  60, 255};
+    static const color_t tileLabel = {140, 140, 140, 255};
+
+    const uint16_t w = 51;
+    const uint16_t h = 26;
+    uint16_t       x = 2 + (index % 3) * 53;
+    uint16_t       y = layout.top_h + 2 + (index / 3) * 27;
+    color_t        frame = tileLine;
+
+#if defined(CONFIG_UI_NO_KEYBOARD)
+    if (ui_state->macro_menu_selected == index)
+        frame = yellow_fab413;
+#else
+    (void) ui_state;
+#endif
+
+    gfx_drawRect((point_t){x, y}, w, h, frame, false);
+
+    char key[2] = {(char) ('1' + index), '\0'};
+    gfx_print((point_t){x + 3, y + 8}, FONT_SIZE_6PT, TEXT_ALIGN_LEFT,
+              yellow_fab413, key);
+
+    if ((label == NULL) || (label[0] == '\0'))
+        return;
+
+    if ((value == NULL) || (value[0] == '\0')) {
+        uint16_t tw = gfx_getTextWidth(layout.top_font, label);
+        gfx_print((point_t){x + (w - tw) / 2, y + 21}, layout.top_font,
+                  TEXT_ALIGN_LEFT, color_white, label);
+        return;
+    }
+
+    gfx_print((point_t){x + 11, y + 8}, FONT_SIZE_6PT, TEXT_ALIGN_LEFT,
+              tileLabel, label);
+
+    // Step the font down for values too wide for the tile
+    fontSize_t font = layout.top_font;
+    while ((font > FONT_SIZE_6PT) && (gfx_getTextWidth(font, value) > w - 4))
+        font = (fontSize_t)(font - 1);
+
+    uint16_t tw = gfx_getTextWidth(font, value);
+    gfx_print((point_t){x + (w - tw) / 2, y + 22}, font, TEXT_ALIGN_LEFT,
+              color_white, value);
+}
+
+/*
+ * Macro menu on large screens: a 3x3 grid of tiles matching the keypad, each
+ * with its function and current value, above the S-meter.
+ */
+static void _ui_drawMacroTiles(ui_state_t *ui_state)
+{
+    char v[9][12];
+    memset(v, 0, sizeof(v));
+    const char *l[9] = {"", "", "", "", "Mode", "Power", "", "", "Lock"};
+
+    switch (last_state.channel.mode) {
+        case OPMODE_FM: {
+            uint16_t tone = ctcss_tone[last_state.channel.fm.txTone];
+            l[0] = "CTCSS";
+            l[1] = "Tone-";
+            l[2] = "Tone+";
+            l[3] = "BW";
+            bool txEn = last_state.channel.fm.txToneEn;
+            bool rxEn = last_state.channel.fm.rxToneEn;
+            sniprintf(v[0], sizeof(v[0]), "%s",
+                      (txEn && rxEn) ? "TX+RX"
+                                     : (txEn ? "TX" : (rxEn ? "RX" : "off")));
+            sniprintf(v[1], sizeof(v[1]), "%d.%d", tone / 10, tone % 10);
+            memcpy(v[2], v[1], sizeof(v[2]));
+            sniprintf(v[3], sizeof(v[3]), "%s",
+                      (last_state.channel.bandwidth == BW_12_5) ? "12.5"
+                                                                : "25");
+            sniprintf(v[4], sizeof(v[4]), "FM");
+            break;
+        }
+#ifdef CONFIG_M17
+        case OPMODE_M17:
+            // Gateway commands, valid for the next transmission only
+            l[0] = "Unlink";
+            l[1] = "Info";
+            l[2] = "Echo";
+            l[3] = "Dest";
+            sniprintf(v[3], sizeof(v[3]), "back");
+            sniprintf(v[4], sizeof(v[4]), "M17");
+            break;
+#endif
+        default:
+            sniprintf(v[4], sizeof(v[4]), "DMR");
+            break;
+    }
+
+    _ui_formatPower(v[5], sizeof(v[5]), last_state.channel.power);
+
+#ifdef CONFIG_SCREEN_BRIGHTNESS
+    l[6] = "Bri-";
+    l[7] = "Bri+";
+    sniprintf(v[6], sizeof(v[6]), "%d", state.settings.brightness);
+    memcpy(v[7], v[6], sizeof(v[7]));
+#endif
+
+    sniprintf(v[8], sizeof(v[8]), "%s", ui_state->input_locked ? "on" : "off");
+
+    for (uint8_t i = 0; i < 9; i++)
+        _ui_drawMacroTile(ui_state, i, l[i], v[i]);
+}
+#endif // CONFIG_SCREEN_HEIGHT > 127
+
 bool _ui_drawMacroMenu(ui_state_t* ui_state)
 {
     // Header
     _ui_drawMacroTop();
+#if CONFIG_SCREEN_HEIGHT > 127
+    _ui_drawMacroTiles(ui_state);
+    _ui_drawMainBottom();
+    return true;
+#endif
     // First row
     if (last_state.channel.mode == OPMODE_FM)
     {
