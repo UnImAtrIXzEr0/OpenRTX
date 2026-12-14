@@ -117,6 +117,7 @@ target_sources(app
     openrtx/src/core/settings.c
     openrtx/src/core/vfo.c
     openrtx/src/core/bandplan.c
+    openrtx/src/core/position.c
     openrtx/src/core/dtmf.c
     openrtx/src/rtx/rtx.cpp
     openrtx/src/rtx/OpMode_FM.cpp

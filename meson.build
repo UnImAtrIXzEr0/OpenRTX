@@ -60,6 +60,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/data_slicer.c',
                'openrtx/src/core/vfo.c',
                'openrtx/src/core/bandplan.c',
+               'openrtx/src/core/position.c',
                'openrtx/src/core/dtmf.c',
                'openrtx/src/core/settings.c',
                'openrtx/src/rtx/rtx.cpp',
@@ -1241,6 +1242,10 @@ bandplan_test = executable('bandplan_test',
                            sources : unit_test_src + ['tests/unit/bandplan.cpp'],
                            kwargs  : unit_test_opts)
 
+position_test = executable('position_test',
+                           sources : unit_test_src + ['tests/unit/position.cpp'],
+                           kwargs  : unit_test_opts)
+
 dtmf_test = executable('dtmf_test',
                        sources : unit_test_src + ['tests/unit/dtmf.cpp'],
                        kwargs  : unit_test_opts)
@@ -1391,4 +1396,5 @@ test('M17 Packet OpMode Test', m17_packet_opmode_test)
 test('Messages Test', messages_test)
 test('M17 SMS Source Test', m17_sms_test)
 test('Band Plan Repeater Shift Test', bandplan_test)
+test('Position Locator and Distance Test', position_test)
 test('DTMF Test', dtmf_test)
