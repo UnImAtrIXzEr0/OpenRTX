@@ -2239,7 +2239,7 @@ static bool f1ToneActive = false;
 #ifdef CONFIG_DTMF
 /*
  * DTMF digit for the keys pressed while transmitting in FM: the keypad digits,
- * '*' and '#', and A to D on up, down, green and red. Returns 0 for any other
+ * '*' and '#', and A to D on green, up, down and red. Returns 0 for any other
  * key.
  */
 static char _ui_dtmfKeyChar(const keyboard_t keys)
@@ -2251,7 +2251,7 @@ static char _ui_dtmfKeyChar(const keyboard_t keys)
         { KEY_0, '0' }, { KEY_1, '1' }, { KEY_2, '2' }, { KEY_3, '3' },
         { KEY_4, '4' }, { KEY_5, '5' }, { KEY_6, '6' }, { KEY_7, '7' },
         { KEY_8, '8' }, { KEY_9, '9' }, { KEY_STAR, '*' }, { KEY_HASH, '#' },
-        { KEY_UP, 'A' }, { KEY_DOWN, 'B' }, { KEY_ENTER, 'C' },
+        { KEY_ENTER, 'A' }, { KEY_UP, 'B' }, { KEY_DOWN, 'C' },
         { KEY_ESC, 'D' },
     };
 
