@@ -186,34 +186,83 @@ void radio_enableTx()
     at1846s.setFrequency(config->txFrequency);
 
     // The APC voltage is the set point of a closed loop which regulates the
-    // supply current of the PA chain (0.39 ohm sense resistor + NJM2904), so
-    // the output power is roughly proportional to it. The factory calibration
-    // gives the set points for 1W (txpwr_lo) and 5W (txpwr_hi): between them
-    // the set point is interpolated linearly, and the same line is extended
-    // down to 0.5W. Below that the PA output becomes steep (APC 0 switches the
-    // PA off), the lowest usable point is about 0.3W.
+    // supply current of the PA chain (0.39 ohm sense resistor + NJM2904). The
+    // factory calibration gives the set points for 1W (txpwr_lo) and 5W
+    // (txpwr_hi); "calPower" below is the power on that calibration line.
     //
-    // Measured on an RT3S at 435MHz, the factory calibration delivers
-    // P_out = 0.05W + 0.86 * P_cal (0.86-0.96W at "1W", 4.2-4.5W at "5W").
-    // Correct for that, but never set the loop above the factory 5W point.
-    static constexpr float pwrOffs = 0.05f;
-    static constexpr float pwrGain = 0.86f;
-    float power  = static_cast < float >(config->txPower) / 1000.0f;
-    if(power >= 0.5f)
+    // The real output was measured on an RT3S at 435MHz with a full battery.
+    // Above about 0.35W it follows the set point: the requested power is
+    // mapped to calPower by interpolating between the measured points. The
+    // loop is never set above the factory 5W point. Below 0.35W the APC is
+    // unusable (APC 0 switches the PA off, just above it the output jumps),
+    // so the loop is kept at the 1W point and the drive level of the AT1846S
+    // (reg 0x0A[14:11], 15 = default) is reduced instead. With drive 9 or
+    // more the loop still reaches 1W.
+    struct PwrPoint { float out; float cal; };
+    static constexpr PwrPoint apcPoints[] =
     {
-        power = (power - pwrOffs) / pwrGain;
-        power = std::min(power, 5.0f);
+        {0.35f, 0.100f},
+        {0.63f, 0.523f},
+        {1.09f, 1.105f},
+        {2.77f, 2.849f},
+        {4.73f, 5.000f}
+    };
+
+    struct DrvPoint { float out; float drive; };
+    static constexpr DrvPoint drvPoints[] =
+    {
+        {0.07f, 0.0f},
+        {0.12f, 3.0f},
+        {0.20f, 6.0f}
+    };
+
+    constexpr size_t numApc = sizeof(apcPoints) / sizeof(apcPoints[0]);
+    constexpr size_t numDrv = sizeof(drvPoints) / sizeof(drvPoints[0]);
+
+    float   reqPower = static_cast < float >(config->txPower) / 1000.0f;
+    float   power    = 1.0f;
+    uint8_t paDrive  = 15;
+
+    if(reqPower < apcPoints[0].out)
+    {
+        float drive = drvPoints[numDrv - 1].drive;
+        if(reqPower <= drvPoints[0].out)
+            drive = drvPoints[0].drive;
+
+        for(size_t i = 1; i < numDrv; i++)
+        {
+            if(reqPower <= drvPoints[i].out)
+            {
+                const DrvPoint& lo = drvPoints[i - 1];
+                const DrvPoint& hi = drvPoints[i];
+                if(reqPower > lo.out)
+                    drive = lo.drive + (hi.drive - lo.drive)
+                          * (reqPower - lo.out) / (hi.out - lo.out);
+                break;
+            }
+        }
+
+        paDrive = static_cast< uint8_t >(drive + 0.5f);
+        power   = 1.0f;
     }
     else
     {
-        // Knee region: the set point of the uncorrected 0.1W line measured
-        // 0.28W and 0.58W, slightly lower set points 0.28-0.31W. Use it for
-        // 0.3W, interpolate up to the corrected 0.5W point, nothing below.
-        static constexpr float knee = 0.1f;
-        static constexpr float p05  = (0.5f - pwrOffs) / pwrGain;
-        power = std::max(power, 0.3f);
-        power = knee + (p05 - knee) * (power - 0.3f) / 0.2f;
+        power = apcPoints[numApc - 1].cal;
+        for(size_t i = 1; i < numApc; i++)
+        {
+            if(reqPower <= apcPoints[i].out)
+            {
+                const PwrPoint& lo = apcPoints[i - 1];
+                const PwrPoint& hi = apcPoints[i];
+                power = lo.cal + (hi.cal - lo.cal)
+                      * (reqPower - lo.out) / (hi.out - lo.out);
+                break;
+            }
+        }
     }
+
+    at1846s.setPaDrive(paDrive);
+
     float pwrHi  = static_cast< float >(txpwr_hi);
     float pwrLo  = static_cast< float >(txpwr_lo);
     float apc    = pwrLo + (pwrHi - pwrLo)/4.0f*(power - 1.0f);
