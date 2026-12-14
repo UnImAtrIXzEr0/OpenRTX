@@ -38,6 +38,11 @@ void eflash_restore();
  *                 starts with one 1 kB block holding the SPI flash security
  *                 registers (calibration data and hardware information,
  *                 3 x 256 bytes, then 0xFF). Reply "OK FULL". Read only.
+ *  "ORTX-READ-FW" firmware backup: the MCU flash (TYT bootloader and
+ *                 firmware, 1 MB at 0x08000000) behind one 1 kB header block
+ *                 ("ORTXFW01", start address, length, identification).
+ *                 Reply "OK FW". Read only, MD-UV3x0 and MD-3x0 (capability
+ *                 "FW").
  *  "ORTX-WRITE"   start a flash restore (XMODEM receive), like the menu entry.
  *
  * The commands contain no 'C': firmware without this function waits for 'C'

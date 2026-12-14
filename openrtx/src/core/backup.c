@@ -95,6 +95,30 @@ static bool segmentAllowed(uint32_t addr, uint32_t len)
 #endif
 
 static bool fullDump = false;
+static bool fwDump   = false;
+
+/*
+ * Firmware backup (MCU flash). On the MD-UV3x0 and MD-3x0 the STM32F405 (or
+ * its APM32 clone) has 1 MB of internal flash at 0x08000000: the TYT
+ * bootloader in the first 48 kB, then the firmware. The read-out protection
+ * of these radios only blocks the debug port and the bootloader, code running
+ * from the flash itself can read it. The flash is only read here.
+ *
+ * The transfer starts with one 1 kB header block:
+ *  offset  0: "ORTXFW01" magic
+ *  offset  8: flash start address (uint32, little endian)
+ *  offset 12: number of flash bytes that follow (uint32, little endian)
+ *  offset 16: identification string, as in the "ORTX?" reply, NUL padded
+ * followed by the flash content.
+ */
+#if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_MD3x0)
+#define FW_BACKUP     1
+#define MCU_FLASH_BASE 0x08000000UL
+#define MCU_FLASH_MAX  (1024UL * 1024UL)
+#define MCU_FSIZE_REG  ((const volatile uint16_t *) 0x1FFF7A22UL)
+#else
+#define FW_BACKUP     0
+#endif
 
 static bool     firstBlock;
 static uint32_t numSegs;
@@ -228,9 +252,64 @@ static int getFullDataCallback(uint8_t *ptr, size_t size)
 }
 #endif
 
+#if FW_BACKUP
+static const char FW_MAGIC[8] = { 'O', 'R', 'T', 'X', 'F', 'W', '0', '1' };
+static bool     fwHeaderSent;
+static uint32_t fwSize;
+
+static void fwIdString(char *buf, size_t len);
+
+/**
+ * Size of the MCU flash: the flash size register (in kB) of the STM32F4,
+ * limited to 1 MB. A blank or implausible register gives the 1 MB of the
+ * STM32F405VG used in these radios.
+ */
+static uint32_t mcuFlashSize()
+{
+    uint32_t kb = *MCU_FSIZE_REG;
+    if((kb < 256) || (kb > (MCU_FLASH_MAX / 1024)))
+        return MCU_FLASH_MAX;
+
+    return kb * 1024;
+}
+
+static int getFwDataCallback(uint8_t *ptr, size_t size)
+{
+    if(fwHeaderSent == false)
+    {
+        fwHeaderSent = true;
+        memset(ptr, 0, size);
+        memcpy(ptr, FW_MAGIC, sizeof(FW_MAGIC));
+        const uint32_t base = MCU_FLASH_BASE;
+        memcpy(ptr + 8,  &base,   4);   // Cortex-M4: little endian
+        memcpy(ptr + 12, &fwSize, 4);
+        fwIdString((char *) ptr + 16, size - 16);
+        return 0;
+    }
+
+    if((memAddr + size) > fwSize)
+        return -1;
+
+    memcpy(ptr, (const void *) (MCU_FLASH_BASE + memAddr), size);
+    memAddr += size;
+    return 0;
+}
+#endif
+
 void eflash_dump()
 {
     memAddr = 0;
+
+#if FW_BACKUP
+    if(fwDump)
+    {
+        fwDump       = false;
+        fwHeaderSent = false;
+        fwSize       = mcuFlashSize();
+        xmodem_sendData(1024 + fwSize, getFwDataCallback);
+        return;
+    }
+#endif
 
 #if SECREG_NUM > 0
     if(fullDump)
@@ -277,6 +356,7 @@ void eflash_restore()
  *  WL   segmented restores are limited to the codeplug areas
  *  RTXC an OpenRTX codeplug written to 0x110000 (see cps_rtxc_flash.h) is
  *       used instead of the TYT codeplug
+ *  FW   "ORTX-READ-FW" sends the MCU flash (bootloader and firmware)
  */
 #if defined(PLATFORM_MDUV3x0)
 #define USB_CAP_RTXC " RTXC"
@@ -284,10 +364,27 @@ void eflash_restore()
 #define USB_CAP_RTXC ""
 #endif
 
-#if SECREG_NUM > 0
-#define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC
+#if FW_BACKUP
+#define USB_CAP_FW " FW"
 #else
-#define USB_CAPABILITIES "" USB_CAP_RTXC
+#define USB_CAP_FW ""
+#endif
+
+#if SECREG_NUM > 0
+#define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW
+#else
+#define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW
+#endif
+
+#define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1" \
+                      USB_CAPABILITIES
+
+#if FW_BACKUP
+static void fwIdString(char *buf, size_t len)
+{
+    strncpy(buf, USB_ID_STRING, len - 1);
+    buf[len - 1] = '\0';
+}
 #endif
 
 static char   usbCmd[24];
@@ -309,8 +406,7 @@ static void usbHandleCommand(const char *cmd)
 {
     if(strcmp(cmd, "ORTX?") == 0)
     {
-        usbReply("OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1"
-                 USB_CAPABILITIES);
+        usbReply(USB_ID_STRING);
         return;
     }
 
@@ -318,7 +414,11 @@ static void usbHandleCommand(const char *cmd)
 #if SECREG_NUM > 0
     full = (strcmp(cmd, "ORTX-READ-FULL") == 0);
 #endif
-    bool backup  = (strcmp(cmd, "ORTX-READ") == 0) || full;
+    bool fw = false;
+#if FW_BACKUP
+    fw = (strcmp(cmd, "ORTX-READ-FW") == 0);
+#endif
+    bool backup  = (strcmp(cmd, "ORTX-READ") == 0) || full || fw;
     bool restore = (strcmp(cmd, "ORTX-WRITE") == 0);
     if((backup == false) && (restore == false))
         return;
@@ -329,8 +429,12 @@ static void usbHandleCommand(const char *cmd)
         return;
     }
 
-    usbReply(full ? "OK FULL" : (backup ? "OK BACKUP" : "OK RESTORE"));
+    if(fw)
+        usbReply("OK FW");
+    else
+        usbReply(full ? "OK FULL" : (backup ? "OK BACKUP" : "OK RESTORE"));
     fullDump        = full;
+    fwDump          = fw;
     state.devStatus = DATATRANSFER;
     if(backup)
         state.backup_eflash = true;
