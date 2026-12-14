@@ -478,6 +478,25 @@ int _ui_getFMValueName(char* buf, uint8_t max_len, uint8_t index)
                                              last_state.channel.fm.rxToneEn,
                                              false));
             break;
+
+#ifdef CONFIG_DTMF
+        case FM_DTMF_SIDETONE:
+            if (last_state.settings.dtmfSidetone == 0)
+                sniprintf(buf, max_len, "%s", currentLanguage->off);
+            else
+                sniprintf(buf, max_len, "%d",
+                          last_state.settings.dtmfSidetone);
+            break;
+
+        case FM_DTMF_MEM1:
+        case FM_DTMF_MEM2:
+        case FM_DTMF_MEM3:
+        case FM_DTMF_MEM4: {
+            const char *seq = last_state.settings.dtmfMem[index - FM_DTMF_MEM1];
+            sniprintf(buf, max_len, "%s", (seq[0] != '\0') ? seq : "-");
+            break;
+        }
+#endif
     }
 
     return 0;
@@ -1052,6 +1071,28 @@ void _ui_drawSettingsFM(ui_state_t* ui_state)
     // Print "FM Settings" on top bar
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER, color_white,
               currentLanguage->fm);
+#ifdef CONFIG_DTMF
+    // DTMF sequence editor
+    if ((ui_state->edit_mode) && (ui_state->menu_selected >= FM_DTMF_MEM1))
+    {
+        uint16_t rect_width  = CONFIG_SCREEN_WIDTH - (layout.horizontal_pad * 2);
+        uint16_t rect_height = (CONFIG_SCREEN_HEIGHT - (layout.top_h + layout.bottom_h))/2;
+        point_t rect_origin  = {(CONFIG_SCREEN_WIDTH - rect_width) / 2,
+                                (CONFIG_SCREEN_HEIGHT - rect_height) / 2};
+
+        gfx_printLine(1, 4, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                      layout.horizontal_pad, layout.menu_font, TEXT_ALIGN_LEFT,
+                      color_white, settings_fm_items[ui_state->menu_selected]);
+        gfx_drawRect(rect_origin, rect_width, rect_height, color_white, false);
+        gfx_printLine(1, 1, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                      layout.horizontal_pad, layout.menu_font,
+                      TEXT_ALIGN_CENTER, color_white, ui_state->new_dtmf);
+        gfx_printLine(4, 4, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                      layout.horizontal_pad, layout.bottom_font,
+                      TEXT_ALIGN_CENTER, color_white, "Up: A-D  Down: del");
+        return;
+    }
+#endif
     // Print FM settings entries
     _ui_drawMenuListValue(ui_state, ui_state->menu_selected, _ui_getFMEntryName,
                           _ui_getFMValueName);

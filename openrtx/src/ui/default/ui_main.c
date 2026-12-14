@@ -95,6 +95,36 @@ const char* _ui_getToneEnabledString(bool tone_tx_enable, bool tone_rx_enable,
     return strings[use_abbreviation][index];
 }
 
+#ifdef CONFIG_DTMF
+// Time received DTMF digits are shown after the last one, in ms
+#define DTMF_RX_SHOW_MS 10000
+
+/*
+ * Show the DTMF digits received in FM in place of the mode information for
+ * a while after the last one. Returns true if they are shown.
+ */
+static bool _ui_drawDtmfRx(ui_state_t *ui_state)
+{
+    const char *rx = rtx_getStatus()->dtmfRx;
+    long long now = getTick();
+
+    if (strncmp(rx, ui_state->dtmf_rx_shown,
+                sizeof(ui_state->dtmf_rx_shown)) != 0) {
+        strncpy(ui_state->dtmf_rx_shown, rx,
+                sizeof(ui_state->dtmf_rx_shown) - 1);
+        ui_state->dtmf_rx_tick = now;
+    }
+
+    if ((ui_state->dtmf_rx_shown[0] == '\0')
+        || ((now - ui_state->dtmf_rx_tick) > DTMF_RX_SHOW_MS))
+        return false;
+
+    gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+              yellow_fab413, "DTMF %s", ui_state->dtmf_rx_shown);
+    return true;
+}
+#endif
+
 void _ui_drawModeInfo(ui_state_t* ui_state)
 {
     char bw_str[8] = { 0 };
@@ -102,6 +132,11 @@ void _ui_drawModeInfo(ui_state_t* ui_state)
     switch(last_state.channel.mode)
     {
         case OPMODE_FM:
+
+            #ifdef CONFIG_DTMF
+            if (_ui_drawDtmfRx(ui_state))
+                break;
+            #endif
 
             // Get Bandwidth string
             if(last_state.channel.bandwidth == BW_12_5)

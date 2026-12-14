@@ -9,6 +9,7 @@
 
 #include <stdbool.h>
 #include "core/state.h"
+#include "core/dtmf.h"
 #include "core/graphics.h"
 #include "interfaces/keyboard.h"
 #include <stdint.h>
@@ -158,7 +159,14 @@ enum settingsM17Items
 enum settingsFMItems
 {
     CTCSS_Tone,
-    CTCSS_Enabled
+    CTCSS_Enabled,
+#ifdef CONFIG_DTMF
+    FM_DTMF_SIDETONE,
+    FM_DTMF_MEM1,
+    FM_DTMF_MEM2,
+    FM_DTMF_MEM3,
+    FM_DTMF_MEM4,
+#endif
 };
 
 /**
@@ -238,6 +246,12 @@ typedef struct ui_state_t
     char new_time_buf[9];
 #endif
     char new_callsign[10];
+#ifdef CONFIG_DTMF
+    // DTMF sequence being edited and last received DTMF digits shown
+    char new_dtmf[DTMF_SEQ_LEN + 1];
+    char dtmf_rx_shown[17];
+    long long dtmf_rx_tick;
+#endif
     freq_t new_offset;
     // Which state to return to when we exit menu
     uint8_t last_main_state;

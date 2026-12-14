@@ -24,6 +24,7 @@
 #include "core/messages.h"
 #include "protocols/M17/MessageSource.h"
 #include "core/beeps.h"
+#include "core/dtmf.h"
 
 #if defined(PLATFORM_TTWRPLUS)
 #include "pmu.h"
@@ -71,6 +72,10 @@ void *ui_threadFunc(void *arg)
 
         pthread_mutex_lock(&state_mutex);   // Lock r/w access to radio state
         ui_updateFSM(&sync_rtx);            // Update UI FSM
+        #if defined(CONFIG_DTMF)
+        if(dtmf_task(platform_getPttStatus(), time))
+            sync_rtx = true;
+        #endif
         ui_saveState();                     // Save local state copy
         pthread_mutex_unlock(&state_mutex); // Unlock r/w access to radio state
 
@@ -96,6 +101,9 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.txToneEn    = state.channel.fm.txToneEn;
             rtx_cfg.txTone      = ctcss_tone[state.channel.fm.txTone];
             rtx_cfg.toneEn      = state.tone_enabled;
+            #if defined(CONFIG_DTMF)
+            dtmf_getTones(&rtx_cfg.dtmfLow, &rtx_cfg.dtmfHigh);
+            #endif
 
             // Monitor: squelch and CTCSS decode open while it is active
             if(state.monitor)
