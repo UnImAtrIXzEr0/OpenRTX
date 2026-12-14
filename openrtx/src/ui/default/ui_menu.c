@@ -1172,6 +1172,40 @@ void _ui_drawMacroTop()
     }
 }
 
+#ifdef CONFIG_M17
+/*
+ * Draw one "<key> <label>" entry of the macro menu. Key and label are placed
+ * from the width of the whole entry, so that they never overlap the entries
+ * next to them, whatever the font.
+ */
+static void _ui_drawMacroItem(ui_state_t *ui_state, uint8_t index, point_t pos,
+                              textAlign_t align, const char *key,
+                              const char *label)
+{
+    const uint16_t keyWidth   = gfx_getTextWidth(layout.top_font, key);
+    const uint16_t spaceWidth = gfx_getTextWidth(layout.top_font, " ");
+    const uint16_t labelWidth = gfx_getTextWidth(layout.top_font, label);
+    const uint16_t width      = keyWidth + spaceWidth + labelWidth;
+
+    point_t start = pos;
+    if (align == TEXT_ALIGN_CENTER)
+        start.x = (CONFIG_SCREEN_WIDTH - width) / 2;
+    else if (align == TEXT_ALIGN_RIGHT)
+        start.x = CONFIG_SCREEN_WIDTH - width - pos.x;
+
+#if defined(CONFIG_UI_NO_KEYBOARD)
+    if (ui_state->macro_menu_selected == index)
+#else
+    (void) ui_state;
+    (void) index;
+#endif // CONFIG_UI_NO_KEYBOARD
+        gfx_print(start, layout.top_font, TEXT_ALIGN_LEFT, yellow_fab413, key);
+
+    start.x += keyWidth + spaceWidth;
+    gfx_print(start, layout.top_font, TEXT_ALIGN_LEFT, color_white, label);
+}
+#endif // CONFIG_M17
+
 bool _ui_drawMacroMenu(ui_state_t* ui_state)
 {
     // Header
@@ -1231,9 +1265,10 @@ bool _ui_drawMacroMenu(ui_state_t* ui_state)
 #ifdef CONFIG_M17
     else if (last_state.channel.mode == OPMODE_M17)
     {
-        char encdec_str[9] = "        ";
-        gfx_print(layout.line1_pos, layout.top_font, TEXT_ALIGN_CENTER,
-                  color_white, encdec_str);
+        // Gateway commands, valid for the next transmission only
+        _ui_drawMacroItem(ui_state, 0, layout.line1_pos, TEXT_ALIGN_LEFT, "1", "Unl");
+        _ui_drawMacroItem(ui_state, 1, layout.line1_pos, TEXT_ALIGN_CENTER, "2", "Info");
+        _ui_drawMacroItem(ui_state, 2, layout.line1_pos, TEXT_ALIGN_RIGHT, "3", "Echo");
     }
 #endif
 
@@ -1267,9 +1302,9 @@ bool _ui_drawMacroMenu(ui_state_t* ui_state)
 #ifdef CONFIG_M17
     else if (last_state.channel.mode == OPMODE_M17)
     {
+        // Back to the previous / channel destination
         gfx_print(pos_2, layout.top_font, TEXT_ALIGN_LEFT,
-                  color_white, "       ");
-
+                  color_white, "   Back");
     }
 #endif
 
