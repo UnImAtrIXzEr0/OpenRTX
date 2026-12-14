@@ -94,7 +94,7 @@ static bool segmentAllowed(uint32_t addr, uint32_t len)
 #define SECREG_NUM        0
 #endif
 
-static bool dumpSecRegs = false;
+static bool fullDump = false;
 
 static bool     firstBlock;
 static uint32_t numSegs;
@@ -201,9 +201,18 @@ static void writeDataCallback(uint8_t *ptr, size_t size)
 }
 
 #if SECREG_NUM > 0
-static int getSecRegCallback(uint8_t *ptr, size_t size)
+/*
+ * Full device backup: one 1 kB block with the security registers (one after
+ * the other, then 0xFF), followed by the whole flash.
+ */
+static bool secRegsSent;
+
+static int getFullDataCallback(uint8_t *ptr, size_t size)
 {
-    // One 1 kB block: the registers one after the other, then 0xFF
+    if(secRegsSent)
+        return getDataCallback(ptr, size);
+
+    secRegsSent = true;
     memset(ptr, 0xFF, size);
     for(size_t i = 0; i < SECREG_NUM; i++)
     {
@@ -221,16 +230,18 @@ static int getSecRegCallback(uint8_t *ptr, size_t size)
 
 void eflash_dump()
 {
+    memAddr = 0;
+
 #if SECREG_NUM > 0
-    if(dumpSecRegs)
+    if(fullDump)
     {
-        dumpSecRegs = false;
-        xmodem_sendData(1024, getSecRegCallback);
+        fullDump    = false;
+        secRegsSent = false;
+        xmodem_sendData(1024 + EFLASH_SIZE, getFullDataCallback);
         return;
     }
 #endif
 
-    memAddr = 0;
     xmodem_sendData(EFLASH_SIZE, getDataCallback);
 }
 
@@ -261,11 +272,12 @@ void eflash_restore()
 
 /*
  * Capabilities listed after the protocol name in the "ORTX?" reply:
- *  SR   "ORTX-READ-SR" sends the security registers (calibration, hw info)
+ *  FULL "ORTX-READ-FULL" sends the security registers (calibration,
+ *       hardware info) in front of the flash backup
  *  WL   segmented restores are limited to the codeplug areas
  */
 #if SECREG_NUM > 0
-#define USB_CAPABILITIES " SR WL"
+#define USB_CAPABILITIES " FULL WL"
 #else
 #define USB_CAPABILITIES ""
 #endif
@@ -294,11 +306,11 @@ static void usbHandleCommand(const char *cmd)
         return;
     }
 
-    bool secRegs = false;
+    bool full = false;
 #if SECREG_NUM > 0
-    secRegs = (strcmp(cmd, "ORTX-READ-SR") == 0);
+    full = (strcmp(cmd, "ORTX-READ-FULL") == 0);
 #endif
-    bool backup  = (strcmp(cmd, "ORTX-READ") == 0) || secRegs;
+    bool backup  = (strcmp(cmd, "ORTX-READ") == 0) || full;
     bool restore = (strcmp(cmd, "ORTX-WRITE") == 0);
     if((backup == false) && (restore == false))
         return;
@@ -309,8 +321,8 @@ static void usbHandleCommand(const char *cmd)
         return;
     }
 
-    usbReply(secRegs ? "OK SR" : (backup ? "OK BACKUP" : "OK RESTORE"));
-    dumpSecRegs     = secRegs;
+    usbReply(full ? "OK FULL" : (backup ? "OK BACKUP" : "OK RESTORE"));
+    fullDump        = full;
     state.devStatus = DATATRANSFER;
     if(backup)
         state.backup_eflash = true;

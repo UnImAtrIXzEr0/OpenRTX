@@ -30,13 +30,14 @@ void eflash_restore();
  * single lines terminated by CR or LF:
  *
  *  "ORTX?"        reply "OpenRTX <platform> <version> ORTXSEG1 [caps]", used
- *                 by host tools to identify the radio. Capabilities: "SR"
- *                 (ORTX-READ-SR available), "WL" (segmented restores only
- *                 write the codeplug areas).
+ *                 by host tools to identify the radio. Capabilities: "FULL"
+ *                 (ORTX-READ-FULL available), "WL" (segmented restores
+ *                 only write the codeplug areas).
  *  "ORTX-READ"    start a flash backup (XMODEM send), like the menu entry.
- *  "ORTX-READ-SR" send the SPI flash security registers (calibration data and
- *                 hardware information, 3 x 256 bytes, then 0xFF up to 1 kB)
- *                 as one XMODEM block. Reply "OK SR". Read only.
+ *  "ORTX-READ-FULL" full device backup: like ORTX-READ, but the transfer
+ *                 starts with one 1 kB block holding the SPI flash security
+ *                 registers (calibration data and hardware information,
+ *                 3 x 256 bytes, then 0xFF). Reply "OK FULL". Read only.
  *  "ORTX-WRITE"   start a flash restore (XMODEM receive), like the menu entry.
  *
  * The commands contain no 'C': firmware without this function waits for 'C'
