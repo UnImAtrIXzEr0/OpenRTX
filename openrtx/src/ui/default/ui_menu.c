@@ -197,6 +197,48 @@ void _ui_drawMenuList(uint8_t selected, int (*getCurrentEntry)(char *buf, uint8_
 }
 
 /*
+ * Make a menu value fit the room right of its label: first a smaller font,
+ * then the value is shortened with "..", keeping its end while it is being
+ * edited and its start otherwise. Returns the font to print it with.
+ */
+static fontSize_t _ui_fitMenuValue(const char *entry, char *value, size_t len,
+                                   bool keepEnd)
+{
+    const uint16_t gap   = 6;
+    uint16_t       width = CONFIG_SCREEN_WIDTH - 2 * layout.horizontal_pad;
+    uint16_t       label = gfx_getTextWidth(layout.menu_font, entry) + gap;
+    uint16_t       room  = (width > label) ? (width - label) : 0;
+    fontSize_t     font  = layout.menu_font;
+
+    if((value[0] == '\0') || (gfx_getTextWidth(font, value) <= room))
+        return font;
+
+    if(font > FONT_SIZE_6PT)
+    {
+        font = FONT_SIZE_6PT;
+        if(gfx_getTextWidth(font, value) <= room)
+            return font;
+    }
+
+    char   buf[MAX_ENTRY_LEN];
+    size_t n = strlen(value);
+    while(n > 0)
+    {
+        n--;
+        if(keepEnd)
+            sniprintf(buf, sizeof(buf), "..%s", value + strlen(value) - n);
+        else
+            sniprintf(buf, sizeof(buf), "%.*s..", (int) n, value);
+
+        if(gfx_getTextWidth(font, buf) <= room)
+            break;
+    }
+
+    sniprintf(value, len, "%s", buf);
+    return font;
+}
+
+/*
  * Draw a menu list with values. Entries for which isDisabled returns true are
  * drawn in grey; isDisabled may be NULL.
  */
@@ -255,9 +297,13 @@ static void _ui_drawMenuListGreyed(ui_state_t* ui_state, uint8_t selected,
                                              ui_state->edit_mode);
                 }
             }
+            bool editing = (item + scroll == selected) && ui_state->edit_mode;
+            fontSize_t value_font = _ui_fitMenuValue(entry_buf, value_buf,
+                                                     sizeof(value_buf),
+                                                     editing);
             gfx_print(pos, layout.menu_font, TEXT_ALIGN_LEFT, text_color, "%s",
                       entry_buf);
-            gfx_print(pos, layout.menu_font, TEXT_ALIGN_RIGHT, text_color, "%s",
+            gfx_print(pos, value_font, TEXT_ALIGN_RIGHT, text_color, "%s",
                       value_buf);
             pos.y += layout.menu_h;
         }
