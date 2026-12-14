@@ -700,8 +700,15 @@ static void _ui_vfoApplyAutoShift()
 
 static bool _ui_channel_valid(channel_t* channel)
 {
-return _ui_freq_check_limits(channel->rx_frequency) &&
-       _ui_freq_check_limits(channel->tx_frequency);
+    // Only FM and M17 are operating modes: skip channels of other modes,
+    // such as DMR channels of a vendor codeplug
+    bool modeOk = (channel->mode == OPMODE_FM);
+#ifdef CONFIG_M17
+    modeOk = modeOk || (channel->mode == OPMODE_M17);
+#endif
+
+    return modeOk && _ui_freq_check_limits(channel->rx_frequency) &&
+           _ui_freq_check_limits(channel->tx_frequency);
 }
 
 static bool _ui_drawDarkOverlay()
@@ -716,6 +723,8 @@ static bool _ui_drawDarkOverlay()
 // M17 destination of the last loaded memory channel, see _ui_m17RestoreDest()
 static char m17ChannelDest[10] = "";
 #endif
+// Maximum number of unusable channels skipped by one channel step
+#define CHANNEL_SKIP_MAX 64
 
 static int _ui_fsm_loadChannel(int16_t channel_index, bool *sync_rtx)
 {
@@ -749,6 +758,24 @@ static int _ui_fsm_loadChannel(int16_t channel_index, bool *sync_rtx)
     }
 
     return result;
+}
+
+/*
+ * Move to the next or previous channel, skipping channels which cannot be
+ * used (other modes, invalid frequencies) up to the end of the list.
+ */
+static void _ui_fsm_stepChannel(const int8_t dir, bool *sync_rtx)
+{
+    int16_t index = state.channel_index;
+
+    for (uint8_t i = 0; i < CHANNEL_SKIP_MAX; i++) {
+        index += dir;
+        if (_ui_fsm_loadChannel(index, sync_rtx) == -1)
+            return;
+
+        if (state.channel_index == index)
+            return;
+    }
 }
 
 static void _ui_fsm_confirmVFOInput(bool *sync_rtx)
@@ -2394,14 +2421,14 @@ void ui_updateFSM(bool *sync_rtx)
                     }
                     else if(msg.keys & KEY_UP || msg.keys & KNOB_RIGHT)
                     {
-                        _ui_fsm_loadChannel(state.channel_index + 1, sync_rtx);
+                        _ui_fsm_stepChannel(1, sync_rtx);
                         vp_announceChannelName(&state.channel,
                                                state.channel_index+1,
                                                queueFlags);
                     }
                     else if(msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT)
                     {
-                        _ui_fsm_loadChannel(state.channel_index - 1, sync_rtx);
+                        _ui_fsm_stepChannel(-1, sync_rtx);
                         vp_announceChannelName(&state.channel,
                                                state.channel_index+1,
                                                queueFlags);
