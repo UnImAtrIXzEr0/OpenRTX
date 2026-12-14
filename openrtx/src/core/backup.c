@@ -7,6 +7,10 @@
 #include "core/backup.h"
 #include "core/xmodem.h"
 #include "core/nvmem_device.h"
+#include "core/state.h"
+#include "rtx/rtx.h"
+#include "interfaces/platform.h"
+#include "drivers/usb_vcom.h"
 #include <string.h>
 #include <stdbool.h>
 
@@ -153,4 +157,93 @@ void eflash_restore()
     numSegs    = 0;
     // One extra block for an optional segment header
     xmodem_receiveData(EFLASH_SIZE + 1024, writeDataCallback);
+}
+
+
+/*
+ * Host commands on the USB serial port, see backup.h.
+ */
+
+#ifndef GIT_VERSION
+#define GIT_VERSION "unknown"
+#endif
+
+#if defined(PLATFORM_MDUV3x0)
+#define USB_PLATFORM_NAME "MD-UV3x0"
+#elif defined(PLATFORM_MD3x0)
+#define USB_PLATFORM_NAME "MD-3x0"
+#else
+#define USB_PLATFORM_NAME "unknown"
+#endif
+
+static char   usbCmd[24];
+static size_t usbCmdLen = 0;
+
+static void usbReply(const char *msg)
+{
+    vcom_writeBlock(msg, strlen(msg));
+    vcom_writeBlock("\r\n", 2);
+}
+
+static bool radioTransmitting()
+{
+    const rtxStatus_t *status = rtx_getStatus();
+    return (status->opStatus == TX) || platform_getPttStatus();
+}
+
+static void usbHandleCommand(const char *cmd)
+{
+    if(strcmp(cmd, "ORTX?") == 0)
+    {
+        usbReply("OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1");
+        return;
+    }
+
+    bool backup  = (strcmp(cmd, "ORTX-READ") == 0);
+    bool restore = (strcmp(cmd, "ORTX-WRITE") == 0);
+    if((backup == false) && (restore == false))
+        return;
+
+    if(radioTransmitting() || state.backup_eflash || state.restore_eflash)
+    {
+        usbReply("BUSY");
+        return;
+    }
+
+    usbReply(backup ? "OK BACKUP" : "OK RESTORE");
+    state.devStatus = DATATRANSFER;
+    if(backup)
+        state.backup_eflash = true;
+    else
+        state.restore_eflash = true;
+}
+
+void eflash_pollUsbCommand()
+{
+    char c;
+    while(vcom_readBlock(&c, 1) == 1)
+    {
+        if((c == '\r') || (c == '\n'))
+        {
+            if(usbCmdLen == 0)
+                continue;
+
+            usbCmd[usbCmdLen] = '\0';
+            usbCmdLen = 0;
+            usbHandleCommand(usbCmd);
+
+            // Leave the rest of the input to the transfer, if one starts
+            if(state.backup_eflash || state.restore_eflash)
+                return;
+        }
+        else if(usbCmdLen < (sizeof(usbCmd) - 1))
+        {
+            usbCmd[usbCmdLen++] = c;
+        }
+        else
+        {
+            // Too long for any command: drop it
+            usbCmdLen = 0;
+        }
+    }
 }
