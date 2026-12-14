@@ -598,6 +598,55 @@ static bool _ui_freq_check_limits(freq_t freq)
     return valid;
 }
 
+// Hardware band a frequency belongs to: 1 = VHF, 2 = UHF, 0 = none
+static uint8_t _ui_freq_band(freq_t freq)
+{
+    const hwInfo_t* hwinfo = platform_getHwInfo();
+    if(hwinfo->vhf_band &&
+       freq >= (hwinfo->vhf_minFreq * 1000000) &&
+       freq <= (hwinfo->vhf_maxFreq * 1000000))
+        return 1;
+    if(hwinfo->uhf_band &&
+       freq >= (hwinfo->uhf_minFreq * 1000000) &&
+       freq <= (hwinfo->uhf_maxFreq * 1000000))
+        return 2;
+    return 0;
+}
+
+// RX + offset if the result stays in the band of the RX frequency, else 0
+static freq_t _ui_freq_shift(freq_t rx, int64_t offset)
+{
+    uint8_t band = _ui_freq_band(rx);
+    int64_t tx   = (int64_t) rx + offset;
+
+    if((band == 0) || (tx <= 0) || (tx > UINT32_MAX))
+        return 0;
+    if(_ui_freq_band((freq_t) tx) != band)
+        return 0;
+
+    return (freq_t) tx;
+}
+
+/**
+ * TX frequency for a newly entered VFO RX frequency: the repeater shift
+ * currently set (TX - RX) is kept as long as the new RX frequency is in the
+ * same band as the current one and the shifted TX frequency stays in that
+ * band. Otherwise the VFO falls back to simplex.
+ */
+static freq_t _ui_vfoShiftedTx(freq_t rx)
+{
+    int64_t shift = (int64_t) state.channel.tx_frequency
+                  - (int64_t) state.channel.rx_frequency;
+    if(shift == 0)
+        return rx;
+
+    if(_ui_freq_band(rx) != _ui_freq_band(state.channel.rx_frequency))
+        return rx;
+
+    freq_t tx = _ui_freq_shift(rx, shift);
+    return (tx != 0) ? tx : rx;
+}
+
 static bool _ui_channel_valid(channel_t* channel)
 {
 return _ui_freq_check_limits(channel->rx_frequency) &&
@@ -649,6 +698,8 @@ static void _ui_fsm_confirmVFOInput(bool *sync_rtx)
         ui_state.input_set = SET_TX;
         // Reset input position
         ui_state.input_position = 0;
+        // Propose a TX frequency keeping the current repeater shift
+        ui_state.new_tx_frequency = _ui_vfoShiftedTx(ui_state.new_rx_frequency);
         // announce the rx frequency just confirmed with Enter.
         vp_queueFrequency(ui_state.new_rx_frequency);
         // defer playing till the end.
@@ -658,10 +709,10 @@ static void _ui_fsm_confirmVFOInput(bool *sync_rtx)
     else if(ui_state.input_set == SET_TX)
     {
         // Save new frequency setting
-        // If TX frequency was not set, TX = RX
+        // If TX frequency was not set, keep the current repeater shift
         if(ui_state.new_tx_frequency == 0)
         {
-            ui_state.new_tx_frequency = ui_state.new_rx_frequency;
+            ui_state.new_tx_frequency = _ui_vfoShiftedTx(ui_state.new_rx_frequency);
         }
         // Apply new frequencies if they are valid
         if(_ui_freq_check_limits(ui_state.new_rx_frequency) &&
@@ -718,8 +769,8 @@ static void _ui_fsm_insertVFONumber(kbd_msg_t msg, bool *sync_rtx)
             ui_state.input_set = SET_TX;
             // Reset input position
             ui_state.input_position = 0;
-            // Reset TX frequency
-            ui_state.new_tx_frequency = 0;
+            // Propose a TX frequency keeping the current repeater shift
+            ui_state.new_tx_frequency = _ui_vfoShiftedTx(ui_state.new_rx_frequency);
         }
     }
     else if(ui_state.input_set == SET_TX)
@@ -1292,6 +1343,9 @@ static void _ui_numberInputDel(uint32_t *num)
     // announce the digit about to be backspaced.
     vp_announceInputChar('0' + *num % 10);
 
+    // Remove the last digit
+    *num /= 10;
+
     // Move back input cursor
     if(ui_state.input_position > 0)
         ui_state.input_position--;
@@ -1691,6 +1745,8 @@ void ui_updateFSM(bool *sync_rtx)
                     if(ui_state.input_set == SET_RX)
                     {
                         ui_state.input_set = SET_TX;
+                        ui_state.new_tx_frequency =
+                            _ui_vfoShiftedTx(ui_state.new_rx_frequency);
                         vp_announceInputReceiveOrTransmit(true, queueFlags);
                     }
                     else if(ui_state.input_set == SET_TX)
@@ -2253,14 +2309,21 @@ void ui_updateFSM(bool *sync_rtx)
                             if(msg.keys & KEY_ENTER)
                             {
 #endif
-                                // Apply new offset if it is within the hardware
-                                // limits of the radio
-                                freq_t new_freq = state.channel.rx_frequency + ui_state.new_offset;
-                                if (_ui_freq_check_limits(new_freq))
+                                // The offset is typed in kHz, '#' or '*'
+                                // flips its direction. Apply it if the TX
+                                // frequency stays in the band of the RX one.
+                                int64_t offset = (int64_t) ui_state.new_offset * 1000;
+                                if(ui_state.new_offset_neg)
+                                    offset = -offset;
+
+                                freq_t new_freq = _ui_freq_shift(state.channel.rx_frequency,
+                                                                 offset);
+                                if (new_freq != 0)
                                 {
                                     state.channel.tx_frequency = new_freq;
+                                    *sync_rtx = true;
                                     vp_queueStringTableEntry(&currentLanguage->offset);
-                                    vp_queueFrequency(ui_state.new_offset);
+                                    vp_queueFrequency(ui_state.new_offset * 1000);
                                     ui_state.edit_mode = false;
                                 }
                             }
@@ -2276,6 +2339,10 @@ void ui_updateFSM(bool *sync_rtx)
                             {
                                 _ui_numberInputDel(&ui_state.new_offset);
                             }
+                            else if(msg.keys & KEY_HASH || msg.keys & KEY_STAR)
+                            {
+                                ui_state.new_offset_neg = !ui_state.new_offset_neg;
+                            }
 #if defined(CONFIG_UI_NO_KEYBOARD)
                             else if(msg.keys & KNOB_LEFT || msg.keys & KNOB_RIGHT || msg.keys & KEY_ENTER)
 #else
@@ -2287,7 +2354,7 @@ void ui_updateFSM(bool *sync_rtx)
                             }
                             else if (msg.long_press && (msg.keys & KEY_F1) && (state.settings.vpLevel > vpBeep))
                             {
-                                vp_queueFrequency(ui_state.new_offset);
+                                vp_queueFrequency(ui_state.new_offset * 1000);
                                 f1Handled=true;
                             }
                             break;
@@ -2297,10 +2364,8 @@ void ui_updateFSM(bool *sync_rtx)
                                msg.keys & KNOB_LEFT || msg.keys & KNOB_RIGHT)
                             {
                                 // Invert frequency offset direction
-                                if (state.channel.tx_frequency >= state.channel.rx_frequency)
-                                    state.channel.tx_frequency -= 2 * ((int32_t)state.channel.tx_frequency - (int32_t)state.channel.rx_frequency);
-                                else // Switch to positive offset
-                                    state.channel.tx_frequency -= 2 * ((int32_t)state.channel.tx_frequency - (int32_t)state.channel.rx_frequency);
+                                state.channel.tx_frequency -= 2 * ((int32_t)state.channel.tx_frequency - (int32_t)state.channel.rx_frequency);
+                                *sync_rtx = true;
                             }
                             break;
                         case R_STEP:
@@ -2330,9 +2395,15 @@ void ui_updateFSM(bool *sync_rtx)
                     _ui_menuDown(settings_radio_num);
                 else if(msg.keys & KEY_ENTER) {
                     ui_state.edit_mode = true;
-                    // If we are entering R_OFFSET clear temp offset
+                    // If we are entering R_OFFSET clear temp offset, start
+                    // with the current direction. Simplex starts negative:
+                    // repeater inputs are below their outputs here.
                     if (ui_state.menu_selected == R_OFFSET)
+                    {
                         ui_state.new_offset = 0;
+                        ui_state.new_offset_neg = (state.channel.tx_frequency <=
+                                                   state.channel.rx_frequency);
+                    }
                     // Reset input position
                     ui_state.input_position = 0;
                 }

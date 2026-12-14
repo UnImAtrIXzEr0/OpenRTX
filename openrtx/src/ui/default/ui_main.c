@@ -257,6 +257,22 @@ void _ui_drawFrequency()
     point_t small_pos = { (uint16_t)(start_x + main_width), layout.line3_large_pos.y };
     gfx_print(small_pos, small_font, TEXT_ALIGN_LEFT,
               color_white, "%s", small_str);
+
+    // Repeater shift indicator left of the frequency, as on most radios
+    freq_t rx = last_state.channel.rx_frequency;
+    freq_t tx = last_state.channel.tx_frequency;
+    if(tx != rx)
+    {
+        const char *sign = (tx > rx) ? "+" : "-";
+        uint16_t sign_width = gfx_getTextWidth(small_font, sign);
+        int16_t  sign_x = start_x - sign_width - 2;
+        if(sign_x < 0)
+            sign_x = 0;
+
+        point_t sign_pos = { (uint16_t) sign_x, layout.line3_large_pos.y };
+        gfx_print(sign_pos, small_font, TEXT_ALIGN_LEFT,
+                  color_white, "%s", sign);
+    }
 }
 
 void _ui_drawVFOMiddleInput(ui_state_t* ui_state)
@@ -298,10 +314,15 @@ void _ui_drawVFOMiddleInput(ui_state_t* ui_state)
         // Replace Rx frequency with underscorses
         if(ui_state->input_position == 0)
         {
+            // TX frequency proposed with the current repeater shift
+            freq_t tx = ui_state->new_tx_frequency;
+            if(tx == 0)
+                tx = ui_state->new_rx_frequency;
+
             gfx_print(layout.line3_large_pos, layout.input_font, TEXT_ALIGN_CENTER,
                       color_white, ">Tx:%03lu.%04lu",
-                      (unsigned long)ui_state->new_rx_frequency/1000000,
-                      (unsigned long)(ui_state->new_rx_frequency%1000000)/100);
+                      (unsigned long)tx/1000000,
+                      (unsigned long)(tx%1000000)/100);
         }
         else
         {

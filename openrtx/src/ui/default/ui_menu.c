@@ -397,11 +397,21 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
 
     // NOTE: casts are there only to squelch -Wformat warnings on the
     // sniprintf.
+    // The fractional part is zero padded to the width of the divider, so
+    // that e.g. 7.05MHz is not printed as 7.5MHz.
+    int  fracDigits = (div == 1000000) ? 6 : ((div == 1000) ? 3 : 1);
     char str[16];
-    sniprintf(str, sizeof(str), "%u.%u", (unsigned int)(value / div),
-                                        (unsigned int)(value % div));
+    sniprintf(str, sizeof(str), "%u.%0*u", (unsigned int)(value / div),
+                                          fracDigits,
+                                          (unsigned int)(value % div));
     stripTrailingZeroes(str);
-    sniprintf(buf, max_len, "%s%cHz", str, prefix);
+
+    // Give the offset with its direction
+    const char *sign = "";
+    if(index == R_OFFSET && value != 0)
+        sign = (last_state.channel.tx_frequency > last_state.channel.rx_frequency) ? "+" : "-";
+
+    sniprintf(buf, max_len, "%s%s%cHz", sign, str, prefix);
 
     return 0;
 }
@@ -1116,25 +1126,25 @@ void _ui_drawSettingsRadio(ui_state_t* ui_state)
 
         gfx_drawRect(rect_origin, rect_width, rect_height, color_white, false);
 
-        // Print frequency with the most sensible unit
-        char     prefix = ' ';
+        // The offset is typed in kHz, print it with the most sensible unit
+        // and its direction
+        char     prefix = 'k';
         uint32_t div    = 1;
-        if(ui_state->new_offset >= 1000000)
+        if(ui_state->new_offset >= 1000)
         {
             prefix = 'M';
-            div    = 1000000;
-        }
-        else if(ui_state->new_offset >= 1000)
-        {
-            prefix = 'k';
             div    = 1000;
         }
 
         // NOTE: casts are there only to squelch -Wformat warnings on the
         // sniprintf.
-        sniprintf(buf, sizeof(buf), "%u.%u", (unsigned int)(ui_state->new_offset / div),
-                                            (unsigned int)(ui_state->new_offset % div));
-        stripTrailingZeroes(buf);
+        sniprintf(buf, sizeof(buf), "%c%u.%03u", ui_state->new_offset_neg ? '-' : '+',
+                                             (unsigned int)(ui_state->new_offset / div),
+                                             (unsigned int)(ui_state->new_offset % div));
+        if(div == 1)
+            buf[strlen(buf) - 4] = '\0';   // Drop the ".000" of a kHz value
+        else
+            stripTrailingZeroes(buf);
 
         gfx_printLine(1, 1, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
                       layout.horizontal_pad, layout.input_font,
