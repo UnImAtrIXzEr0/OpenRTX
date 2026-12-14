@@ -47,6 +47,18 @@ typedef enum
 }
 display_timer_t;
 
+/**
+ * Band plan used to set the VFO repeater shift automatically. 0 is IARU
+ * Region 1, so that settings saved before this field existed get it.
+ */
+enum autoShift
+{
+    AUTO_SHIFT_R1  = 0,   ///< IARU Region 1 (Europe, DARC band plan)
+    AUTO_SHIFT_R2  = 1,   ///< IARU Region 2 (USA, ARRL band plan)
+    AUTO_SHIFT_R3  = 2,   ///< IARU Region 3 (Australia, WIA band plan)
+    AUTO_SHIFT_OFF = 3,   ///< Manual shift only
+};
+
 struct oldSettings
 {
     uint8_t brightness;           // Display brightness
@@ -97,7 +109,8 @@ struct settings
              m17_can_rx      : 1,  ///< Check M17 CAN on RX
              showBatteryIcon : 1,  ///< Battery display true: icon, false: percentage
              standbyBright   : 7,  ///< Backlight level in standby, 0 = off
-             _reserved       : 12; ///< Reserved for future use, keep set to 0
+             autoShift       : 2,  ///< VFO repeater shift by band plan, see enum autoShift
+             _reserved       : 10; ///< Reserved for future use, keep set to 0
 }
 __attribute__((packed));
 
@@ -121,6 +134,7 @@ static const struct settings default_settings =
     false,                        // Do not check M17 CAN on RX
     false,                        // No battery icon
     0,                            // Backlight off in standby
+    AUTO_SHIFT_R1,                // Repeater shift by IARU Region 1 band plan
     0,                            // not used
 };
 

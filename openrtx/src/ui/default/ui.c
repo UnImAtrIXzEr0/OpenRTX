@@ -62,6 +62,7 @@
 #include "core/battery.h"
 #include "core/input.h"
 #include "core/utils.h"
+#include "core/bandplan.h"
 #include "hwconfig.h"
 #include "core/voicePromptUtils.h"
 #include "core/beeps.h"
@@ -184,6 +185,7 @@ const char *settings_radio_items[] =
     "Offset",
     "Direction",
     "Step",
+    "Auto Shift",
 };
 
 const char * settings_m17_items[] =
@@ -645,13 +647,26 @@ static freq_t _ui_freq_shift(freq_t rx, int64_t offset)
 }
 
 /**
- * TX frequency for a newly entered VFO RX frequency: the repeater shift
- * currently set (TX - RX) is kept as long as the new RX frequency is in the
- * same band as the current one and the shifted TX frequency stays in that
- * band. Otherwise the VFO falls back to simplex.
+ * TX frequency for a new VFO RX frequency.
+ *
+ * With an automatic shift band plan selected, a repeater output of the plan
+ * gets the plan's shift and any other frequency is simplex. Otherwise the
+ * repeater shift currently set (TX - RX) is kept as long as the new RX
+ * frequency is in the same band as the current one and the shifted TX
+ * frequency stays in that band, else the VFO falls back to simplex.
  */
 static freq_t _ui_vfoShiftedTx(freq_t rx)
 {
+    if(state.settings.autoShift != AUTO_SHIFT_OFF)
+    {
+        int32_t planShift;
+        if(!bandplan_getRepeaterShift(state.settings.autoShift, rx, &planShift))
+            return rx;
+
+        freq_t tx = _ui_freq_shift(rx, planShift);
+        return (tx != 0) ? tx : rx;
+    }
+
     int64_t shift = (int64_t) state.channel.tx_frequency
                   - (int64_t) state.channel.rx_frequency;
     if(shift == 0)
@@ -662,6 +677,15 @@ static freq_t _ui_vfoShiftedTx(freq_t rx)
 
     freq_t tx = _ui_freq_shift(rx, shift);
     return (tx != 0) ? tx : rx;
+}
+
+// Set the VFO TX frequency from the band plan, if automatic shift is on
+static void _ui_vfoApplyAutoShift()
+{
+    if(state.settings.autoShift == AUTO_SHIFT_OFF)
+        return;
+
+    state.channel.tx_frequency = _ui_vfoShiftedTx(state.channel.rx_frequency);
 }
 
 static bool _ui_channel_valid(channel_t* channel)
@@ -2003,6 +2027,7 @@ void ui_updateFSM(bool *sync_rtx)
                         {
                             state.channel.rx_frequency += freq_steps[state.step_index];
                             state.channel.tx_frequency += freq_steps[state.step_index];
+                            _ui_vfoApplyAutoShift();
                             *sync_rtx = true;
                             vp_announceFrequencies(state.channel.rx_frequency,
                                                    state.channel.tx_frequency,
@@ -2017,6 +2042,7 @@ void ui_updateFSM(bool *sync_rtx)
                         {
                             state.channel.rx_frequency -= freq_steps[state.step_index];
                             state.channel.tx_frequency -= freq_steps[state.step_index];
+                            _ui_vfoApplyAutoShift();
                             *sync_rtx = true;
                             vp_announceFrequencies(state.channel.rx_frequency,
                                                    state.channel.tx_frequency,
@@ -2714,6 +2740,26 @@ void ui_updateFSM(bool *sync_rtx)
                             {
                                 // Invert frequency offset direction
                                 state.channel.tx_frequency -= 2 * ((int32_t)state.channel.tx_frequency - (int32_t)state.channel.rx_frequency);
+                                *sync_rtx = true;
+                            }
+                            break;
+                        case R_AUTO_SHIFT:
+                            if (msg.keys & KEY_UP || msg.keys & KEY_RIGHT || msg.keys & KNOB_RIGHT)
+                            {
+                                state.settings.autoShift = (state.settings.autoShift + 1) % 4;
+                            }
+                            else if(msg.keys & KEY_DOWN || msg.keys & KEY_LEFT || msg.keys & KNOB_LEFT)
+                            {
+                                state.settings.autoShift = (state.settings.autoShift + 3) % 4;
+                            }
+
+                            // A newly chosen band plan applies to the VFO
+                            // frequency right away
+                            if((ui_state.last_main_state == MAIN_VFO) &&
+                               (msg.keys & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT |
+                                            KNOB_LEFT | KNOB_RIGHT)))
+                            {
+                                _ui_vfoApplyAutoShift();
                                 *sync_rtx = true;
                             }
                             break;
