@@ -326,6 +326,12 @@ void radio_enableTx()
     {
         at1846s.enableTone(17500);
     }
+    else
+    {
+        // Also called again during TX on configuration changes: the 1750 Hz
+        // tone can be switched off while transmitting.
+        at1846s.disableTone();
+    }
 
     radioStatus = TX;
 }

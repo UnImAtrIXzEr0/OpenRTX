@@ -1710,6 +1710,9 @@ static enum vpGPSInfoFlags GetGPSDirectionOrSpeedChanged()
 }
 #endif // CONFIG_GPS
 
+// 1750 Hz tone started by the function key during a transmission
+static bool f1ToneActive = false;
+
 void ui_updateFSM(bool *sync_rtx)
 {
     // Check for events
@@ -1760,6 +1763,22 @@ void ui_updateFSM(bool *sync_rtx)
 #ifdef CONFIG_M17
     _ui_m17CheckCommandDone(txOngoing, sync_rtx);
 #endif
+
+    // Monitor ends when transmitting
+    if(state.monitor && txOngoing)
+    {
+        state.monitor = false;
+        *sync_rtx     = true;
+    }
+
+    // The function key 1750 Hz tone ends with the transmission, so that it is
+    // not sent again at the next PTT press.
+    if(f1ToneActive && !txOngoing)
+    {
+        f1ToneActive       = false;
+        state.tone_enabled = false;
+        *sync_rtx          = true;
+    }
 
     long long now = getTick();
     // Process pressed keys
@@ -1816,20 +1835,42 @@ void ui_updateFSM(bool *sync_rtx)
             return;
         }
 #endif
-        // In FM mode, with voice prompts off, holding the function key sends
-        // the 1750 Hz tone burst on PTT, like holding the '#' key. With voice
-        // prompts on, the key keeps repeating the prompts.
+        // In FM mode, pressing the function key while PTT is already held
+        // sends the 1750 Hz tone burst for as long as the key is held. Outside
+        // of a transmission the key keeps its other functions.
         if ((msg.keys & KEY_F1) && (state.channel.mode == OPMODE_FM)
+            && txOngoing
             && ((state.ui_screen == MAIN_VFO) || (state.ui_screen == MAIN_MEM))
-            && (ui_state.edit_mode == false)
-            && (state.settings.vpLevel <= vpBeep))
+            && (ui_state.edit_mode == false))
         {
             if(!state.tone_enabled)
             {
                 state.tone_enabled = true;
-                *sync_rtx = true;
+                f1ToneActive       = true;
+                *sync_rtx          = true;
             }
             return;
+        }
+        // In FM mode, with voice prompts off, holding the function key outside
+        // of a transmission opens the squelch (monitor). With voice prompts on,
+        // the key keeps repeating the prompts.
+        if ((msg.keys & KEY_F1) && (state.channel.mode == OPMODE_FM)
+            && (txOngoing == false)
+            && ((state.ui_screen == MAIN_VFO) || (state.ui_screen == MAIN_MEM))
+            && (ui_state.edit_mode == false)
+            && (state.settings.vpLevel <= vpBeep))
+        {
+            if(!state.monitor)
+            {
+                state.monitor = true;
+                *sync_rtx     = true;
+            }
+            return;
+        }
+        if(state.monitor)
+        {
+            state.monitor = false;
+            *sync_rtx     = true;
         }
 #if defined(PLATFORM_TTWRPLUS)
         // T-TWR Plus has no KEY_MONI, using KEY_VOLDOWN long press instead
@@ -1843,6 +1884,7 @@ void ui_updateFSM(bool *sync_rtx)
         if(state.tone_enabled && !(msg.keys & KEY_HASH))
         {
             state.tone_enabled = false;
+            f1ToneActive       = false;
             *sync_rtx = true;
         }
 
