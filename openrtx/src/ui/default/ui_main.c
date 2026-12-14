@@ -249,9 +249,13 @@ static void _ui_m17UpdateLastHeard(ui_state_t *ui_state)
         return;
     }
 
-    // A new transmission brings the RX info back
+    // A new transmission brings the RX info back at once, also within the
+    // few seconds the destination is shown after it was changed
     if(status.lsfOk && (m17RxWasLive == false))
-        m17RxDismissed = false;
+    {
+        m17RxDismissed   = false;
+        m17DestShowUntil = 0;
+    }
 
     m17RxWasLive = status.lsfOk;
 
