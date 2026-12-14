@@ -1060,7 +1060,7 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             static const uint32_t pwrLevels[] =
             {
                 #ifdef CONFIG_TX_PWR_SUB_1W
-                0, 3, 6, 9, 12, 15, 300, 500,
+                100, 200, 500,
                 #endif
                 1000, 2500, 5000
             };
