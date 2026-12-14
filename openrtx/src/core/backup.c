@@ -61,7 +61,15 @@ static const struct flashRegion segAllowed[] =
 {
     { 0x002000, 0x040000 },     // TYT general settings, zones, lists
     { 0x110000, 0x1A0000 },     // TYT channels and contacts, RTXC codeplug
-    { 0x200000, 0xFB0000 },     // DMR contact database (cleanup only)
+    { 0x200000, 0xFA0000 },     // DMR contact database (cleanup only)
+#ifdef CONFIG_DEVMEM
+    // Device memory (core/devmem.h): its own region, so that a segment
+    // clearing the old database area cannot reach it, while a backup of it
+    // can still be restored on its own
+    { CONFIG_DEVMEM_ADDR, CONFIG_DEVMEM_ADDR + 0x10000 },
+#else
+    { 0xFA0000, 0xFB0000 },     // DMR contact database, last 64 kB
+#endif
 };
 #else
 static const struct flashRegion segAllowed[] =
