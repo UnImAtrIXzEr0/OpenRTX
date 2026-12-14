@@ -95,18 +95,6 @@ void toneGen_unlockBeep();
 bool toneGen_beepLocked();
 
 /**
- * Keep the "beep" PWM output driven at its center value while it is not used
- * by a stream, instead of leaving the pin in high impedance. On the MDx radios
- * this output also feeds the TX modulator through an RC network and a coupling
- * capacitor, which otherwise discharges between two transmissions and causes
- * a frequency offset at the start of the next one. While the hold is active,
- * "beep" tones are locked.
- *
- * @param enable: true to start holding the output, false to release it.
- */
-void toneGen_holdBeepCenter(const bool enable);
-
-/**
  * Get the current status of the "beep"/AFSK/audio generator stage.
  *
  * @return true if the tone generator is busy.
