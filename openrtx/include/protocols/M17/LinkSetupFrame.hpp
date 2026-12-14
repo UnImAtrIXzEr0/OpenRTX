@@ -138,7 +138,39 @@ public:
      */
     void setGnssData(const gps_t *position, const GNSSStationType stationType);
 
+    /**
+     * Set a GNSS position without altitude and velocity in the LSF's meta
+     * field, e.g. one taken from a Maidenhead locator. The position is marked
+     * with the largest radius of uncertainty.
+     *
+     * @param lat: latitude, micro degrees, positive north.
+     * @param lon: longitude, micro degrees, positive east.
+     * @param stationType: type of station sending the position.
+     */
+    void setGnssPosition(const int32_t lat, const int32_t lon,
+                         const GNSSStationType stationType);
+
+    /**
+     * Get the GNSS position carried in the LSF's meta field.
+     *
+     * @param lat: latitude, micro degrees, positive north.
+     * @param lon: longitude, micro degrees, positive east.
+     * @return true if the meta field holds a valid, unencrypted position.
+     */
+    bool getGnssPosition(int32_t &lat, int32_t &lon) const;
+
 private:
+
+    /**
+     * Set the stream type for GNSS meta data and encode latitude and
+     * longitude.
+     *
+     * @param lat: latitude, micro degrees.
+     * @param lon: longitude, micro degrees.
+     */
+    void setGnssCoords(const int32_t lat, const int32_t lon);
+
+    static constexpr uint8_t GNSS_RADIUS_MAX = 7; ///< Radius code, > 128 m
 
     struct __attribute__((packed))
     {

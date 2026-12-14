@@ -129,10 +129,7 @@ void LinkSetupFrame::setGnssData(const gps_t *position,
     if(position->fix_type < FIX_TYPE_2D)
         return;
 
-    streamType_t streamType = getType();
-    streamType.fields.encType = ENCRYPTION_NONE;
-    streamType.fields.encSubType = META_GNSS;
-    setType(streamType);
+    setGnssCoords(position->latitude, position->longitude);
 
     data.meta.gnss_data.data_src = GNSS_SOURCE_OPENRTX;
     data.meta.gnss_data.station_type = stationType;
@@ -147,15 +144,6 @@ void LinkSetupFrame::setGnssData(const gps_t *position,
     data.meta.gnss_data.bearing_1 = (position->tmg_true >> 8) & 0x01; // MSB (1 bit)
     data.meta.gnss_data.bearing_2 = position->tmg_true & 0xFF; // Lower 8 bits
 
-    // Encode the coordinates in Q1.24 format, swap the byte order to big
-    // endian as required by M17 specification
-    int32_t lat_encoded = coordToFixedPoint(position->latitude, 90);
-    int32_t lon_encoded = coordToFixedPoint(position->longitude, 180);
-    for(uint8_t i = 0; i < 3; i++) {
-        data.meta.gnss_data.latitude_bytes[i] = *((uint8_t*)&lat_encoded + 2 - i);
-        data.meta.gnss_data.longitude_bytes[i] = *((uint8_t*)&lon_encoded + 2 - i);
-    }
-
     uint16_t speed = (uint16_t)position->speed * 2;
     data.meta.gnss_data.speed_1 = speed >> 4; // MBS
     data.meta.gnss_data.speed_2 = speed & 0x0F; // Lower 4 bits
@@ -163,4 +151,61 @@ void LinkSetupFrame::setGnssData(const gps_t *position,
     // Structure numeric fields that need offset and steps
     uint16_t alt = (uint16_t)1000 + position->altitude * 2;
     data.meta.gnss_data.altitude = __builtin_bswap16(alt);
+}
+
+void LinkSetupFrame::setGnssPosition(const int32_t lat, const int32_t lon,
+                                     const GNSSStationType stationType)
+{
+    setGnssCoords(lat, lon);
+
+    data.meta.gnss_data.data_src     = GNSS_SOURCE_OPENRTX;
+    data.meta.gnss_data.station_type = stationType;
+    data.meta.gnss_data.coords_valid = 1;
+    data.meta.gnss_data.radius_valid = 1;
+    data.meta.gnss_data.radius       = GNSS_RADIUS_MAX;
+}
+
+bool LinkSetupFrame::getGnssPosition(int32_t &lat, int32_t &lon) const
+{
+    // NOTE: M17 fields are big-endian, we need to swap bytes
+    streamType_t type = data.type;
+    type.value = __builtin_bswap16(type.value);
+
+    if ((type.fields.encType != ENCRYPTION_NONE)
+        || (type.fields.encSubType != META_GNSS)
+        || (data.meta.gnss_data.coords_valid == 0))
+        return false;
+
+    // 24 bit, big endian, two's complement values
+    const uint8_t *latBytes = (const uint8_t *)data.meta.gnss_data.latitude_bytes;
+    const uint8_t *lonBytes = (const uint8_t *)data.meta.gnss_data.longitude_bytes;
+    int32_t rawLat = (latBytes[0] << 16) | (latBytes[1] << 8) | latBytes[2];
+    int32_t rawLon = (lonBytes[0] << 16) | (lonBytes[1] << 8) | lonBytes[2];
+    if (rawLat & 0x800000)
+        rawLat -= 0x1000000;
+    if (rawLon & 0x800000)
+        rawLon -= 0x1000000;
+
+    lat = fixedPointToCoord(rawLat, 90);
+    lon = fixedPointToCoord(rawLon, 180);
+    return true;
+}
+
+void LinkSetupFrame::setGnssCoords(const int32_t lat, const int32_t lon)
+{
+    streamType_t streamType = getType();
+    streamType.fields.encType = ENCRYPTION_NONE;
+    streamType.fields.encSubType = META_GNSS;
+    setType(streamType);
+
+    memset(&data.meta.gnss_data, 0, sizeof(data.meta.gnss_data));
+
+    // Encode the coordinates in Q1.24 format, swap the byte order to big
+    // endian as required by M17 specification
+    int32_t lat_encoded = coordToFixedPoint(lat, 90);
+    int32_t lon_encoded = coordToFixedPoint(lon, 180);
+    for(uint8_t i = 0; i < 3; i++) {
+        data.meta.gnss_data.latitude_bytes[i] = *((uint8_t*)&lat_encoded + 2 - i);
+        data.meta.gnss_data.longitude_bytes[i] = *((uint8_t*)&lon_encoded + 2 - i);
+    }
 }
