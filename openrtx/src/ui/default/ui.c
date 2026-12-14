@@ -65,6 +65,7 @@
 #include "core/bandplan.h"
 #include "core/position.h"
 #include "core/audio_codec.h"
+#include "core/devmem.h"
 #include "hwconfig.h"
 #include "core/voicePromptUtils.h"
 #include "core/beeps.h"
@@ -115,6 +116,9 @@ extern void _ui_drawSettingsReset2Defaults(ui_state_t* ui_state);
 extern void _ui_drawSettingsRadio(ui_state_t* ui_state);
 extern bool _ui_drawMacroMenu(ui_state_t* ui_state);
 extern void _ui_drawMenuChannelSetup(ui_state_t* ui_state);
+#ifdef CONFIG_DEVMEM
+extern void _ui_drawMenuDevmemSave(ui_state_t *ui_state);
+#endif
 extern bool _ui_channelSetupDisabled(const state_t *st, uint8_t index, bool vfo);
 #ifdef CONFIG_M17
 extern void _ui_drawMenuLastHeard(ui_state_t* ui_state);
@@ -228,6 +232,9 @@ const char *channel_setup_items[] =
 #ifdef CONFIG_M17
     "CAN",
     "Meta Txt",
+#endif
+#ifdef CONFIG_DEVMEM
+    "Save to Memory",
 #endif
 };
 
@@ -766,6 +773,11 @@ static bool _ui_channel_valid(channel_t* channel)
 static uint16_t chList[CHANNEL_LIST_MAX];
 static uint16_t chListCount = 0;
 
+static bool _ui_devmemActive()
+{
+    return state.bank_enabled && (state.bank == DEVMEM_BANK);
+}
+
 static int32_t _ui_bankToChannelIndex(int32_t pos)
 {
     if(state.bank_enabled)
@@ -774,12 +786,29 @@ static int32_t _ui_bankToChannelIndex(int32_t pos)
     return pos;
 }
 
+/*
+ * Read the channel at a position of the active bank: a codeplug bank, all
+ * channels or the device memory. An empty device memory slot reads as an
+ * unusable (all zero) channel.
+ */
+static int _ui_readBankChannel(channel_t *channel, int32_t pos)
+{
+    if(_ui_devmemActive())
+        return devmem_read(pos, channel);
+
+    return cps_readChannel(channel, _ui_bankToChannelIndex(pos));
+}
+
 static void _ui_buildChannelList()
 {
     int32_t count = CHANNEL_TABLE_MAX;
     chListCount   = 0;
 
-    if(state.bank_enabled)
+    if(_ui_devmemActive())
+    {
+        count = DEVMEM_SLOTS;
+    }
+    else if(state.bank_enabled)
     {
         bankHdr_t bank = { 0 };
         if(cps_readBankHeader(&bank, state.bank) == -1)
@@ -791,7 +820,7 @@ static void _ui_buildChannelList()
     for(int32_t i = 0; (i < count) && (chListCount < CHANNEL_LIST_MAX); i++)
     {
         channel_t channel;
-        if(cps_readChannel(&channel, _ui_bankToChannelIndex(i)) == -1)
+        if(_ui_readBankChannel(&channel, i) == -1)
         {
             // The channel table ends at the first empty entry
             if(state.bank_enabled == false)
@@ -805,6 +834,60 @@ static void _ui_buildChannelList()
     }
 }
 
+/*
+ * Bank list menu: "All channels", the codeplug banks and, last, the device
+ * memory. The number of codeplug banks is counted when the list is opened.
+ */
+static uint16_t bankCount = 0;
+
+static void _ui_countBanks()
+{
+    bankHdr_t bank;
+
+    bankCount = 0;
+    while((bankCount < 250) && (cps_readBankHeader(&bank, bankCount) != -1))
+        bankCount++;
+}
+
+// List position of the last entry of the bank list
+static uint16_t _ui_bankListLast()
+{
+#ifdef CONFIG_DEVMEM
+    return bankCount + 1;
+#else
+    return bankCount;
+#endif
+}
+
+int _ui_bankListName(char *buf, uint8_t max_len, uint8_t index)
+{
+    if(index == 0)
+    {
+        sniprintf(buf, max_len, "%s", currentLanguage->allChannels);
+        return 0;
+    }
+
+    if(index <= bankCount)
+    {
+        bankHdr_t bank;
+        if(cps_readBankHeader(&bank, index - 1) == -1)
+            return -1;
+
+        sniprintf(buf, max_len, "%s", bank.name);
+        return 0;
+    }
+
+#ifdef CONFIG_DEVMEM
+    if(index == (bankCount + 1))
+    {
+        sniprintf(buf, max_len, "Device Memory");
+        return 0;
+    }
+#endif
+
+    return -1;
+}
+
 int _ui_channelListName(char *buf, uint8_t max_len, uint8_t index)
 {
     channel_t channel;
@@ -812,7 +895,7 @@ int _ui_channelListName(char *buf, uint8_t max_len, uint8_t index)
     if(index >= chListCount)
         return -1;
 
-    if(cps_readChannel(&channel, _ui_bankToChannelIndex(chList[index])) == -1)
+    if(_ui_readBankChannel(&channel, chList[index]) == -1)
         return -1;
 
     sniprintf(buf, max_len, "%s", channel.name);
@@ -838,25 +921,39 @@ static int _ui_fsm_loadChannel(int16_t channel_index, bool *sync_rtx)
 {
     channel_t channel;
     int32_t selected_channel = channel_index;
-    // If a bank is active, get index from current bank
-    if(state.bank_enabled)
+    int result;
+    // Device memory: the index is the slot number
+    if(_ui_devmemActive())
     {
-        bankHdr_t bank = { 0 };
-        cps_readBankHeader(&bank, state.bank);
-        if((channel_index < 0) || (channel_index >= bank.ch_count))
+        if(channel_index < 0)
             return -1;
-        channel_index = cps_readBankData(state.bank, channel_index);
-    }
 
-    int result = cps_readChannel(&channel, channel_index);
+        result = devmem_read(channel_index, &channel);
+    }
+    else
+    {
+        // If a bank is active, get index from current bank
+        if(state.bank_enabled)
+        {
+            bankHdr_t bank = { 0 };
+            cps_readBankHeader(&bank, state.bank);
+            if((channel_index < 0) || (channel_index >= bank.ch_count))
+                return -1;
+            channel_index = cps_readBankData(state.bank, channel_index);
+        }
+
+        result = cps_readChannel(&channel, channel_index);
+    }
     // Read successful and channel is valid
     if((result != -1) && _ui_channel_valid(&channel))
     {
         // Set new channel index
         state.channel_index = selected_channel;
-        // Codeplug channels carry no M17 meta text, keep the current one
-        strncpy(channel.M17_meta_text, state.channel.M17_meta_text,
-                sizeof(channel.M17_meta_text));
+        // Codeplug channels carry no M17 meta text, keep the current one.
+        // Device memory channels keep the one saved with them, if any.
+        if((_ui_devmemActive() == false) || (channel.M17_meta_text[0] == '\0'))
+            strncpy(channel.M17_meta_text, state.channel.M17_meta_text,
+                    sizeof(channel.M17_meta_text));
 #ifdef CONFIG_M17
         strncpy(m17ChannelDest, channel.m17_dest, sizeof(m17ChannelDest));
 #endif
@@ -1071,6 +1168,43 @@ static void _ui_fsm_stepChannel(const int8_t dir, bool *sync_rtx)
             return;
     }
 }
+
+#ifdef CONFIG_DEVMEM
+/*
+ * Switch to the device memory bank, on its first stored channel. Nothing
+ * changes if no channel is stored there yet.
+ */
+static void _ui_fsm_openDevmem(bool *sync_rtx)
+{
+    const bool     prevEnabled = state.bank_enabled;
+    const uint16_t prevBank    = state.bank;
+    const int16_t  prevIndex   = state.channel_index;
+    const channel_t prevCh     = state.channel;
+
+    state.bank_enabled = true;
+    state.bank         = DEVMEM_BANK;
+
+    for(int16_t slot = 0; slot < DEVMEM_SLOTS; slot++)
+    {
+        state.channel_index = -1;
+        if((_ui_fsm_loadChannel(slot, sync_rtx) != -1)
+           && (state.channel_index == slot))
+        {
+            if(ui_state.last_main_state == MAIN_VFO)
+                state.vfo_channel = prevCh;
+
+            state.ui_screen = MAIN_MEM;
+            return;
+        }
+    }
+
+    // Empty device memory: stay where we were
+    state.bank_enabled  = prevEnabled;
+    state.bank          = prevBank;
+    state.channel_index = prevIndex;
+}
+
+#endif
 
 static void _ui_fsm_confirmVFOInput(bool *sync_rtx)
 {
@@ -2406,6 +2540,107 @@ static void _ui_fsmMetaTextEdit(const kbd_msg_t msg, bool *f1Handled)
 }
 #endif
 
+#ifdef CONFIG_DEVMEM
+/*
+ * Saving the channel in use to the device memory: list of the slots, Enter
+ * asks for a name and saves, '#' clears a slot, Esc goes back to the channel
+ * setup.
+ */
+int _ui_devmemSlotName(char *buf, uint8_t max_len, uint8_t index)
+{
+    channel_t channel;
+
+    if(index >= DEVMEM_SLOTS)
+        return -1;
+
+    if(devmem_read(index, &channel) == 0)
+        sniprintf(buf, max_len, "%02d %s", index + 1, channel.name);
+    else
+        sniprintf(buf, max_len, "%02d -", index + 1);
+
+    return 0;
+}
+
+static void _ui_devmemDefaultName(char *buf, size_t len)
+{
+    const freq_t f = state.channel.rx_frequency;
+    const char *mode = (state.channel.mode == OPMODE_M17) ? "M17" : "FM";
+
+    sniprintf(buf, len, "%lu.%04lu %s", (unsigned long) (f / 1000000),
+              (unsigned long) ((f % 1000000) / 100), mode);
+}
+
+static void _ui_fsmDevmemSave(const kbd_msg_t msg)
+{
+    if(ui_state.edit_mode)
+    {
+        if(msg.keys & KEY_ENTER)
+        {
+            channel_t channel = state.channel;
+
+            _ui_textInputConfirm(ui_state.new_mem_name);
+            // An empty name gives frequency and mode
+            if((ui_state.new_mem_name[0] == '_')
+               || (ui_state.new_mem_name[0] == '\0'))
+                _ui_devmemDefaultName(ui_state.new_mem_name,
+                                      sizeof(ui_state.new_mem_name));
+
+            memset(channel.name, 0, sizeof(channel.name));
+            strncpy(channel.name, ui_state.new_mem_name,
+                    sizeof(ui_state.new_mem_name) - 1);
+            // Reverse is not part of a stored channel
+            if(state.reverse)
+            {
+                channel.rx_frequency = state.channel.tx_frequency;
+                channel.tx_frequency = state.channel.rx_frequency;
+            }
+
+            if(devmem_write(ui_state.menu_selected, &channel) == 0)
+                vp_beep(BEEP_KEY_GENERIC, LONG_BEEP);
+
+            ui_state.edit_mode = false;
+        }
+        else if(msg.keys & KEY_ESC)
+        {
+            ui_state.edit_mode = false;
+        }
+        else if(msg.keys & KEY_UP || msg.keys & KEY_DOWN ||
+                msg.keys & KEY_LEFT || msg.keys & KEY_RIGHT)
+        {
+            _ui_textInputDel(ui_state.new_mem_name);
+        }
+        else if(input_isCharPressed(msg))
+        {
+            _ui_textInputKeypad(ui_state.new_mem_name,
+                                sizeof(ui_state.new_mem_name) - 1, msg, false);
+        }
+
+        return;
+    }
+
+    if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
+        _ui_menuUp(DEVMEM_SLOTS);
+    else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
+        _ui_menuDown(DEVMEM_SLOTS);
+    else if(msg.keys & KEY_ENTER)
+    {
+        ui_state.edit_mode = true;
+        _ui_textInputReset(ui_state.new_mem_name,
+                           sizeof(ui_state.new_mem_name));
+    }
+    else if(msg.keys & KEY_HASH)
+    {
+        devmem_write(ui_state.menu_selected, NULL);
+    }
+    else if(msg.keys & KEY_ESC)
+    {
+        ui_state.menu_selected = CH_SAVE_MEM;
+        state.ui_screen        = MENU_CHANNEL_SETUP;
+    }
+
+}
+#endif
+
 /*
  * Channel setup menu: settings of the channel in use, VFO or memory. Entries
  * that do not apply to the current mode are greyed out and cannot be changed.
@@ -2506,6 +2741,33 @@ static void _ui_fsmChannelSetup(const kbd_msg_t msg, bool *sync_rtx,
     {
         if(_ui_channelSetupDisabled(&state, selected, ui_state.last_main_state == MAIN_VFO))
             return;
+
+#ifdef CONFIG_DEVMEM
+        // Save to memory: pick the slot, the one in use or the first free
+        if(selected == CH_SAVE_MEM)
+        {
+            uint8_t slot = 0;
+            if(_ui_devmemActive() && (state.channel_index >= 0)
+               && (state.channel_index < DEVMEM_SLOTS))
+            {
+                slot = state.channel_index;
+            }
+            else
+            {
+                channel_t channel;
+                for(slot = 0; slot < (DEVMEM_SLOTS - 1); slot++)
+                {
+                    if(devmem_read(slot, &channel) != 0)
+                        break;
+                }
+            }
+
+            ui_state.menu_selected = slot;
+            ui_state.edit_mode     = false;
+            state.ui_screen        = MENU_DEVMEM_SAVE;
+            return;
+        }
+#endif
 
         ui_state.edit_mode      = true;
         ui_state.input_position = 0;
@@ -3187,6 +3449,7 @@ void ui_updateFSM(bool *sync_rtx)
                             break;
 #endif
                         case M_BANK:
+                            _ui_countBanks();
                             state.ui_screen = MENU_BANK;
                             break;
                         case M_CHANNEL:
@@ -3235,11 +3498,11 @@ void ui_updateFSM(bool *sync_rtx)
                 {
                     if(state.ui_screen == MENU_BANK)
                     {
-                        bankHdr_t bank;
-                        // manu_selected is 0-based
+                        // menu_selected is 0-based
                         // bank 0 means "All Channel" mode
                         // banks (1, n) are mapped to banks (0, n-1)
-                        if(cps_readBankHeader(&bank, ui_state.menu_selected) != -1)
+                        // n + 1 is the device memory
+                        if(ui_state.menu_selected < _ui_bankListLast())
                             ui_state.menu_selected += 1;
                     }
                     else if(state.ui_screen == MENU_CHANNEL)
@@ -3262,6 +3525,14 @@ void ui_updateFSM(bool *sync_rtx)
                 }
                 else if(msg.keys & KEY_ENTER)
                 {
+#ifdef CONFIG_DEVMEM
+                    if((state.ui_screen == MENU_BANK)
+                       && (ui_state.menu_selected == (bankCount + 1)))
+                    {
+                        _ui_fsm_openDevmem(sync_rtx);
+                    }
+                    else
+#endif
                     if(state.ui_screen == MENU_BANK)
                     {
                         bankHdr_t newbank;
@@ -3668,6 +3939,11 @@ void ui_updateFSM(bool *sync_rtx)
             case MENU_CHANNEL_SETUP:
                 _ui_fsmChannelSetup(msg, sync_rtx, &f1Handled);
                 break;
+#ifdef CONFIG_DEVMEM
+            case MENU_DEVMEM_SAVE:
+                _ui_fsmDevmemSave(msg);
+                break;
+#endif
 #ifdef CONFIG_M17
             // Recently heard M17 stations, enter sets the destination
             case MENU_LAST_HEARD:
@@ -4052,6 +4328,11 @@ bool ui_updateGUI()
         case MENU_CHANNEL_SETUP:
             _ui_drawMenuChannelSetup(&ui_state);
             break;
+#ifdef CONFIG_DEVMEM
+        case MENU_DEVMEM_SAVE:
+            _ui_drawMenuDevmemSave(&ui_state);
+            break;
+#endif
 #ifdef CONFIG_M17
         // Recently heard M17 stations
         case MENU_LAST_HEARD:

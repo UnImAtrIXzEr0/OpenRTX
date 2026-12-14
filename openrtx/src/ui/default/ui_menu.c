@@ -596,6 +596,11 @@ int _ui_getChannelSetupValueName(char *buf, uint8_t max_len, uint8_t index)
                           (ch->M17_meta_text[0] != '\0') ? ch->M17_meta_text : "-");
             break;
 #endif
+#ifdef CONFIG_DEVMEM
+        case CH_SAVE_MEM:
+            buf[0] = '\0';
+            break;
+#endif
     }
 
     return 0;
@@ -850,23 +855,8 @@ int _ui_getInfoValueName(char *buf, uint8_t max_len, uint8_t index)
     return 0;
 }
 
-int _ui_getBankName(char *buf, uint8_t max_len, uint8_t index)
-{
-    int result = 0;
-    // First bank "All channels" is not read from flash
-    if(index == 0)
-    {
-        strncpy(buf, currentLanguage->allChannels, max_len);
-    }
-    else
-    {
-        bankHdr_t bank;
-        result = cps_readBankHeader(&bank, index - 1);
-        if(result != -1)
-            sniprintf(buf, max_len, "%s", bank.name);
-    }
-    return result;
-}
+// Bank list with the device memory as last entry, see ui.c
+extern int _ui_bankListName(char *buf, uint8_t max_len, uint8_t index);
 
 // Channel list without unusable (e.g. DMR) channels, see ui.c
 extern int _ui_channelListName(char *buf, uint8_t max_len, uint8_t index);
@@ -906,7 +896,7 @@ void _ui_drawMenuBank(ui_state_t* ui_state)
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
               color_white, currentLanguage->banks);
     // Print bank entries
-    _ui_drawMenuList(ui_state->menu_selected, _ui_getBankName);
+    _ui_drawMenuList(ui_state->menu_selected, _ui_bankListName);
 }
 
 void _ui_drawMenuChannel(ui_state_t* ui_state)
@@ -1441,6 +1431,46 @@ static void _ui_drawMetaTextInput(ui_state_t *ui_state)
     gfx_printBufferClipped(text_start, layout.message_font, TEXT_ALIGN_LEFT,
                            color_white, ui_state->new_meta_text, max_x,
                            clip_top, clip_bot);
+}
+#endif
+
+#ifdef CONFIG_DEVMEM
+extern int _ui_devmemSlotName(char *buf, uint8_t max_len, uint8_t index);
+
+/*
+ * Device memory slots for saving the channel in use, and the name input of
+ * the selected one.
+ */
+void _ui_drawMenuDevmemSave(ui_state_t *ui_state)
+{
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "Save to Memory");
+
+    if(ui_state->edit_mode)
+    {
+        uint16_t rect_width  = CONFIG_SCREEN_WIDTH - (layout.horizontal_pad * 2);
+        uint16_t rect_height = (CONFIG_SCREEN_HEIGHT - (layout.top_h + layout.bottom_h))/2;
+        point_t rect_origin  = {(CONFIG_SCREEN_WIDTH - rect_width) / 2,
+                                (CONFIG_SCREEN_HEIGHT - rect_height) / 2};
+        char title[16];
+
+        sniprintf(title, sizeof(title), "Name, slot %02d",
+                  ui_state->menu_selected + 1);
+        gfx_printLine(1, 4, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                      layout.horizontal_pad, layout.menu_font, TEXT_ALIGN_LEFT,
+                      color_white, title);
+        gfx_drawRect(rect_origin, rect_width, rect_height, color_white, false);
+        gfx_printLine(1, 1, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                      layout.horizontal_pad, layout.menu_font,
+                      TEXT_ALIGN_CENTER, color_white, ui_state->new_mem_name);
+        gfx_printLine(4, 4, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                      layout.horizontal_pad, layout.bottom_font,
+                      TEXT_ALIGN_CENTER, color_white, "Empty: freq + mode");
+        return;
+    }
+
+    _ui_drawMenuList(ui_state->menu_selected, _ui_devmemSlotName);
 }
 #endif
 

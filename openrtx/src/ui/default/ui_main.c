@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include "ui/ui_default.h"
+#include "core/devmem.h"
 #include <string.h>
 #include "ui/ui_strings.h"
 #include "core/utils.h"
@@ -133,6 +134,16 @@ void _ui_drawMainTop(ui_state_t * ui_state)
 
 void _ui_drawBankChannel()
 {
+#ifdef CONFIG_DEVMEM
+    // Device memory: slot number and name
+    if(last_state.bank_enabled && (last_state.bank == DEVMEM_BANK))
+    {
+        gfx_print(layout.line1_pos, layout.line1_font, TEXT_ALIGN_CENTER,
+                  color_white, "Mem %02d: %.12s",
+                  last_state.channel_index + 1, last_state.channel.name);
+        return;
+    }
+#endif
     // Print Bank number, channel number and Channel name
     uint16_t b = (last_state.bank_enabled) ? last_state.bank : 0;
     gfx_print(layout.line1_pos, layout.line1_font, TEXT_ALIGN_CENTER,

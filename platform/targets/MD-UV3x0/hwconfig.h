@@ -93,4 +93,9 @@ extern const struct Adc adc1;
 /* DTMF send and receive in FM mode */
 #define CONFIG_DTMF
 
+/* Channels saved on the radio: 64 slots in 3 flash sectors from this address,
+ * at the end of the (unused) DMR user database area */
+#define CONFIG_DEVMEM
+#define CONFIG_DEVMEM_ADDR 0xFA0000
+
 #endif /* HWCONFIG_H */

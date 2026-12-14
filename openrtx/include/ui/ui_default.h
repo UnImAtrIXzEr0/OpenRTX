@@ -60,6 +60,7 @@ enum uiScreen
     MESSAGES_LIST,
     MESSAGES_DETAIL,
     MESSAGES_COMPOSE,
+    MENU_DEVMEM_SAVE,
 };
 
 enum SetRxTx
@@ -178,6 +179,9 @@ enum channelSetupItems
     CH_M17_CAN,
     CH_M17_METATEXT,
 #endif
+#ifdef CONFIG_DEVMEM
+    CH_SAVE_MEM,
+#endif
 };
 
 enum settingsM17Items
@@ -283,6 +287,10 @@ typedef struct ui_state_t
     char new_dtmf[DTMF_SEQ_LEN + 1];
     char dtmf_rx_shown[17];
     long long dtmf_rx_tick;
+#endif
+#ifdef CONFIG_DEVMEM
+    // Name of the channel being saved to the device memory
+    char new_mem_name[17];
 #endif
     freq_t new_offset;          // Offset being typed, in kHz
     bool   new_offset_neg;      // Direction of the offset being typed
