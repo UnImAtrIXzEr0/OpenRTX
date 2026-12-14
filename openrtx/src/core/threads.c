@@ -97,6 +97,13 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.txTone      = ctcss_tone[state.channel.fm.txTone];
             rtx_cfg.toneEn      = state.tone_enabled;
 
+            // Monitor: squelch and CTCSS decode open while it is active
+            if(state.monitor)
+            {
+                rtx_cfg.sqlLevel = 0;
+                rtx_cfg.rxToneEn = 0;
+            }
+
             // Hard channel TX lockout: rx-only channels block all transmission.
             // PTT gate: additionally blocked when the UI is outside VFO/MEM screens.
             rtx_cfg.txDisable  = state.channel.rx_only;
