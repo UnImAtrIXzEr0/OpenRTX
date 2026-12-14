@@ -2439,6 +2439,15 @@ void ui_updateFSM(bool *sync_rtx)
                     _ui_menuUp(settings_radio_num);
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                     _ui_menuDown(settings_radio_num);
+                else if((msg.keys & KEY_ENTER)
+                        && (state.settings.autoShift != AUTO_SHIFT_OFF)
+                        && (ui_state.last_main_state == MAIN_VFO)
+                        && ((ui_state.menu_selected == R_OFFSET)
+                            || (ui_state.menu_selected == R_DIRECTION)))
+                {
+                    // Offset and direction are set by the band plan, they
+                    // are shown greyed out and cannot be edited
+                }
                 else if(msg.keys & KEY_ENTER) {
                     ui_state.edit_mode = true;
                     // If we are entering R_OFFSET clear temp offset, start
