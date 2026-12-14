@@ -1,0 +1,4 @@
+deafd9a8a6ece66b54ea93c6a4948498  mmdvm_hs_dual_hat_m17slicer59.bin
+0975ba904569aa642ba2974890f32364  mmdvm_hs_dual_hat_m17slicer65.bin
+078fec03d198ac9d44a0dfd1300c2efa  mmdvm_hs_dual_hat_m17slicer71.bin
+51b225d272e17f6176b94b556f9cb588  mmdvm_hs_dual_hat_m17slicer77.bin
