@@ -17,3 +17,8 @@ Not for general use; this branch only carries the files.
 Round 2 (fine tuning around the best result, 71):
 * `m17slicer68`, `m17slicer74`: slicer threshold 68 / 74, post demodulator bandwidth unchanged (7).
 * `m17s71pbw5`, `m17s71pbw10`: slicer 71 with `ADF7021_POST_BW_M17` 5 / 10 (upstream 7, also marked "Test").
+
+Round 3 (all with slicer 71):
+* `m17s71afc`: `ADF7021_ENABLE_4FSK_AFC` (AFC for DMR, YSF, P25, NXDN and M17; upstream calls it experimental).
+* `m17s71lin`: `AD7021_GAIN_AUTO_LIN` (AGC with high LNA linearity) instead of `AD7021_GAIN_AUTO`.
+* `m17s71afclin`: both.
