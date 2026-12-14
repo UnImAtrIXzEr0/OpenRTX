@@ -150,6 +150,10 @@ const char* _ui_getToneEnabledString(bool tone_tx_enable, bool tone_rx_enable,
  * readable for a while after the transmission ends.
  */
 #define M17_LAST_HEARD_HOLD_MS 10000
+// Time the remote position and the meta text or route each stay on screen
+#define M17_POSITION_TURN_MS   3000
+// Below this distance, in metres, no direction is shown
+#define M17_POSITION_NO_DIR_M  100
 
 static struct
 {
@@ -295,6 +299,10 @@ static void _ui_m17RemotePosition(char *buf, size_t len)
     const char *dir   = position_compassPoint(brg);
     const char *tilde = approx ? "~" : "";
 
+    // Closer than the position accuracy: no meaningful direction
+    if(dist < M17_POSITION_NO_DIR_M)
+        dir = "";
+
     if(dist < 10000)
         sniprintf(buf, len, "%s%u.%u km %s", tilde,
                   (unsigned int) (dist / 1000),
@@ -345,13 +353,6 @@ static void _ui_drawM17RxInfo(ui_state_t *ui_state)
     point_t pos = layout.line1_pos;
     gfx_print(pos, layout.line1_font, TEXT_ALIGN_LEFT, label, "FROM");
 
-    if(m17LastHeard.gnss_valid)
-    {
-        char where[16];
-        _ui_m17RemotePosition(where, sizeof(where));
-        gfx_print(pos, layout.line1_font, TEXT_ALIGN_CENTER, label, "%s",
-                  where);
-    }
 
     if(m17RxLive)
     {
@@ -375,7 +376,20 @@ static void _ui_drawM17RxInfo(ui_state_t *ui_state)
     _ui_m17PrintFit(pos, layout.line3_font, color_white, line);
 
     pos.y = layout.line4_pos.y - 3;
-    if(m17LastHeard.meta_text[0] != '\0')
+
+    // The remote position shares the last line with the meta text or the
+    // route, taking turns with them
+    bool hasRoute = (m17LastHeard.meta_text[0] != '\0')
+                    || (m17LastHeard.link[0] != '\0')
+                    || (m17LastHeard.refl[0] != '\0');
+    bool posTurn  = ((getTick() / M17_POSITION_TURN_MS) % 2) == 0;
+    if(m17LastHeard.gnss_valid && ((hasRoute == false) || posTurn))
+    {
+        char where[16];
+        _ui_m17RemotePosition(where, sizeof(where));
+        _ui_m17PrintFit(pos, layout.line4_font, label, where);
+    }
+    else if(m17LastHeard.meta_text[0] != '\0')
     {
         _ui_drawM17MetaText(ui_state, pos, layout.line4_font);
     }
