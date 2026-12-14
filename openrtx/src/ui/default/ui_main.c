@@ -81,12 +81,12 @@ void _ui_drawMainBackground()
  * Repeater shift label for the top bar, e.g. "-7.6M" (MHz) or "+600k" (kHz), drawn in
  * colour at the given position. Nothing is drawn for simplex.
  */
-static void _ui_drawShiftLabel(point_t pos)
+static bool _ui_formatShiftLabel(char *out, size_t outLen)
 {
     freq_t rx = last_state.channel.rx_frequency;
     freq_t tx = last_state.channel.tx_frequency;
     if(tx == rx)
-        return;
+        return false;
 
     // Reverse: listening on the TX frequency, the shift is the other way
     if(last_state.reverse)
@@ -122,8 +122,17 @@ static void _ui_drawShiftLabel(point_t pos)
     if((len > 2) && (buf[len - 2] == '.') && (buf[len - 1] == '0'))
         buf[len - 2] = '\0';
 
-    gfx_print(pos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, yellow_fab413,
-              "%s%s%c", last_state.reverse ? "R" : "", buf, prefix);
+    sniprintf(out, outLen, "%s%s%c", last_state.reverse ? "R" : "", buf,
+              prefix);
+    return true;
+}
+
+static void _ui_drawShiftLabel(point_t pos)
+{
+    char label[20];
+    if(_ui_formatShiftLabel(label, sizeof(label)))
+        gfx_print(pos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, yellow_fab413, "%s",
+                  label);
 }
 
 extern bool _ui_scanStatus(bool *holding);
@@ -132,8 +141,108 @@ extern bool _ui_scanStatus(bool *holding);
 static point_t _ui_drawStateLabel(point_t pos);
 #endif
 
+#ifdef UI_MAIN_CALM
+/*
+ * Top bar of the calm main screen, laid out from both ends so that nothing
+ * overlaps: state, status icons and repeater shift from the left, battery
+ * and clock (or the scan state) from the right. The clock gives way when
+ * the left side needs its room.
+ *
+ *   M17 -9.4M          22:44 [bat]
+ */
+static void _ui_drawCalmTop(ui_state_t *ui_state)
+{
+    // Battery, right end
+    uint16_t right = CONFIG_SCREEN_WIDTH - layout.horizontal_pad;
+#ifdef CONFIG_BAT_NONE
+    char volt[8];
+    sniprintf(volt, sizeof(volt), "%u.%uV", last_state.v_bat / 1000,
+              (last_state.v_bat % 1000) / 100);
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_RIGHT, color_white,
+              "%s", volt);
+    right -= gfx_getTextWidth(layout.top_font, volt);
+#else
+    if(last_state.settings.showBatteryIcon)
+    {
+        uint16_t bat_width  = CONFIG_SCREEN_WIDTH / 9;
+        uint16_t bat_height = layout.top_h - (layout.status_v_pad * 2);
+        point_t  bat_pos    = {right - bat_width, layout.status_v_pad};
+        gfx_drawBattery(bat_pos, bat_width, bat_height, last_state.charge);
+        right -= bat_width;
+    }
+    else
+    {
+        char pct[8];
+        sniprintf(pct, sizeof(pct), "%d%%", last_state.charge);
+        point_t bat_pos = {layout.top_pos.x, layout.top_pos.y - 2};
+        gfx_print(bat_pos, FONT_SIZE_6PT, TEXT_ALIGN_RIGHT, color_white, "%s",
+                  pct);
+        right -= gfx_getTextWidth(FONT_SIZE_6PT, pct);
+    }
+#endif
+    right -= 6;
+
+    // State and status icons, left end
+    point_t pos = _ui_drawStateLabel(layout.top_pos);
+    if(ui_state->input_locked == true)
+        pos = gfx_drawSymbol(pos, layout.top_symbol_size, TEXT_ALIGN_LEFT,
+                             color_white, SYMBOL_LOCK);
+#ifdef CONFIG_MESSAGES
+    if(messages_countUnread() > 0)
+        pos = gfx_drawSymbol(pos, layout.top_symbol_size, TEXT_ALIGN_LEFT,
+                             color_white, SYMBOL_MAIL);
+#endif
+
+    // Repeater shift; not while transmitting, the TX frequency is on screen
+    char shift[20];
+    if((rtx_getStatus()->opStatus != TX)
+       && _ui_formatShiftLabel(shift, sizeof(shift)))
+    {
+        point_t shiftPos = {pos.x + 2, pos.y - 2};
+        gfx_print(shiftPos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, yellow_fab413,
+                  "%s", shift);
+        pos.x = shiftPos.x + gfx_getTextWidth(FONT_SIZE_6PT, shift);
+    }
+    uint16_t left = pos.x + 6;
+
+    // Scan state or clock, right-aligned before the battery, if it fits
+    char    text[12] = "";
+    color_t color    = color_white;
+    bool    scanHold = false;
+    if(_ui_scanStatus(&scanHold))
+    {
+        sniprintf(text, sizeof(text), "%s", scanHold ? "Scan hold" : "Scan");
+        color = yellow_fab413;
+    }
+#ifdef CONFIG_RTC
+    else
+    {
+        datetime_t t = utcToLocalTime(last_state.time,
+                                      last_state.settings.utc_timezone);
+        sniprintf(text, sizeof(text), "%02d:%02d", t.hour, t.minute);
+    }
+#endif
+    // A long scan label steps down to just "Scan"
+    if(scanHold && (right < left + gfx_getTextWidth(layout.top_font, text)))
+        sniprintf(text, sizeof(text), "Scan");
+
+    uint16_t width = gfx_getTextWidth(layout.top_font, text);
+    if((text[0] != '\0') && (right >= left + width))
+    {
+        point_t textPos = {right - width, layout.top_pos.y};
+        gfx_print(textPos, layout.top_font, TEXT_ALIGN_LEFT, color, "%s",
+                  text);
+    }
+}
+#endif
+
 void _ui_drawMainTop(ui_state_t * ui_state)
 {
+#ifdef UI_MAIN_CALM
+    _ui_drawCalmTop(ui_state);
+    return;
+#endif
+
     // A running scan takes the place of the clock
     bool scanHold = false;
     if(_ui_scanStatus(&scanHold))
@@ -147,16 +256,9 @@ void _ui_drawMainTop(ui_state_t * ui_state)
         // Print clock on top bar
         datetime_t local_time = utcToLocalTime(last_state.time,
                                                last_state.settings.utc_timezone);
-#ifdef UI_MAIN_CALM
-        // Hours and minutes leave room for the state and the shift
-        gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-                  color_white, "%02d:%02d", local_time.hour,
-                  local_time.minute);
-#else
         gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
                   color_white, "%02d:%02d:%02d", local_time.hour,
                   local_time.minute, local_time.second);
-#endif
     }
 #endif
     // If the radio has no built-in battery, print input voltage
@@ -179,10 +281,6 @@ void _ui_drawMainTop(ui_state_t * ui_state)
     }
 #endif
     point_t icon_pos = layout.top_pos;
-#ifdef UI_MAIN_CALM
-    // RX, TX or the mode
-    icon_pos = _ui_drawStateLabel(icon_pos);
-#endif
     if (ui_state->input_locked == true)
       icon_pos = gfx_drawSymbol(icon_pos, layout.top_symbol_size,
                                 TEXT_ALIGN_LEFT, color_white, SYMBOL_LOCK);
