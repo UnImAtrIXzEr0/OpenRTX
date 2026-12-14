@@ -158,11 +158,16 @@ subdir('lib/miosix-kernel')
 ##
 ## Current git commit or tag
 ##
-r = run_command('git', 'describe', '--tags', '--dirty', '--always')
-if r.returncode() != 0
-  # it failed
+# safe.directory: the CI build runs as root inside a container on a checkout
+# owned by another user, where git refuses to read the repository otherwise
+# and the version came out empty.
+r = run_command('git', '-c', 'safe.directory=' + meson.project_source_root(),
+                'describe', '--tags', '--dirty', '--always', check : false)
+git_version_str = r.stdout().strip()
+if r.returncode() != 0 or git_version_str == ''
+  git_version_str = 'v' + meson.project_version()
 endif
-git_version  = '"'+r.stdout().strip()+'"'
+git_version  = '"' + git_version_str + '"'
 openrtx_def += {'GIT_VERSION': git_version}
 
 ##

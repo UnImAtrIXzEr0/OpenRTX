@@ -24,6 +24,47 @@ void _ui_drawMainBackground()
     gfx_drawHLine(CONFIG_SCREEN_HEIGHT - layout.bottom_h - 1, layout.hline_h, color_grey);
 }
 
+/**
+ * Repeater shift label for the top bar, e.g. "-7.6M" (MHz) or "+600k" (kHz), drawn in
+ * colour at the given position. Nothing is drawn for simplex.
+ */
+static void _ui_drawShiftLabel(point_t pos)
+{
+    freq_t rx = last_state.channel.rx_frequency;
+    freq_t tx = last_state.channel.tx_frequency;
+    if(tx == rx)
+        return;
+
+    char     sign  = (tx > rx) ? '+' : '-';
+    uint32_t shift = (tx > rx) ? (tx - rx) : (rx - tx);
+    char     buf[16];
+    char     prefix;
+
+    if(shift >= 1000000)
+    {
+        sniprintf(buf, sizeof(buf), "%c%u.%03u", sign,
+                  (unsigned int) (shift / 1000000),
+                  (unsigned int) ((shift % 1000000) / 1000));
+        prefix = 'M';
+    }
+    else
+    {
+        sniprintf(buf, sizeof(buf), "%c%u.%03u", sign,
+                  (unsigned int) (shift / 1000),
+                  (unsigned int) (shift % 1000));
+        prefix = 'k';
+    }
+
+    // "-7.6", "-600": no trailing zeroes and no ".0"
+    stripTrailingZeroes(buf);
+    size_t len = strlen(buf);
+    if((len > 2) && (buf[len - 2] == '.') && (buf[len - 1] == '0'))
+        buf[len - 2] = '\0';
+
+    gfx_print(pos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, yellow_fab413,
+              "%s%c", buf, prefix);
+}
+
 void _ui_drawMainTop(ui_state_t * ui_state)
 {
 #ifdef CONFIG_RTC
@@ -59,9 +100,14 @@ void _ui_drawMainTop(ui_state_t * ui_state)
                                 TEXT_ALIGN_LEFT, color_white, SYMBOL_LOCK);
 #ifdef CONFIG_MESSAGES
     if (messages_countUnread() > 0)
-      gfx_drawSymbol(icon_pos, layout.top_symbol_size, TEXT_ALIGN_LEFT,
-                     color_white, SYMBOL_MAIL);
+      icon_pos = gfx_drawSymbol(icon_pos, layout.top_symbol_size,
+                                TEXT_ALIGN_LEFT, color_white, SYMBOL_MAIL);
 #endif
+    // Repeater shift after the status icons, left of the clock
+    if (icon_pos.x != layout.top_pos.x)
+        icon_pos.x += 2;
+    icon_pos.y -= 2;
+    _ui_drawShiftLabel(icon_pos);
 }
 
 void _ui_drawBankChannel()
@@ -403,21 +449,6 @@ void _ui_drawFrequency()
     gfx_print(small_pos, small_font, TEXT_ALIGN_LEFT,
               color_white, "%s", small_str);
 
-    // Repeater shift indicator left of the frequency, as on most radios
-    freq_t rx = last_state.channel.rx_frequency;
-    freq_t tx = last_state.channel.tx_frequency;
-    if(tx != rx)
-    {
-        const char *sign = (tx > rx) ? "+" : "-";
-        uint16_t sign_width = gfx_getTextWidth(small_font, sign);
-        int16_t  sign_x = start_x - sign_width - 2;
-        if(sign_x < 0)
-            sign_x = 0;
-
-        point_t sign_pos = { (uint16_t) sign_x, layout.line3_large_pos.y };
-        gfx_print(sign_pos, small_font, TEXT_ALIGN_LEFT,
-                  color_white, "%s", sign);
-    }
 }
 
 void _ui_drawVFOMiddleInput(ui_state_t* ui_state)
