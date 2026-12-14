@@ -29,9 +29,15 @@ void eflash_restore();
  * Poll the USB serial port for a host command, without blocking. Commands are
  * single lines terminated by CR or LF:
  *
- *  "ORTX?"        reply "OpenRTX <platform> <version> ORTXSEG1", used by host
- *                 tools to identify the radio.
+ *  "ORTX?"        reply "OpenRTX <platform> <version> ORTXSEG1 [caps]", used
+ *                 by host tools to identify the radio. Capabilities: "FULL"
+ *                 (ORTX-READ-FULL available), "WL" (segmented restores
+ *                 only write the codeplug areas).
  *  "ORTX-READ"    start a flash backup (XMODEM send), like the menu entry.
+ *  "ORTX-READ-FULL" full device backup: like ORTX-READ, but the transfer
+ *                 starts with one 1 kB block holding the SPI flash security
+ *                 registers (calibration data and hardware information,
+ *                 3 x 256 bytes, then 0xFF). Reply "OK FULL". Read only.
  *  "ORTX-WRITE"   start a flash restore (XMODEM receive), like the menu entry.
  *
  * The commands contain no 'C': firmware without this function waits for 'C'

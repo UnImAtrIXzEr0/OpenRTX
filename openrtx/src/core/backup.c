@@ -7,6 +7,7 @@
 #include "core/backup.h"
 #include "core/xmodem.h"
 #include "core/nvmem_device.h"
+#include "core/nvmem_access.h"
 #include "core/state.h"
 #include "rtx/rtx.h"
 #include "interfaces/platform.h"
@@ -41,6 +42,59 @@ static size_t memAddr = 0;
 #define RESTORE_MAX_SEGS 64
 
 static const char SEG_MAGIC[8] = { 'O', 'R', 'T', 'X', 'S', 'E', 'G', '1' };
+
+/*
+ * Flash regions a segmented restore may write. A plain image (no segment
+ * header) is the radio's own full backup and may write everything. On the
+ * MD-UV3x0 and MD-3x0 the segments are limited to the codeplug areas: the
+ * TYT/OpenRTX codeplug and the old DMR contact database. The OpenRTX
+ * settings and VFO at the end of the flash are never written by a segment.
+ */
+struct flashRegion
+{
+    uint32_t start;
+    uint32_t end;   // Exclusive
+};
+
+#if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_MD3x0)
+static const struct flashRegion segAllowed[] =
+{
+    { 0x002000, 0x040000 },     // TYT general settings, zones, lists
+    { 0x110000, 0x1A0000 },     // TYT channels and contacts, RTXC codeplug
+    { 0x200000, 0xFB0000 },     // DMR contact database (cleanup only)
+};
+#else
+static const struct flashRegion segAllowed[] =
+{
+    { 0x000000, 0xFFFFFFFF },
+};
+#endif
+
+static bool segmentAllowed(uint32_t addr, uint32_t len)
+{
+    for(size_t i = 0; i < (sizeof(segAllowed) / sizeof(segAllowed[0])); i++)
+    {
+        if((addr >= segAllowed[i].start) && ((addr + len) <= segAllowed[i].end))
+            return true;
+    }
+
+    return false;
+}
+
+/*
+ * Security registers of the SPI flash, holding the calibration data and the
+ * hardware information on the MD-UV3x0 and MD-3x0 (NVM areas 1 to 3, 256
+ * bytes each). They are read for a full device backup, never written here.
+ */
+#if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_MD3x0)
+#define SECREG_FIRST_AREA 1
+#define SECREG_NUM        3
+#define SECREG_SIZE       256
+#else
+#define SECREG_NUM        0
+#endif
+
+static bool fullDump = false;
 
 static bool     firstBlock;
 static uint32_t numSegs;
@@ -95,7 +149,8 @@ static bool parseSegmentHeader(const uint8_t *ptr, size_t size)
 
         // Reject the whole header on bad segments, nothing gets written
         if(((addr % SECTOR_SIZE) != 0) || ((len % SECTOR_SIZE) != 0) ||
-           ((addr + len) > EFLASH_SIZE) || ((addr + len) < addr))
+           ((addr + len) > EFLASH_SIZE) || ((addr + len) < addr) ||
+           (segmentAllowed(addr, len) == false))
         {
             numSegs = 0;
             return true;
@@ -145,9 +200,48 @@ static void writeDataCallback(uint8_t *ptr, size_t size)
     }
 }
 
+#if SECREG_NUM > 0
+/*
+ * Full device backup: one 1 kB block with the security registers (one after
+ * the other, then 0xFF), followed by the whole flash.
+ */
+static bool secRegsSent;
+
+static int getFullDataCallback(uint8_t *ptr, size_t size)
+{
+    if(secRegsSent)
+        return getDataCallback(ptr, size);
+
+    secRegsSent = true;
+    memset(ptr, 0xFF, size);
+    for(size_t i = 0; i < SECREG_NUM; i++)
+    {
+        if(((i + 1) * SECREG_SIZE) > size)
+            break;
+
+        if(nvm_read(SECREG_FIRST_AREA + i, 0, 0, ptr + (i * SECREG_SIZE),
+                    SECREG_SIZE) < 0)
+            return -1;
+    }
+
+    return 0;
+}
+#endif
+
 void eflash_dump()
 {
     memAddr = 0;
+
+#if SECREG_NUM > 0
+    if(fullDump)
+    {
+        fullDump    = false;
+        secRegsSent = false;
+        xmodem_sendData(1024 + EFLASH_SIZE, getFullDataCallback);
+        return;
+    }
+#endif
+
     xmodem_sendData(EFLASH_SIZE, getDataCallback);
 }
 
@@ -176,6 +270,18 @@ void eflash_restore()
 #define USB_PLATFORM_NAME "unknown"
 #endif
 
+/*
+ * Capabilities listed after the protocol name in the "ORTX?" reply:
+ *  FULL "ORTX-READ-FULL" sends the security registers (calibration,
+ *       hardware info) in front of the flash backup
+ *  WL   segmented restores are limited to the codeplug areas
+ */
+#if SECREG_NUM > 0
+#define USB_CAPABILITIES " FULL WL"
+#else
+#define USB_CAPABILITIES ""
+#endif
+
 static char   usbCmd[24];
 static size_t usbCmdLen = 0;
 
@@ -195,11 +301,16 @@ static void usbHandleCommand(const char *cmd)
 {
     if(strcmp(cmd, "ORTX?") == 0)
     {
-        usbReply("OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1");
+        usbReply("OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1"
+                 USB_CAPABILITIES);
         return;
     }
 
-    bool backup  = (strcmp(cmd, "ORTX-READ") == 0);
+    bool full = false;
+#if SECREG_NUM > 0
+    full = (strcmp(cmd, "ORTX-READ-FULL") == 0);
+#endif
+    bool backup  = (strcmp(cmd, "ORTX-READ") == 0) || full;
     bool restore = (strcmp(cmd, "ORTX-WRITE") == 0);
     if((backup == false) && (restore == false))
         return;
@@ -210,7 +321,8 @@ static void usbHandleCommand(const char *cmd)
         return;
     }
 
-    usbReply(backup ? "OK BACKUP" : "OK RESTORE");
+    usbReply(full ? "OK FULL" : (backup ? "OK BACKUP" : "OK RESTORE"));
+    fullDump        = full;
     state.devStatus = DATATRANSFER;
     if(backup)
         state.backup_eflash = true;
