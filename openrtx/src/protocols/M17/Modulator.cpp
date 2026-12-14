@@ -152,20 +152,6 @@ void Modulator::sendFrame(const frame_t& frame)
     sendBaseband();
 }
 
-void Modulator::sendCalibration()
-{
-    for(size_t i = 0; i < symbols.size(); i += 4)
-    {
-        symbols[i]     = +3;
-        symbols[i + 1] = +3;
-        symbols[i + 2] = -3;
-        symbols[i + 3] = -3;
-    }
-
-    symbolsToBaseband();
-    sendBaseband();
-}
-
 void Modulator::stop()
 {
     if(txRunning == false)

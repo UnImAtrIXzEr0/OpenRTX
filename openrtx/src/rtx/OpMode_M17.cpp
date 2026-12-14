@@ -50,7 +50,7 @@ OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     extendedCall(false), invertTxPhase(false), invertRxPhase(false),
     txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txGlitchTicks(0),
-    txClipTicks(0), txTest(0), rxUnderruns(0), rxDroppedFrames(0),
+    txClipTicks(0), rxUnderruns(0), rxDroppedFrames(0),
     rxGlitchTicks(0), currRxPkt(nullptr), currTxPkt(nullptr)
 {
 }
@@ -452,33 +452,6 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
     }
 }
 
-/*
- * TX test modes, selected by setting the channel M17 meta text, for hardware
- * diagnostics:
- * - "TESTMUTE": the mic is still sampled and encoded, but every voice frame
- *   sent is codec2 3200 silence. A chirp still heard at the receiver then
- *   does not come from the mic path (audio, RF pickup into the mic wiring).
- * - "TESTCAL": after the preamble, send the M17 deviation calibration
- *   pattern instead of LSF and stream frames, for as long as PTT is held: a
- *   1.2kHz tone with 3394Hz peak deviation, to measure deviation and
- *   frequency error with a receiver or SDR.
- */
-enum { TX_TEST_NONE = 0, TX_TEST_MUTE = 1, TX_TEST_CAL = 2 };
-
-static uint8_t txTestMode(const char *metaText)
-{
-    if (strcmp(metaText, "TESTMUTE") == 0)
-        return TX_TEST_MUTE;
-    if (strcmp(metaText, "TESTCAL") == 0)
-        return TX_TEST_CAL;
-
-    return TX_TEST_NONE;
-}
-
-// Codec2 3200 frame encoding 20ms of silence, as the encoder settles on it
-static const uint8_t silenceFrame[8] = { 0x01, 0x00, 0x09, 0x43,
-                                         0x9C, 0xE4, 0x21, 0x08 };
-
 void OpMode_M17::txState(rtxStatus_t *const status)
 {
     frame_t m17Frame;
@@ -530,9 +503,7 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         radio_enableTx();
         modulator.sendPreamble();
 
-        txTest = txTestMode(state.channel.M17_meta_text);
-        if (txTest != TX_TEST_CAL)
-            modulator.sendFrame(m17Frame);
+        modulator.sendFrame(m17Frame);
 
         // The encoder ran during the 200ms of preamble and LSF, filling its
         // four frame queue. From here on two frames are taken every 40ms,
@@ -564,19 +535,6 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         lastFrame = true;
         startRx = true;
         status->opStatus = OFF;
-    }
-
-    if (txTest == TX_TEST_CAL) {
-        modulator.sendCalibration();
-        if (lastFrame)
-            modulator.stop();
-
-        return;
-    }
-
-    if (txTest == TX_TEST_MUTE) {
-        memcpy(dataFrame.data(), silenceFrame, 8);
-        memcpy(dataFrame.data() + 8, silenceFrame, 8);
     }
 
     encoder.encodeStreamFrame(dataFrame, m17Frame, lastFrame);
