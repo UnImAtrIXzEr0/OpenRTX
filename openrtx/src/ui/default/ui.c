@@ -142,6 +142,7 @@ extern void _ui_endCompose(ui_state_t *ui_state);
 const char *menu_items[] =
 {
     "Channel Setup",
+    "Scan",
     "Channels",
     "Banks",
 #ifdef CONFIG_M17
@@ -753,6 +754,71 @@ static bool _ui_channel_valid(channel_t* channel)
            _ui_freq_check_limits(channel->tx_frequency);
 }
 
+/*
+ * Channel list menu: only the channels that can be used (FM, M17, valid
+ * frequencies) are listed. The list holds their positions in the active
+ * bank, or in the whole channel table when no bank is active, so that the
+ * selected entry can be passed to _ui_fsm_loadChannel(). It is built when
+ * the list is opened.
+ */
+#define CHANNEL_LIST_MAX 256
+#define CHANNEL_TABLE_MAX 4096
+static uint16_t chList[CHANNEL_LIST_MAX];
+static uint16_t chListCount = 0;
+
+static int32_t _ui_bankToChannelIndex(int32_t pos)
+{
+    if(state.bank_enabled)
+        return cps_readBankData(state.bank, pos);
+
+    return pos;
+}
+
+static void _ui_buildChannelList()
+{
+    int32_t count = CHANNEL_TABLE_MAX;
+    chListCount   = 0;
+
+    if(state.bank_enabled)
+    {
+        bankHdr_t bank = { 0 };
+        if(cps_readBankHeader(&bank, state.bank) == -1)
+            return;
+
+        count = bank.ch_count;
+    }
+
+    for(int32_t i = 0; (i < count) && (chListCount < CHANNEL_LIST_MAX); i++)
+    {
+        channel_t channel;
+        if(cps_readChannel(&channel, _ui_bankToChannelIndex(i)) == -1)
+        {
+            // The channel table ends at the first empty entry
+            if(state.bank_enabled == false)
+                break;
+
+            continue;
+        }
+
+        if(_ui_channel_valid(&channel))
+            chList[chListCount++] = i;
+    }
+}
+
+int _ui_channelListName(char *buf, uint8_t max_len, uint8_t index)
+{
+    channel_t channel;
+
+    if(index >= chListCount)
+        return -1;
+
+    if(cps_readChannel(&channel, _ui_bankToChannelIndex(chList[index])) == -1)
+        return -1;
+
+    sniprintf(buf, max_len, "%s", channel.name);
+    return 0;
+}
+
 static bool _ui_drawDarkOverlay()
 {
     color_t alpha_grey = {0, 0, 0, 255};
@@ -801,6 +867,191 @@ static int _ui_fsm_loadChannel(int16_t channel_index, bool *sync_rtx)
     }
 
     return result;
+}
+
+/*
+ * Scan: in MEM mode through the usable channels of the active bank (or of
+ * all channels), in VFO mode through the amateur band of the current
+ * frequency with the current step. It stops on a channel or frequency where
+ * the squelch opens (FM: carrier or CTCSS as set, M17: valid data) and goes
+ * on once the signal has been gone for SCAN_RESUME_MS. Any key or the PTT
+ * ends the scan, keeping the current channel or frequency.
+ */
+#define SCAN_DWELL_FM_MS  120   // Settle and check time per step, FM
+#define SCAN_DWELL_M17_MS 400   // M17 needs time to find frame sync
+#define SCAN_RESUME_MS    3000  // Wait after the signal is gone
+
+static struct
+{
+    bool      active;
+    bool      holding;
+    bool      mem;
+    uint16_t  pos;
+    freq_t    lo;
+    freq_t    hi;
+    int32_t   shift;
+    long long next;
+}
+scan;
+
+bool _ui_scanStatus(bool *holding)
+{
+    if(holding != NULL)
+        *holding = scan.holding;
+
+    return scan.active;
+}
+
+static void _ui_scanStop()
+{
+    scan.active  = false;
+    scan.holding = false;
+}
+
+/*
+ * Amateur band around a VFO frequency for the band plan region in use, or
+ * the whole radio band when the frequency is outside of them.
+ */
+static void _ui_scanVfoRange(freq_t freq, freq_t *lo, freq_t *hi)
+{
+    const bool r1 = (state.settings.autoShift == AUTO_SHIFT_R1)
+                    || (state.settings.autoShift == AUTO_SHIFT_OFF);
+    const bool r2 = (state.settings.autoShift == AUTO_SHIFT_R2);
+    const hwInfo_t *hwinfo = platform_getHwInfo();
+
+    const freq_t bands[][2] = {
+        { 144000000, r1 ? 146000000 : 148000000 },
+        { r2 ? 420000000 : 430000000, r2 ? 450000000 : 440000000 },
+    };
+
+    for(size_t i = 0; i < sizeof(bands) / sizeof(bands[0]); i++)
+    {
+        if((freq >= bands[i][0]) && (freq <= bands[i][1])
+           && _ui_freq_check_limits(bands[i][0])
+           && _ui_freq_check_limits(bands[i][1]))
+        {
+            *lo = bands[i][0];
+            *hi = bands[i][1];
+            return;
+        }
+    }
+
+    if(hwinfo->vhf_band && (freq <= (hwinfo->vhf_maxFreq * 1000000)))
+    {
+        *lo = hwinfo->vhf_minFreq * 1000000;
+        *hi = hwinfo->vhf_maxFreq * 1000000;
+    }
+    else
+    {
+        *lo = hwinfo->uhf_minFreq * 1000000;
+        *hi = hwinfo->uhf_maxFreq * 1000000;
+    }
+}
+
+static bool _ui_scanStart(bool *sync_rtx)
+{
+    scan.holding = false;
+    scan.mem     = (ui_state.last_main_state == MAIN_MEM);
+
+    if(scan.mem)
+    {
+        _ui_buildChannelList();
+        if(chListCount < 2)
+            return false;
+
+        // Start from the current channel
+        scan.pos = 0;
+        for(uint16_t i = 0; i < chListCount; i++)
+        {
+            if(chList[i] == state.channel_index)
+            {
+                scan.pos = i;
+                break;
+            }
+        }
+    }
+    else
+    {
+        _ui_scanVfoRange(state.channel.rx_frequency, &scan.lo, &scan.hi);
+        scan.shift = (int32_t) (state.channel.tx_frequency
+                                - state.channel.rx_frequency);
+    }
+
+    // The PTT ends the scan, so it has to work during it
+    state.pttDisable = false;
+    *sync_rtx        = true;
+    scan.active      = true;
+    scan.next        = getTick() + SCAN_DWELL_FM_MS;
+    return true;
+}
+
+static void _ui_scanNext(bool *sync_rtx)
+{
+    if(scan.mem)
+    {
+        for(uint16_t tries = 0; tries < chListCount; tries++)
+        {
+            scan.pos = (scan.pos + 1) % chListCount;
+            if(_ui_fsm_loadChannel(chList[scan.pos], sync_rtx) != -1)
+                return;
+        }
+
+        _ui_scanStop();
+        return;
+    }
+
+    freq_t step = freq_steps[state.step_index];
+    freq_t freq = state.channel.rx_frequency + step;
+    if((freq > scan.hi) || (freq < scan.lo))
+        freq = scan.lo;
+
+    freq_t tx = (freq_t) ((int32_t) freq + scan.shift);
+    if(_ui_freq_check_limits(tx) == false)
+        tx = freq;
+
+    state.channel.rx_frequency = freq;
+    state.channel.tx_frequency = tx;
+    *sync_rtx = true;
+}
+
+static void _ui_scanTask(bool txOngoing, bool *sync_rtx)
+{
+    if(scan.active == false)
+        return;
+
+    if(txOngoing || ((state.ui_screen != MAIN_VFO)
+                     && (state.ui_screen != MAIN_MEM)))
+    {
+        _ui_scanStop();
+        redraw_needed = true;
+        return;
+    }
+
+    long long now = getTick();
+    if(now < scan.next)
+        return;
+
+    if(rtx_rxSquelchOpen())
+    {
+        // Signal: stay, and go on only after it has been gone a while
+        if(scan.holding == false)
+            redraw_needed = true;
+
+        scan.holding = true;
+        scan.next    = now + SCAN_RESUME_MS;
+        return;
+    }
+
+    if(scan.holding)
+        redraw_needed = true;
+
+    scan.holding = false;
+    _ui_scanNext(sync_rtx);
+
+    if(state.channel.mode == OPMODE_M17)
+        scan.next = now + SCAN_DWELL_M17_MS;
+    else
+        scan.next = now + SCAN_DWELL_FM_MS;
 }
 
 /*
@@ -2349,6 +2600,8 @@ const char *_ui_getTxTimeoutName(uint8_t value)
 
 void ui_updateFSM(bool *sync_rtx)
 {
+    _ui_scanTask(platform_getPttStatus(), sync_rtx);
+
     // Check for events
     if(evQueue_wrPos == evQueue_rdPos) return;
 
@@ -2432,6 +2685,14 @@ void ui_updateFSM(bool *sync_rtx)
         kbd_msg_t msg;
         msg.value = event.payload;
         bool f1Handled = false;
+
+        // Any key ends a scan, and does nothing else
+        if(scan.active && (msg.keys != 0))
+        {
+            _ui_scanStop();
+            _ui_exitStandby(now);
+            return;
+        }
         enum vpQueueFlags queueFlags = vp_getVoiceLevelQueueFlags();
         // If we get out of standby, we ignore the kdb event
         // unless is the MONI key for the MACRO functions
@@ -2916,6 +3177,10 @@ void ui_updateFSM(bool *sync_rtx)
                         case M_CHANNEL_SETUP:
                             state.ui_screen = MENU_CHANNEL_SETUP;
                             break;
+                        case M_SCAN:
+                            if(_ui_scanStart(sync_rtx))
+                                state.ui_screen = ui_state.last_main_state;
+                            break;
 #ifdef CONFIG_M17
                         case M_LAST_HEARD:
                             state.ui_screen = MENU_LAST_HEARD;
@@ -2925,6 +3190,7 @@ void ui_updateFSM(bool *sync_rtx)
                             state.ui_screen = MENU_BANK;
                             break;
                         case M_CHANNEL:
+                            _ui_buildChannelList();
                             state.ui_screen = MENU_CHANNEL;
                             break;
                         case M_CONTACTS:
@@ -2978,8 +3244,7 @@ void ui_updateFSM(bool *sync_rtx)
                     }
                     else if(state.ui_screen == MENU_CHANNEL)
                     {
-                        channel_t channel;
-                        if(cps_readChannel(&channel, ui_state.menu_selected + 1) != -1)
+                        if((ui_state.menu_selected + 1) < chListCount)
                             ui_state.menu_selected += 1;
                     }
                     else if(state.ui_screen == MENU_CONTACTS)
@@ -3026,9 +3291,13 @@ void ui_updateFSM(bool *sync_rtx)
                         // If we were in VFO mode, save VFO channel
                         if(ui_state.last_main_state == MAIN_VFO)
                             state.vfo_channel = state.channel;
-                        _ui_fsm_loadChannel(ui_state.menu_selected, sync_rtx);
-                        // Switch to MEM screen
-                        state.ui_screen = MAIN_MEM;
+                        if(ui_state.menu_selected < chListCount)
+                        {
+                            _ui_fsm_loadChannel(chList[ui_state.menu_selected],
+                                                sync_rtx);
+                            // Switch to MEM screen
+                            state.ui_screen = MAIN_MEM;
+                        }
                     }
 #ifdef CONFIG_M17
                     // A contact becomes the M17 destination

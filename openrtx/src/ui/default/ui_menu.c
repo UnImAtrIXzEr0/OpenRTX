@@ -868,14 +868,8 @@ int _ui_getBankName(char *buf, uint8_t max_len, uint8_t index)
     return result;
 }
 
-int _ui_getChannelName(char *buf, uint8_t max_len, uint8_t index)
-{
-    channel_t channel;
-    int result = cps_readChannel(&channel, index);
-    if(result != -1)
-        sniprintf(buf, max_len, "%s", channel.name);
-    return result;
-}
+// Channel list without unusable (e.g. DMR) channels, see ui.c
+extern int _ui_channelListName(char *buf, uint8_t max_len, uint8_t index);
 
 #ifdef CONFIG_M17
 extern int _ui_m17ContactName(uint16_t index, char *buf, size_t len);
@@ -922,7 +916,7 @@ void _ui_drawMenuChannel(ui_state_t* ui_state)
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
               color_white, currentLanguage->channels);
     // Print channel entries
-    _ui_drawMenuList(ui_state->menu_selected, _ui_getChannelName);
+    _ui_drawMenuList(ui_state->menu_selected, _ui_channelListName);
 }
 
 void _ui_drawMenuContacts(ui_state_t* ui_state)

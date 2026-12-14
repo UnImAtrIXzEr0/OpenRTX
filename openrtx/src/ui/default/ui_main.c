@@ -74,15 +74,27 @@ static void _ui_drawShiftLabel(point_t pos)
               "%s%s%c", last_state.reverse ? "R" : "", buf, prefix);
 }
 
+extern bool _ui_scanStatus(bool *holding);
+
 void _ui_drawMainTop(ui_state_t * ui_state)
 {
+    // A running scan takes the place of the clock
+    bool scanHold = false;
+    if(_ui_scanStatus(&scanHold))
+    {
+        gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+                  yellow_fab413, scanHold ? "Scan hold" : "Scan");
+    }
 #ifdef CONFIG_RTC
-    // Print clock on top bar
-    datetime_t local_time = utcToLocalTime(last_state.time,
-                                           last_state.settings.utc_timezone);
-    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-              color_white, "%02d:%02d:%02d", local_time.hour,
-              local_time.minute, local_time.second);
+    else
+    {
+        // Print clock on top bar
+        datetime_t local_time = utcToLocalTime(last_state.time,
+                                               last_state.settings.utc_timezone);
+        gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+                  color_white, "%02d:%02d:%02d", local_time.hour,
+                  local_time.minute, local_time.second);
+    }
 #endif
     // If the radio has no built-in battery, print input voltage
 #ifdef CONFIG_BAT_NONE

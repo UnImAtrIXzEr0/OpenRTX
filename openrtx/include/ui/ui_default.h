@@ -74,6 +74,7 @@ enum SetRxTx
 enum menuItems
 {
     M_CHANNEL_SETUP = 0,
+    M_SCAN,
     M_CHANNEL,
     M_BANK,
 #ifdef CONFIG_M17
