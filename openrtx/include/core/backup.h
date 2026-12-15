@@ -43,6 +43,11 @@ void eflash_restore();
  *                 ("ORTXFW01", start address, length, identification).
  *                 Reply "OK FW". Read only, MD-UV3x0 and MD-3x0 (capability
  *                 "FW").
+ *  "ORTX-READ-RANGE <address> <length>" read only a part of the flash:
+ *                 address and length in decimal, within the flash. Reply
+ *                 "OK RANGE" and an XMODEM transfer of exactly that part,
+ *                 or "ERR RANGE" (capability "RANGE"). Read only. The radio
+ *                 restarts afterwards, like after every transfer.
  *  "ORTX-WRITE"   start a flash restore (XMODEM receive), like the menu entry.
  *  "ORTX-GET"     list the radio settings, one "key=value" line each, then
  *                 "END" (capability "SET").

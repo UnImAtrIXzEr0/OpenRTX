@@ -20,6 +20,9 @@
 #include "core/voicePromptUtils.h"
 #include "core/position.h"
 #include "rtx/rtx.h"
+#ifdef CONFIG_DEVMEM
+#include "core/devmem.h"
+#endif
 
 #ifdef PLATFORM_TTWRPLUS
 #include "drivers/baseband/SA8x8.h"
@@ -1590,7 +1593,7 @@ void _ui_drawMenuDevmemSave(ui_state_t *ui_state)
 {
     gfx_clearScreen();
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-              color_white, "Device Memory");
+              color_white, "Save Channel");
 
     if(ui_state->edit_mode)
     {
@@ -1622,6 +1625,15 @@ void _ui_drawMenuDevmemSave(ui_state_t *ui_state)
 void _ui_drawMenuChannelSetup(ui_state_t* ui_state)
 {
     gfx_clearScreen();
+#ifdef CONFIG_DEVMEM
+    // A device memory channel keeps the changes made here (see ui.c): the
+    // title names its slot
+    if((ui_state->last_main_state == MAIN_MEM) && last_state.bank_enabled
+       && (last_state.bank == DEVMEM_BANK))
+        gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+                  color_white, "Device Mem %02d", last_state.channel_index + 1);
+    else
+#endif
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
               color_white, "Channel Setup");
 

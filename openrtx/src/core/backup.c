@@ -112,6 +112,15 @@ static bool fullDump = false;
 static bool fwDump   = false;
 
 /*
+ * Range read ("ORTX-READ-RANGE <address> <length>"): only a part of the
+ * flash, so that a host tool can read a small area (e.g. the device memory)
+ * without the whole 16 MB transfer. Read only.
+ */
+static bool     rangeDump  = false;
+static uint32_t rangeStart = 0;
+static uint32_t rangeLen   = 0;
+
+/*
  * Firmware backup (MCU flash). On the MD-UV3x0 and MD-3x0 the STM32F405 (or
  * its APM32 clone) has 1 MB of internal flash at 0x08000000: the TYT
  * bootloader in the first 48 kB, then the firmware. The read-out protection
@@ -147,9 +156,11 @@ static inline uint32_t readLe32(const uint8_t *p)
          | (((uint32_t) p[2]) << 16) | (((uint32_t) p[3]) << 24);
 }
 
+static uint32_t dumpEnd = 0;
+
 static int getDataCallback(uint8_t *ptr, size_t size)
 {
-    if((memAddr + size) > EFLASH_SIZE) return -1;
+    if((memAddr + size) > dumpEnd) return -1;
     if(nvm_devRead(&eflash, memAddr, ptr, size) < 0) return -1;
     memAddr += size;
     return 0;
@@ -335,6 +346,16 @@ static int getFwDataCallback(uint8_t *ptr, size_t size)
 void eflash_dump()
 {
     memAddr = 0;
+    dumpEnd = EFLASH_SIZE;
+
+    if(rangeDump)
+    {
+        rangeDump = false;
+        memAddr   = rangeStart;
+        dumpEnd   = rangeStart + rangeLen;
+        xmodem_sendData(rangeLen, getDataCallback);
+        return;
+    }
 
 #if FW_BACKUP
     if(fwDump)
@@ -393,6 +414,8 @@ void eflash_restore()
  *  RTXC an OpenRTX codeplug written to 0x110000 (see cps_rtxc_flash.h) is
  *       used instead of the TYT codeplug
  *  FW   "ORTX-READ-FW" sends the MCU flash (bootloader and firmware)
+ *  SET  "ORTX-GET" and "ORTX-SET key=value" read and change the settings
+ *  RANGE "ORTX-READ-RANGE <address> <length>" sends a part of the flash
  */
 #if defined(PLATFORM_MDUV3x0)
 #define USB_CAP_RTXC " RTXC"
@@ -407,9 +430,9 @@ void eflash_restore()
 #endif
 
 #if SECREG_NUM > 0
-#define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW " SET"
+#define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW " SET RANGE"
 #else
-#define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET"
+#define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET RANGE"
 #endif
 
 #define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1" \
@@ -689,6 +712,53 @@ static void usbSetSetting(const char *arg)
     usbReply("OK");
 }
 
+/*
+ * Arguments of "ORTX-READ-RANGE": start address and length, in decimal (the
+ * commands contain no 'C', which hexadecimal numbers could), separated by a
+ * space. The range must be within the flash and not empty.
+ */
+static bool parseDecimal(const char **p, uint32_t *value)
+{
+    const char *s = *p;
+    uint64_t v = 0;
+
+    if((*s < '0') || (*s > '9'))
+        return false;
+
+    while((*s >= '0') && (*s <= '9'))
+    {
+        v = (v * 10) + (uint64_t) (*s - '0');
+        if(v > 0xFFFFFFFFULL)
+            return false;
+        s++;
+    }
+
+    *value = (uint32_t) v;
+    *p     = s;
+    return true;
+}
+
+static bool parseRange(const char *args)
+{
+    uint32_t addr, len;
+
+    if(parseDecimal(&args, &addr) == false)
+        return false;
+    if(*args++ != ' ')
+        return false;
+    if(parseDecimal(&args, &len) == false)
+        return false;
+    if(*args != '\0')
+        return false;
+
+    if((len == 0) || (addr >= EFLASH_SIZE) || (len > (EFLASH_SIZE - addr)))
+        return false;
+
+    rangeStart = addr;
+    rangeLen   = len;
+    return true;
+}
+
 static void usbHandleCommand(const char *cmd)
 {
     if(strcmp(cmd, "ORTX?") == 0)
@@ -717,7 +787,17 @@ static void usbHandleCommand(const char *cmd)
 #if FW_BACKUP
     fw = (strcmp(cmd, "ORTX-READ-FW") == 0);
 #endif
-    bool backup  = (strcmp(cmd, "ORTX-READ") == 0) || full || fw;
+    bool range = false;
+    if(strncmp(cmd, "ORTX-READ-RANGE ", 16) == 0)
+    {
+        if(parseRange(cmd + 16) == false)
+        {
+            usbReply("ERR RANGE");
+            return;
+        }
+        range = true;
+    }
+    bool backup  = (strcmp(cmd, "ORTX-READ") == 0) || full || fw || range;
     bool restore = (strcmp(cmd, "ORTX-WRITE") == 0);
     if((backup == false) && (restore == false))
         return;
@@ -730,10 +810,13 @@ static void usbHandleCommand(const char *cmd)
 
     if(fw)
         usbReply("OK FW");
+    else if(range)
+        usbReply("OK RANGE");
     else
         usbReply(full ? "OK FULL" : (backup ? "OK BACKUP" : "OK RESTORE"));
     fullDump        = full;
     fwDump          = fw;
+    rangeDump       = range;
     state.devStatus = DATATRANSFER;
     if(backup)
         state.backup_eflash = true;

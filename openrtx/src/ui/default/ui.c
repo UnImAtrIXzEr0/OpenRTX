@@ -2874,6 +2874,47 @@ static void _ui_devmemDefaultName(char *buf, size_t len)
 }
 
 /*
+ * Leaving Channel Setup on a device memory channel stores the changes in its
+ * slot, so that the channels saved on the radio can be edited there: mode,
+ * power, squelch, offset, tones, bandwidth and CAN. Reverse is not part of a
+ * stored channel. Nothing is written if nothing changed.
+ */
+static void _ui_devmemStoreChanges()
+{
+    channel_t stored;
+
+    if((_ui_devmemActive() == false) || (state.channel_index < 0)
+       || (state.channel_index >= DEVMEM_SLOTS))
+        return;
+
+    if(devmem_read(state.channel_index, &stored) != 0)
+        return;
+
+    // Only what Channel Setup changes
+    channel_t channel    = stored;
+    channel.mode         = state.channel.mode;
+    channel.power        = state.channel.power;
+    channel.sqlLevel     = state.channel.sqlLevel;
+    channel.bandwidth    = state.channel.bandwidth;
+    channel.m17_can      = state.channel.m17_can;
+    channel.rx_frequency = state.channel.rx_frequency;
+    channel.tx_frequency = state.channel.tx_frequency;
+    if(state.reverse)
+    {
+        channel.rx_frequency = state.channel.tx_frequency;
+        channel.tx_frequency = state.channel.rx_frequency;
+    }
+    // Tones (FM) or the M17 info block: the whole union, m17 is its largest
+    channel.m17 = state.channel.m17;
+
+    if(memcmp(&channel, &stored, sizeof(channel_t)) == 0)
+        return;
+
+    if(devmem_write(state.channel_index, &channel) == 0)
+        vp_beep(BEEP_KEY_GENERIC, LONG_BEEP);
+}
+
+/*
  * Open the slot list for saving the channel in use: on the slot in use when
  * the device memory is active, otherwise on the first free one.
  */
@@ -2953,9 +2994,24 @@ static void _ui_fsmDevmemSave(const kbd_msg_t msg)
         _ui_menuDown(DEVMEM_SLOTS);
     else if(msg.keys & KEY_ENTER)
     {
+        channel_t channel;
+
         ui_state.edit_mode = true;
         _ui_textInputReset(ui_state.new_mem_name,
                            sizeof(ui_state.new_mem_name));
+
+        // A used slot starts with its name: Enter keeps it, the arrows
+        // delete characters, the keypad adds some
+        if((devmem_read(ui_state.menu_selected, &channel) == 0)
+           && (channel.name[0] != '\0'))
+        {
+            size_t len = strnlen(channel.name, sizeof(ui_state.new_mem_name) - 1);
+            memcpy(ui_state.new_mem_name, channel.name, len);
+            ui_state.new_mem_name[len] = '\0';
+            ui_state.input_position = len - 1;
+            ui_state.input_number   = 0xFF;  // The next key starts a new character
+            ui_state.last_keypress  = 1;
+        }
     }
     else if((msg.keys & KEY_HASH) && msg.long_press)
     {
@@ -3079,6 +3135,9 @@ static void _ui_fsmChannelSetup(const kbd_msg_t msg, bool *sync_rtx,
     }
     else if(msg.keys & KEY_ESC)
     {
+#ifdef CONFIG_DEVMEM
+        _ui_devmemStoreChanges();
+#endif
         *sync_rtx = true;
         _ui_menuBack(MENU_TOP);
     }
