@@ -51,64 +51,64 @@ def clips():
 # ---------------------------------------------------------------- scenes
 
 def s01_start(e, c):
-    e.label('Hauptbildschirm im VFO-Modus: Betriebsart M17, Uhrzeit, Akku, Frequenz, Leistung und Ziel (Dest)')
+    e.label('Main screen in VFO mode: M17 mode, time, battery, frequency, power and destination (Dest)')
     time.sleep(3.5)
 
 
-def s02_menue(e, c):
-    e.label('ENT öffnet das Hauptmenü')
+def s02_menu(e, c):
+    e.label('ENT opens the main menu')
     keys(e, 'ENTER')
-    e.label('Hoch/Runter blättert durch alle Menüpunkte')
+    e.label('Up/Down scrolls through all menu entries')
     for _ in range(9):
         keys(e, 'DOWN', gap=0.6)
     time.sleep(0.6)
-    e.label('Einstellungen: Display, Funk, M17, GPS, Zeit, Bedienhilfen')
+    e.label('Settings: display, radio, M17, GPS, time, accessibility')
     keys(e, 'UP', 'ENTER')
     for _ in range(6):
         keys(e, 'DOWN', gap=0.55)
     time.sleep(0.5)
-    e.label('ESC geht zurück, bis zum Hauptbildschirm')
+    e.label('ESC goes back, all the way to the main screen')
     keys(e, 'ESC', 'ESC', 'ESC')
     time.sleep(1)
 
 
-def s03_kanaele(e, c):
-    e.label('Kanäle aus dem Codeplug (qRTX)')
+def s03_channels(e, c):
+    e.label('Channels from the codeplug (qRTX)')
     open_menu(e, 'Channels')
     keys(e, 'DOWN', 'UP')
-    e.label('ENT wählt den Kanal: Kanalname, Frequenz und Ziel stehen im Hauptbildschirm')
+    e.label('ENT selects the channel: name, frequency and destination on the main screen')
     keys(e, 'ENTER')
     time.sleep(1.5)
-    e.label('Speicherbänke: Kanäle in Gruppen, hier die Bank M17')
+    e.label('Memory banks: channels in groups, here the M17 bank')
     open_menu(e, 'Memory Banks')
     keys(e, 'DOWN')
     keys(e, 'ENTER')
     time.sleep(1.2)
-    e.label('Drehknopf wechselt den Kanal innerhalb der Bank')
+    e.label('The knob changes the channel within the bank')
     for k in ['KNOB_RIGHT', 'KNOB_RIGHT', 'KNOB_LEFT']:
         keys(e, k, gap=1.3)
     time.sleep(1)
 
 
-def s04_m17_empfang(e, c):
+def s04_m17_receive(e, c):
     e.cmd('rssi -78')
-    e.label('M17-Empfang über das Relais DB0WIZ: DL3XYZ ruft ALL')
+    e.label('M17 reception via repeater DB0WIZ: DL3XYZ calls ALL')
     e.play(c['voice_wiz'], wait=False)
     time.sleep(3)
-    e.label('Angezeigt: Rufzeichen, Ziel, Relais (via), Entfernung und Richtung aus der übertragenen Position')
+    e.label('Shown: callsign, destination, repeater (via), distance and bearing from the transmitted position')
     time.sleep(3.5)
-    e.label('Die Meta-Textzeile läuft durch: "Gruss aus Leipzig"')
+    e.label('The meta text line scrolls: "Gruss aus Leipzig" (greetings from Leipzig)')
     time.sleep(3.5)
     e.cmd('rssi -120')
-    e.label('Nach dem Durchgang bleibt der Anrufer grau stehen, mit Sekunden seit Ende')
+    e.label('After the over the caller stays on screen in grey, with seconds since the end')
     time.sleep(5)
     e.cmd('rssi -76')
-    e.label('Direktruf von DO1ABC an DB2OE (ohne Relais)')
+    e.label('Direct call from DO1ABC to DB2OE (no repeater)')
     e.play(c['voice_direct'], wait=False)
     time.sleep(6)
     e.cmd('rssi -120')
     time.sleep(2)
-    e.label('Menü Last Heard: die zuletzt gehörten Stationen')
+    e.label('Last Heard menu: the stations heard recently')
     open_menu(e, 'Last Heard')
     time.sleep(1)
     keys(e, 'DOWN', 'UP')
@@ -116,18 +116,18 @@ def s04_m17_empfang(e, c):
     keys(e, 'ESC', 'ESC')
 
 
-def s05_ziel(e, c):
-    e.label('Destinations: Ziel für die eigene Aussendung wählen')
+def s05_destinations(e, c):
+    e.label('Destinations: choose where your own transmission goes')
     open_menu(e, 'Destinations')
-    e.label('Reiter Reflectors: Reflektoren aus dem Codeplug')
+    e.label('Reflectors tab: reflectors from the codeplug')
     keys(e, 'DOWN', 'UP')
-    e.label('Reiter Stations: Rufzeichen von Stationen')
+    e.label('Stations tab: station callsigns')
     keys(e, 'RIGHT')
     keys(e, 'DOWN')
-    e.label('ENT setzt das Ziel: Dest DO1ABC im Hauptbildschirm')
+    e.label('ENT sets the destination: Dest DO1ABC on the main screen')
     keys(e, 'ENTER')
     time.sleep(2)
-    e.label('Zurück auf den Reflektor M17-DEU A')
+    e.label('Back to reflector M17-DEU A')
     open_menu(e, 'Destinations')
     keys(e, 'LEFT')
     keys(e, 'ENTER')
@@ -140,16 +140,16 @@ def pre_hotspot(e):
     time.sleep(0.5)
 
 
-def s06_senden(e, c):
-    e.label('Kanal Hotspot, Ziel M17-DEU A: PTT drücken sendet in M17')
+def s06_transmit(e, c):
+    e.label('Channel Hotspot, destination M17-DEU A: pressing PTT transmits in M17')
     e.cmd('ptt')
     time.sleep(0.5)
-    e.label('Sendeanzeige: Dauer, Ziel, Leistung und Frequenz')
+    e.label('TX screen: duration, destination, power and frequency')
     time.sleep(4)
     e.cmd('ptt')
-    e.label('PTT loslassen: zurück auf Empfang')
+    e.label('Release PTT: back to receive')
     time.sleep(2)
-    e.label('PTT im Menü: das Menü wird verlassen und sofort gesendet')
+    e.label('PTT in a menu: the menu closes and the radio transmits at once')
     open_menu(e, 'Settings')
     keys(e, 'DOWN')
     time.sleep(0.8)
@@ -161,58 +161,58 @@ def s06_senden(e, c):
 
 def s07_sms(e, c):
     e.cmd('rssi -80')
-    e.label('M17-SMS kommt an: Hinweisfenster mit Absender und Textanfang')
+    e.label('An M17 SMS arrives: notice with sender and start of the text')
     e.play(c['sms_in'], wait=False)
     time.sleep(3)
     e.cmd('rssi -120')
-    e.label('ENT liest die Nachricht: Uhrzeit, Weg (RF direkt) und Text')
+    e.label('ENT reads the message: time, path (RF direct) and text')
     keys(e, 'ENTER')
     time.sleep(2.5)
-    e.label('ENT öffnet die Aktionen: Antworten, Weiterleiten, Löschen')
+    e.label('ENT opens the actions: Reply, Forward, Delete')
     keys(e, 'ENTER')
     time.sleep(1)
-    e.label('Antworten: Text über die Zifferntasten (Mehrfachdruck)')
+    e.label('Reply: text entry with the number keys (multi-tap)')
     keys(e, 'ENTER')
     type_text(e, 'Ja gerne, bis dann.', gap=0.18)
     time.sleep(0.8)
-    e.label('ENT, ENT sendet (Kanal wird vorher auf frei geprüft)')
+    e.label('ENT, ENT sends (the channel is checked to be free first)')
     keys(e, 'ENTER', gap=1.2)
     keys(e, 'ENTER', gap=0.2)
     time.sleep(3)
-    e.label('Posteingang: neueste Nachricht oben, > markiert gesendete')
+    e.label('Inbox: newest message on top, > marks sent ones')
     time.sleep(2.5)
     keys(e, 'ESC', 'ESC')
     time.sleep(1)
     e.cmd('rssi -82')
-    e.label('Rundspruch an ALL von DK7QRS über den Reflektor M17-DEU A')
+    e.label('Broadcast to ALL from DK7QRS via reflector M17-DEU A')
     e.play(c['sms_refl'], wait=False)
     time.sleep(3.5)
     e.cmd('rssi -120')
-    e.label('ENT liest, die Zeile zeigt den Weg über den Reflektor')
+    e.label('ENT reads it, the header line shows the path via the reflector')
     keys(e, 'ENTER')
     time.sleep(3.5)
     keys(e, 'ESC', 'ESC', 'ESC')
 
 
 def s08_echo(e, c):
-    e.label('Neue Nachricht an ECHO: Test über Hotspot/Relais')
+    e.label('New message to ECHO: test through hotspot or repeater')
     open_menu(e, 'Messages')
     keys(e, 'ENTER')
     type_text(e, 'Test Echo 1 2 3', gap=0.18)
     time.sleep(0.5)
-    e.label('ENT öffnet das Menü, Change recipient wählt das Ziel ECHO')
+    e.label('ENT opens the menu, Change recipient selects ECHO')
     keys(e, 'ENTER', 'DOWN', 'DOWN', 'ENTER')
     time.sleep(1.2)
     # recipient picker: try to find ECHO
     keys(e, 'DOWN')
     keys(e, 'ENTER')
     time.sleep(1)
-    e.label('ENT, ENT sendet')
+    e.label('ENT, ENT sends')
     keys(e, 'ENTER', gap=1.2)
     keys(e, 'ENTER', gap=0.2)
     time.sleep(3)
     e.cmd('rssi -80')
-    e.label('ECHO schickt die Nachricht zurück: Eintrag wird als bestätigt markiert')
+    e.label('ECHO sends the message back: the entry is marked as confirmed (+)')
     e.play(c['echo'], wait=False)
     time.sleep(4)
     e.cmd('rssi -120')
@@ -220,21 +220,21 @@ def s08_echo(e, c):
     keys(e, 'ESC', 'ESC')
 
 
-def s09_einstellungen(e, c):
-    e.label('Einstellungen > M17: Rufzeichen DB2OE, Locator, Meta-Text, Mikrofon')
+def s09_settings(e, c):
+    e.label('Settings > M17: callsign DB2OE, locator, meta text, microphone')
     open_menu(e, 'Settings')
     keys(e, 'DOWN', 'DOWN', 'ENTER')
     for _ in range(6):
         keys(e, 'DOWN', gap=0.6)
     time.sleep(0.5)
     keys(e, 'ESC')
-    e.label('Einstellungen > Display: Helligkeit, Kontrast, Abschaltzeit')
+    e.label('Settings > Display: brightness, contrast, timer')
     keys(e, 'ENTER')
     for _ in range(4):
         keys(e, 'DOWN', gap=0.6)
     time.sleep(0.5)
     keys(e, 'ESC')
-    e.label('Einstellungen > Radio: Schrittweite, automatische Ablage, Sendezeitbegrenzung')
+    e.label('Settings > Radio: step, automatic shift, TX timeout')
     keys(e, 'DOWN', 'ENTER')
     for _ in range(3):
         keys(e, 'DOWN', gap=0.7)
@@ -243,13 +243,13 @@ def s09_einstellungen(e, c):
 
 
 def s10_info(e, c):
-    e.label('Info: Firmware-Stand, Akku, Empfangspegel, Frequenzbereiche')
+    e.label('Info: firmware build, battery, signal level, frequency bands')
     open_menu(e, 'Info')
     time.sleep(1)
     for _ in range(6):
         keys(e, 'DOWN', gap=0.6)
     time.sleep(0.5)
-    e.label('About: DB2OE Edition und die OpenRTX-Autoren')
+    e.label('About: DB2OE Edition and the OpenRTX authors')
     keys(e, 'ESC')
     keys(e, 'UP')
     keys(e, 'ENTER')
@@ -258,16 +258,16 @@ def s10_info(e, c):
 
 
 SCENES = [
-    ('01-start', 'Start und Hauptbildschirm', s01_start),
-    ('02-menue', 'Menü und Einstellungen', s02_menue),
-    ('03-kanaele', 'Kanäle und Speicherbänke', s03_kanaele),
-    ('04-m17-empfang', 'M17-Empfang und Last Heard', s04_m17_empfang),
-    ('05-ziel', 'Ziel wählen (Destinations)', s05_ziel),
-    ('06-senden', 'Senden und PTT im Menü', s06_senden),
-    ('07-sms', 'M17-SMS empfangen und antworten', s07_sms),
-    ('08-echo', 'SMS-Test über ECHO', s08_echo),
-    ('09-einstellungen', 'Einstellungen', s09_einstellungen),
-    ('10-info', 'Info und About', s10_info),
+    ('01-start', 'Power on and main screen', s01_start),
+    ('02-menu', 'Menu and settings', s02_menu),
+    ('03-channels', 'Channels and memory banks', s03_channels),
+    ('04-m17-receive', 'M17 reception and Last Heard', s04_m17_receive),
+    ('05-destinations', 'Choosing a destination', s05_destinations),
+    ('06-transmit', 'Transmit and PTT in a menu', s06_transmit),
+    ('07-sms', 'M17 SMS: receive and reply', s07_sms),
+    ('08-echo', 'SMS test via ECHO', s08_echo),
+    ('09-settings', 'Settings', s09_settings),
+    ('10-info', 'Info and About', s10_info),
 ]
 
 
@@ -276,7 +276,7 @@ def record(name, title, fn, c, fps=10):
     shutil.rmtree(wd, ignore_errors=True)
     e = Emu(wd, state_dir=BASE)
     time.sleep(3.5)
-    if fn is s06_senden:
+    if fn is s06_transmit:
         pre_hotspot(e)
     e.start_rec(fps)
     time.sleep(0.3)
@@ -293,7 +293,7 @@ def record(name, title, fn, c, fps=10):
         # the splash as rendered from the firmware source instead
         SPL = 3.0
         frames = [(0.0, SPLASH)] + [(t + SPL, p) for t, p in frames]
-        labels = [(0.0, 'Einschalten: Startbild der DB2OE Edition mit eigenem Rufzeichen')] + \
+        labels = [(0.0, 'Power on: DB2OE Edition boot screen with your own callsign')] + \
                  [(t + SPL, x) for t, x in labels]
         end += SPL
     meta = {'title': title, 'frames': frames, 'labels': labels, 'end': end}
