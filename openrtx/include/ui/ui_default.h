@@ -60,6 +60,7 @@ enum uiScreen
     MESSAGES_LIST,
     MESSAGES_DETAIL,
     MESSAGES_COMPOSE,
+    MESSAGES_TEMPLATES,
     MENU_DEVMEM_SAVE,
 };
 
@@ -320,12 +321,18 @@ typedef struct ui_state_t
     // Compose draft, MSG_BODY_MAX_LEN bytes on the heap rather than paid
     // for statically: allocated when the compose screen is entered and
     // freed when it is left, so it is non-NULL exactly while ui_screen ==
-    // MESSAGES_COMPOSE.
+    // MESSAGES_COMPOSE, or a screen opened from it (compose_picking).
     char *compose_body;
     uint8_t compose_focus;
     bool compose_editing;
     bool compose_body_editing;
     bool compose_is_reply;
+    // A screen opened from compose (recipient from Destinations, template
+    // list) is up: it returns to compose, which keeps its draft.
+    bool compose_picking;
+    uint8_t template_selected;
+    // Newest received message whose arrival notice was dismissed
+    uint32_t msg_notice_dismissed;
 }
 ui_state_t;
 

@@ -144,6 +144,13 @@ extern void _ui_fsmMessagesList(ui_state_t *ui_state, kbd_msg_t msg);
 extern void _ui_fsmMessagesDetail(ui_state_t *ui_state, kbd_msg_t msg);
 extern void _ui_fsmMessagesCompose(ui_state_t *ui_state, kbd_msg_t msg);
 extern void _ui_endCompose(ui_state_t *ui_state);
+extern void _ui_composeSetRecipient(ui_state_t *ui_state, const char *recipient);
+extern void _ui_composeTypeRecipient(ui_state_t *ui_state);
+extern void _ui_composeCancelPick(ui_state_t *ui_state);
+extern void _ui_fsmMessagesTemplates(ui_state_t *ui_state, kbd_msg_t msg);
+extern void _ui_drawMessagesTemplates(ui_state_t *ui_state);
+extern bool _ui_fsmMessageNotice(ui_state_t *ui_state, kbd_msg_t msg);
+extern void _ui_drawMessageNotice(ui_state_t *ui_state);
 #endif
 // TODO: get these from ui strings / currentLanguage
 const char *menu_items[] =
@@ -1787,13 +1794,34 @@ static uint16_t _ui_m17DeviceStationCount()
  * Entries of the current tab of the Destinations menu: number of entries and
  * the address of one of them.
  */
+/*
+ * Opened from the compose screen of a message, the Destinations menu picks
+ * the recipient: the Reflectors tab then starts with broadcast, the echo
+ * service and an entry to type a callsign.
+ */
+#ifdef CONFIG_MESSAGES
+static const char *destPickExtra[] = { "ALL", "ECHO", "Enter callsign" };
+#define DEST_PICK_EXTRA \
+    ((ui_state.compose_picking && (destTab == DEST_TAB_REFLECTORS)) ? 3 : 0)
+#else
+#define DEST_PICK_EXTRA 0
+#endif
+
+void _ui_m17OpenDestPicker()
+{
+    destTab = DEST_TAB_REFLECTORS;
+    destHashHeld = false;
+    ui_state.menu_selected = 0;
+    state.ui_screen = MENU_CONTACTS;
+}
+
 uint16_t _ui_m17ContactCount()
 {
     if(m17ReflCount < 0)
         _ui_m17LoadDestFavourites();
 
     if(destTab == DEST_TAB_REFLECTORS)
-        return m17ReflCount;
+        return m17ReflCount + DEST_PICK_EXTRA;
 
     return m17StatCount + _ui_m17DeviceStationCount();
 }
@@ -1805,6 +1833,14 @@ int _ui_m17ContactName(uint16_t index, char *buf, size_t len)
 
     if(destTab == DEST_TAB_REFLECTORS)
     {
+#ifdef CONFIG_MESSAGES
+        if(index < DEST_PICK_EXTRA)
+        {
+            sniprintf(buf, len, "%s", destPickExtra[index]);
+            return 0;
+        }
+        index -= DEST_PICK_EXTRA;
+#endif
         if(index >= m17ReflCount)
             return -1;
 
@@ -1965,6 +2001,22 @@ static void _ui_fsmDestinations(kbd_msg_t msg, bool *sync_rtx)
     else if(msg.keys & KEY_ENTER)
     {
         destHashHeld = false;
+#ifdef CONFIG_MESSAGES
+        if(ui_state.compose_picking)
+        {
+            if((DEST_PICK_EXTRA > 0) && (ui_state.menu_selected == 2))
+            {
+                _ui_composeTypeRecipient(&ui_state);
+                return;
+            }
+
+            char rcpt[16];
+            if(_ui_m17ContactName(ui_state.menu_selected, rcpt,
+                                  sizeof(rcpt)) == 0)
+                _ui_composeSetRecipient(&ui_state, rcpt);
+            return;
+        }
+#endif
         char dest[10];
         if(_ui_m17ContactName(ui_state.menu_selected, dest, sizeof(dest)) == 0)
             _ui_m17SetDestFromMenu(dest, sync_rtx);
@@ -1972,6 +2024,13 @@ static void _ui_fsmDestinations(kbd_msg_t msg, bool *sync_rtx)
     else if(msg.keys & KEY_ESC)
     {
         destHashHeld = false;
+#ifdef CONFIG_MESSAGES
+        if(ui_state.compose_picking)
+        {
+            _ui_composeCancelPick(&ui_state);
+            return;
+        }
+#endif
         _ui_menuBack(MENU_TOP);
     }
     else if((msg.keys == 0) && destHashHeld)
@@ -3404,7 +3463,7 @@ void ui_updateFSM(bool *sync_rtx)
 #ifdef CONFIG_MESSAGES
         /* Leaving compose for the low-battery screen must release the compose
          * draft, keeping it allocated only while ui_screen == MESSAGES_COMPOSE. */
-        if (state.ui_screen == MESSAGES_COMPOSE)
+        if ((state.ui_screen == MESSAGES_COMPOSE) || ui_state.compose_picking)
             _ui_endCompose(&ui_state);
 #endif
         state.ui_screen = LOW_BAT;
@@ -3485,6 +3544,12 @@ void ui_updateFSM(bool *sync_rtx)
             if (_ui_fsmDtmf(msg, now))
                 return;
         }
+#endif
+#ifdef CONFIG_MESSAGES
+        // A key on the arrival notice of a new message opens or closes it
+        if ((macro_menu == false) && ((msg.keys & KEY_MONI) == 0)
+            && _ui_fsmMessageNotice(&ui_state, msg))
+            return;
 #endif
         // If MONI is pressed, activate MACRO functions
         bool moniPressed = msg.keys & KEY_MONI;
@@ -4731,6 +4796,9 @@ void ui_updateFSM(bool *sync_rtx)
             case MESSAGES_COMPOSE:
                 _ui_fsmMessagesCompose(&ui_state, msg);
                 break;
+            case MESSAGES_TEMPLATES:
+                _ui_fsmMessagesTemplates(&ui_state, msg);
+                break;
 #endif
         }
 
@@ -4955,8 +5023,19 @@ bool ui_updateGUI()
         case MESSAGES_COMPOSE:
             _ui_drawMessagesCompose(&ui_state);
             break;
+        // Message template list
+        case MESSAGES_TEMPLATES:
+            _ui_drawMessagesTemplates(&ui_state);
+            break;
 #endif
     }
+
+#ifdef CONFIG_MESSAGES
+    // Arrival notice of a new message over the main screens
+    if(((state.ui_screen == MAIN_VFO) || (state.ui_screen == MAIN_MEM))
+       && (macro_menu == false))
+        _ui_drawMessageNotice(&ui_state);
+#endif
 
     // If MACRO menu is active draw it
     if(macro_menu)

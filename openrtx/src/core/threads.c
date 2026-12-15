@@ -77,6 +77,9 @@ void *ui_threadFunc(void *arg)
             sync_rtx = true;
         #endif
         ui_saveState();                     // Save local state copy
+        #if defined(CONFIG_MESSAGES)
+        messages_setTime(state.time);       // Time stamp of new messages
+        #endif
         pthread_mutex_unlock(&state_mutex); // Unlock r/w access to radio state
 
         vp_tick();                           // continue playing voice prompts in progress if any.

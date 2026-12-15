@@ -98,4 +98,10 @@ extern const struct Adc adc1;
 #define CONFIG_DEVMEM
 #define CONFIG_DEVMEM_ADDR 0xFA0000
 
+/* Message inbox saved in the device memory area (8 kB from +0x5000), message
+ * templates at +0x4000, M17 stations at +0x3000 */
+#define CONFIG_MESSAGES_STORE_ADDR (CONFIG_DEVMEM_ADDR + 0x5000)
+#define CONFIG_MESSAGES_STORE_SIZE 0x2000
+#define CONFIG_MSG_TEMPLATES_ADDR (CONFIG_DEVMEM_ADDR + 0x4000)
+
 #endif /* HWCONFIG_H */

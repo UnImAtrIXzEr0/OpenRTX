@@ -206,6 +206,29 @@ private:
         currTxPkt;      ///< Pending TX descriptor (single-slot)
     bool pktTxStarted;  ///< Phase flag: preamble+LSF sent
     bool pktTxLastSent; ///< Phase flag: last packet frame sent
+
+    /**
+     * Channel access for a pending packet: p-persistent CSMA as given in the
+     * M17 specification (p = 0.25, slot time 40 ms). A transmission being
+     * received (demodulator locked) counts as a busy channel.
+     *
+     * @param busy: true if the channel is busy now.
+     * @return true if the packet may be sent now.
+     */
+    bool pktChannelAccess(const bool busy);
+
+    /**
+     * Give up on the pending TX packet, reporting the error to its owner.
+     *
+     * @param error: negative error code.
+     */
+    void pktTxAbort(const int error);
+
+    static constexpr long long CSMA_SLOT_MS = 40;       ///< CSMA slot time
+    static constexpr long long CSMA_TIMEOUT_MS = 10000; ///< Busy channel limit
+    long long csmaStart; ///< Time the pending packet started waiting, 0 if none
+    long long csmaSlot;  ///< Start of the next CSMA slot
+    uint32_t csmaRand;   ///< State of the CSMA pseudo-random generator
 };
 
 #endif /* OPMODE_M17_H */

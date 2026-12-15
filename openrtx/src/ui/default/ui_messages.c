@@ -16,6 +16,7 @@
 #include "core/messages.h"
 #include "core/voicePromptUtils.h"
 #include "rtx/rtx.h"
+#include "core/msgtemplates.h"
 
 /* Generic menu list renderer, implementation is in "ui_menu.c". Reused here
  * so the message list gets the same scrolling/selection/voice-announcement
@@ -32,10 +33,16 @@ extern void _ui_textInputKeypad(char *buf, uint16_t max_len, kbd_msg_t msg,
 extern void _ui_textInputConfirm(char *buf);
 extern void _ui_textInputDel(char *buf);
 
+/* Destinations menu used as recipient picker, implementation is in "ui.c" */
+#ifdef CONFIG_M17
+extern void _ui_m17OpenDestPicker();
+#endif
+
 /* Rows of the compose form, top to bottom, as held in compose_focus. */
 enum composeRow {
     COMPOSE_TO = 0,
     COMPOSE_BODY,
+    COMPOSE_TEMPLATE,
     COMPOSE_SEND,
     COMPOSE_ROWS,
 };
@@ -63,6 +70,10 @@ static int _ui_getMessagesEntryName(char *buf, uint8_t max_len, uint8_t index)
         const char *marker = " ";
         if (msg->status == MSG_STATUS_FAILED)
             marker = "!";
+        else if (msg->status == MSG_STATUS_SENDING)
+            marker = ">";
+        else if (msg->status == MSG_STATUS_ECHOED)
+            marker = "+";
         else if (msg->unread)
             marker = "*";
 
@@ -184,6 +195,10 @@ static void announceComposeFocus(const ui_state_t *ui_state)
             vp_queueString(ui_state->compose_body, vpAnnounceCommonSymbols);
             break;
 
+        case COMPOSE_TEMPLATE:
+            vp_queueString("Template", vpAnnounceCommonSymbols);
+            break;
+
         default:
             vp_queueStringTableEntry(&currentLanguage->send);
             break;
@@ -226,6 +241,7 @@ static void startCompose(ui_state_t *ui_state, const char *recipient,
      * the empty-draft cursor state matches the COMPOSE_BODY ENTER branch. */
     ui_state->compose_body_editing = true;
     ui_state->compose_is_reply = is_reply;
+    ui_state->compose_picking = false;
     state.ui_screen = MESSAGES_COMPOSE;
 
     vp_flush();
@@ -240,7 +256,62 @@ void _ui_endCompose(ui_state_t *ui_state)
 {
     free(ui_state->compose_body);
     ui_state->compose_body = NULL;
+    ui_state->compose_picking = false;
     state.ui_screen = MESSAGES_LIST;
+}
+
+/**
+ * \internal Open the To-field editing overlay: seed new_callsign from the
+ * current recipient, cursor at its end.
+ */
+static void openRecipientEditor(ui_state_t *ui_state)
+{
+    memset(ui_state->new_callsign, 0, sizeof(ui_state->new_callsign));
+    strncpy(ui_state->new_callsign, ui_state->compose_recipient,
+            sizeof(ui_state->new_callsign) - 1);
+    size_t rlen = strnlen(ui_state->new_callsign,
+                          sizeof(ui_state->new_callsign));
+    if (rlen > 0) {
+        ui_state->input_position = rlen - 1;
+        ui_state->input_set = 0;
+        ui_state->last_keypress = 1;
+        ui_state->input_number = 0;
+    } else {
+        _ui_textInputReset(ui_state->new_callsign,
+                           sizeof(ui_state->new_callsign));
+    }
+    ui_state->compose_editing = true;
+    vp_announceBuffer(&currentLanguage->to, true, true,
+                      ui_state->compose_recipient);
+}
+
+void _ui_composeSetRecipient(ui_state_t *ui_state, const char *recipient)
+{
+    memset(ui_state->compose_recipient, 0, sizeof(ui_state->compose_recipient));
+    /* Broadcast is the empty To field */
+    if ((recipient != NULL) && (strcmp(recipient, "ALL") != 0))
+        strncpy(ui_state->compose_recipient, recipient,
+                sizeof(ui_state->compose_recipient) - 1);
+
+    ui_state->compose_picking = false;
+    ui_state->compose_focus = COMPOSE_BODY;
+    state.ui_screen = MESSAGES_COMPOSE;
+    announceComposeFocus(ui_state);
+}
+
+void _ui_composeTypeRecipient(ui_state_t *ui_state)
+{
+    ui_state->compose_picking = false;
+    ui_state->compose_focus = COMPOSE_TO;
+    state.ui_screen = MESSAGES_COMPOSE;
+    openRecipientEditor(ui_state);
+}
+
+void _ui_composeCancelPick(ui_state_t *ui_state)
+{
+    ui_state->compose_picking = false;
+    state.ui_screen = MESSAGES_COMPOSE;
+    announceComposeFocus(ui_state);
 }
 
 void _ui_fsmMessagesList(ui_state_t *ui_state, kbd_msg_t msg)
@@ -468,29 +539,24 @@ void _ui_fsmMessagesCompose(ui_state_t *ui_state, kbd_msg_t msg)
         announceComposeFocus(ui_state);
     } else if (msg.keys & KEY_ENTER) {
         switch (ui_state->compose_focus) {
-            case COMPOSE_TO: {
-                /* Open the To overlay: seed new_callsign from the current
-                 * recipient, cursor at its end. */
-                memset(ui_state->new_callsign, 0,
-                       sizeof(ui_state->new_callsign));
-                strncpy(ui_state->new_callsign, ui_state->compose_recipient,
-                        sizeof(ui_state->new_callsign) - 1);
-                size_t rlen = strnlen(ui_state->new_callsign,
-                                      sizeof(ui_state->new_callsign));
-                if (rlen > 0) {
-                    ui_state->input_position = rlen - 1;
-                    ui_state->input_set = 0;
-                    ui_state->last_keypress = 1;
-                    ui_state->input_number = 0;
-                } else {
-                    _ui_textInputReset(ui_state->new_callsign,
-                                       sizeof(ui_state->new_callsign));
+            case COMPOSE_TO:
+#ifdef CONFIG_M17
+                /* On M17 the recipient is picked from the Destinations
+                 * lists, which also offer typing a callsign. */
+                if (last_state.channel.mode == OPMODE_M17) {
+                    ui_state->compose_picking = true;
+                    _ui_m17OpenDestPicker();
+                    break;
                 }
-                ui_state->compose_editing = true;
-                vp_announceBuffer(&currentLanguage->to, true, true,
-                                  ui_state->compose_recipient);
+#endif
+                openRecipientEditor(ui_state);
                 break;
-            }
+
+            case COMPOSE_TEMPLATE:
+                ui_state->compose_picking = true;
+                ui_state->template_selected = 0;
+                state.ui_screen = MESSAGES_TEMPLATES;
+                break;
 
             case COMPOSE_BODY: {
                 /* Activate body text entry with the cursor at the end of
@@ -572,8 +638,43 @@ void _ui_drawMessagesDetail(ui_state_t *ui_state)
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER, color_black,
               "%s", title);
 
+    /* ---- Time and path: relay or delivery status ---- */
+    {
+        char info[40] = { 0 };
+        size_t n = 0;
+
+        if (msg->time.month != 0) {
+            datetime_t t = utcToLocalTime(msg->time,
+                                          last_state.settings.utc_timezone);
+            n = sniprintf(info, sizeof(info), "%02d:%02d  ", t.hour, t.minute);
+        }
+
+        const char *what = "";
+        if (msg->direction == MSG_DIR_RX)
+            what = (msg->via[0] != '\0') ? "via " : "RF direct";
+        else if (msg->status == MSG_STATUS_SENDING)
+            what = "sending";
+        else if (msg->status == MSG_STATUS_SENT)
+            what = "sent";
+        else if (msg->status == MSG_STATUS_ECHOED)
+            what = "sent, echo back";
+        else if (msg->status == MSG_STATUS_FAILED)
+            what = "not sent";
+
+        sniprintf(info + n, sizeof(info) - n, "%s%s", what,
+                  ((msg->direction == MSG_DIR_RX) && (msg->via[0] != '\0')) ?
+                      msg->via :
+                      "");
+
+        point_t info_pos = { (int16_t)layout.horizontal_pad,
+                             (int16_t)(layout.top_h + 10) };
+        static const color_t infoColor = { 150, 150, 150, 255 };
+        gfx_print(info_pos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, infoColor, "%s",
+                  info);
+    }
+
     /* ---- Scrollable body ---- */
-    int16_t clip_top = (int16_t)layout.top_h;
+    int16_t clip_top = (int16_t)(layout.top_h + 12);
     int16_t clip_bot = (int16_t)(CONFIG_SCREEN_HEIGHT - layout.bottom_h - 1);
     uint8_t font_h = gfx_getFontHeight(layout.message_font);
 
@@ -696,17 +797,45 @@ void _ui_drawMessagesCompose(ui_state_t *ui_state)
                            body_col, ui_state->compose_body, max_x, clip_top,
                            clip_bot);
 
-    /* ---- Send row ---- */
-    point_t send_rpos = { (int16_t)layout.horizontal_pad, layout.bottom_pos.y };
-    bool send_selected = ui_state->compose_focus == COMPOSE_SEND;
-    if (send_selected) {
-        point_t rect_pos = { 0, (int16_t)(send_rpos.y - layout.menu_h + 3) };
-        gfx_drawRect(rect_pos, CONFIG_SCREEN_WIDTH, layout.menu_h, color_white,
-                     true);
+    /* ---- Bottom row: "Template" on the left, "Send" on the right ---- */
+    {
+        const int16_t half = CONFIG_SCREEN_WIDTH / 2;
+        const int16_t row_y = layout.bottom_pos.y;
+        const int16_t rect_y = (int16_t)(row_y - layout.menu_h + 3);
+        const bool tmpl_sel = ui_state->compose_focus == COMPOSE_TEMPLATE;
+        const bool send_sel = ui_state->compose_focus == COMPOSE_SEND;
+
+        if (tmpl_sel) {
+            point_t rect_pos = { 0, rect_y };
+            gfx_drawRect(rect_pos, half, layout.menu_h, color_white, true);
+        }
+        if (send_sel) {
+            point_t rect_pos = { half, rect_y };
+            gfx_drawRect(rect_pos, CONFIG_SCREEN_WIDTH - half, layout.menu_h,
+                         color_white, true);
+        }
+
+        point_t tmpl_pos = { (int16_t)layout.horizontal_pad, row_y };
+        gfx_print(tmpl_pos, layout.menu_font, TEXT_ALIGN_LEFT,
+                  tmpl_sel ? color_black : color_white, "Template");
+        point_t send_pos = { (int16_t)layout.horizontal_pad, row_y };
+        gfx_print(send_pos, layout.menu_font, TEXT_ALIGN_RIGHT,
+                  send_sel ? color_black : color_white, "%s",
+                  currentLanguage->send);
     }
-    color_t send_col = send_selected ? color_black : color_white;
-    gfx_print(send_rpos, layout.menu_font, TEXT_ALIGN_CENTER, send_col,
-              currentLanguage->send);
+
+    /* Characters used, at the bottom right of the text box */
+    {
+        char used[12];
+        sniprintf(used, sizeof(used), "%u/%u",
+                  (unsigned)strnlen(ui_state->compose_body, MSG_BODY_MAX_LEN),
+                  (unsigned)(MSG_BODY_MAX_LEN - 1));
+        point_t used_pos = { (int16_t)layout.horizontal_pad,
+                             (int16_t)(body_bot - 2) };
+        static const color_t usedColor = { 150, 150, 150, 255 };
+        gfx_print(used_pos, FONT_SIZE_5PT, TEXT_ALIGN_RIGHT,
+                  body_editing ? color_black : usedColor, "%s", used);
+    }
 
     /* ---- To-field editing overlay ---- */
     if (ui_state->compose_editing) {
@@ -724,4 +853,160 @@ void _ui_drawMessagesCompose(ui_state_t *ui_state)
                       layout.horizontal_pad, layout.input_font,
                       TEXT_ALIGN_CENTER, color_white, ui_state->new_callsign);
     }
+}
+
+/*
+ * Template list, opened from the compose screen: the green key inserts the
+ * selected template, placeholders replaced, at the end of the draft.
+ */
+static int _ui_getTemplateName(char *buf, uint8_t max_len, uint8_t index)
+{
+    char text[MSGTEMPLATES_LEN];
+
+    if (msgtemplates_get(index, text) != 0)
+        return -1;
+
+    sniprintf(buf, max_len, "%s", text);
+    return 0;
+}
+
+static void insertTemplate(ui_state_t *ui_state, uint8_t index)
+{
+    char text[MSGTEMPLATES_LEN];
+    char expanded[MSGTEMPLATES_LEN * 2];
+
+    if (msgtemplates_get(index, text) != 0)
+        return;
+
+    const char *dest = "ALL";
+#ifdef CONFIG_M17
+    if (last_state.channel.m17_dest[0] != '\0')
+        dest = last_state.channel.m17_dest;
+#endif
+    const char *loc = "";
+#ifdef CONFIG_M17
+    loc = last_state.settings.locator;
+#endif
+    msgtemplates_expand(text, last_state.settings.callsign, dest,
+                        last_state.channel.rx_frequency, loc, expanded,
+                        sizeof(expanded));
+
+    char *body = ui_state->compose_body;
+    size_t len = strnlen(body, MSG_BODY_MAX_LEN);
+    if ((len > 0) && (body[len - 1] != ' ') && (len + 1 < MSG_BODY_MAX_LEN))
+        body[len++] = ' ';
+
+    size_t room = MSG_BODY_MAX_LEN - 1 - len;
+    strncpy(&body[len], expanded, room);
+    body[MSG_BODY_MAX_LEN - 1] = '\0';
+}
+
+void _ui_fsmMessagesTemplates(ui_state_t *ui_state, kbd_msg_t msg)
+{
+    uint8_t count = msgtemplates_count();
+
+    if ((msg.keys & KEY_UP) || (msg.keys & KNOB_LEFT)) {
+        if (ui_state->template_selected > 0)
+            ui_state->template_selected--;
+        else if (count > 0)
+            ui_state->template_selected = count - 1;
+    } else if ((msg.keys & KEY_DOWN) || (msg.keys & KNOB_RIGHT)) {
+        if ((ui_state->template_selected + 1) < count)
+            ui_state->template_selected++;
+        else
+            ui_state->template_selected = 0;
+    } else if (msg.keys & KEY_ENTER) {
+        insertTemplate(ui_state, ui_state->template_selected);
+        ui_state->compose_picking = false;
+        ui_state->compose_focus = COMPOSE_SEND;
+        state.ui_screen = MESSAGES_COMPOSE;
+        announceComposeFocus(ui_state);
+    } else if (msg.keys & KEY_ESC) {
+        _ui_composeCancelPick(ui_state);
+    }
+}
+
+void _ui_drawMessagesTemplates(ui_state_t *ui_state)
+{
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER, color_white,
+              "Templates");
+    _ui_drawMenuList(ui_state->template_selected, _ui_getTemplateName);
+}
+
+/*
+ * Arrival notice: a box over the main screen naming the sender of the newest
+ * received message while it is unread. The green key opens it, any other key
+ * closes the notice.
+ */
+uint32_t _ui_messageNoticeSeq(const ui_state_t *ui_state)
+{
+    const struct message *msg = messages_get(0);
+
+    if ((msg == NULL) || (msg->direction != MSG_DIR_RX) || (msg->unread == 0)
+        || (msg->sequence == ui_state->msg_notice_dismissed))
+        return 0;
+
+    return msg->sequence;
+}
+
+bool _ui_fsmMessageNotice(ui_state_t *ui_state, kbd_msg_t msg)
+{
+    if ((state.ui_screen != MAIN_VFO) && (state.ui_screen != MAIN_MEM))
+        return false;
+
+    uint32_t seq = _ui_messageNoticeSeq(ui_state);
+    if ((seq == 0) || ((msg.keys & 0xFFFF) == 0))
+        return false;
+
+    ui_state->msg_notice_dismissed = seq;
+    if (msg.keys & KEY_ENTER) {
+        ui_state->last_main_state = state.ui_screen;
+        ui_state->messages_list_seq = seq;
+        openMessage(ui_state, 0, 0);
+        state.ui_screen = MESSAGES_DETAIL;
+    }
+
+    return true;
+}
+
+void _ui_drawMessageNotice(ui_state_t *ui_state)
+{
+    uint32_t seq = _ui_messageNoticeSeq(ui_state);
+    if (seq == 0)
+        return;
+
+    const struct message *msg = messages_get(0);
+    const int16_t x = 8;
+    const int16_t y = 44;
+    const uint16_t w = CONFIG_SCREEN_WIDTH - 16;
+    const uint16_t h = 58;
+    point_t box = { x, y };
+
+    gfx_drawRect(box, w, h, color_black, true);
+    gfx_drawRect(box, w, h, color_white, false);
+
+    point_t pos = { 0, (int16_t)(y + 13) };
+    gfx_print(pos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
+              "Message from");
+    pos.y += 16;
+    gfx_print(pos, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, yellow_fab413, "%s",
+              msg->sender);
+
+    // First words of the text, cut to the box width
+    char preview[24];
+    size_t n = 0;
+    for (; (n < sizeof(preview) - 1) && (msg->body[n] != '\0'); n++)
+        preview[n] = ((uint8_t)msg->body[n] < ' ') ? ' ' : msg->body[n];
+    preview[n] = '\0';
+    while ((n > 0) && (gfx_getTextWidth(FONT_SIZE_6PT, preview) > (w - 8)))
+        preview[--n] = '\0';
+
+    pos.y += 13;
+    gfx_print(pos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, "%s",
+              preview);
+    pos.y += 12;
+    static const color_t hintColor = { 150, 150, 150, 255 };
+    gfx_print(pos, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, hintColor,
+              "ENT read   ESC later");
 }

@@ -36,8 +36,109 @@ static void copyCallsign(char *dst, const char *src)
     dst[sizeof(m17Packet::src) - 1] = '\0';
 }
 
+/**
+ * \internal Replace the UTF-8 characters the radio fonts lack: German umlauts
+ * and sharp s become their two-letter spelling, any other non-ASCII character
+ * a question mark, and control characters other than line feed a space. The
+ * text never gets longer: each replaced sequence is at least as long.
+ *
+ * @return length of the converted text.
+ */
+static size_t toAscii(const char *in, size_t len, char *out)
+{
+    size_t o = 0;
+
+    for (size_t i = 0; i < len;) {
+        uint8_t c = static_cast<uint8_t>(in[i]);
+
+        if (c < 0x80) {
+            out[o++] = ((c < ' ') && (c != '\n')) ? ' ' : static_cast<char>(c);
+            i++;
+            continue;
+        }
+
+        // Length of the UTF-8 sequence, 1 for a stray byte
+        size_t seq = 1;
+        if ((c & 0xE0) == 0xC0)
+            seq = 2;
+        else if ((c & 0xF0) == 0xE0)
+            seq = 3;
+        else if ((c & 0xF8) == 0xF0)
+            seq = 4;
+        if (i + seq > len)
+            seq = len - i;
+
+        const char *rep = "?";
+        if ((seq == 2) && (c == 0xC3)) {
+            switch (static_cast<uint8_t>(in[i + 1])) {
+                case 0xA4:
+                    rep = "ae";
+                    break;
+                case 0xB6:
+                    rep = "oe";
+                    break;
+                case 0xBC:
+                    rep = "ue";
+                    break;
+                case 0x84:
+                    rep = "Ae";
+                    break;
+                case 0x96:
+                    rep = "Oe";
+                    break;
+                case 0x9C:
+                    rep = "Ue";
+                    break;
+                case 0x9F:
+                    rep = "ss";
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        size_t repLen = std::min(strlen(rep), seq);
+        memcpy(&out[o], rep, repLen);
+        o += repLen;
+        i += seq;
+    }
+
+    return o;
+}
+
+/**
+ * \internal A message to ECHO coming back is the echo of one sent before:
+ * mark that one as returned instead of filing it again.
+ *
+ * @return true if the message was an echo of a sent one.
+ */
+static bool markEcho(const char *dst, const char *text, size_t len)
+{
+    if (strcmp(dst, "ECHO") != 0)
+        return false;
+
+    for (size_t i = 0; i < messages_count(); i++) {
+        const struct message *entry = messages_get(i);
+        if ((entry == nullptr) || (entry->direction != MSG_DIR_TX)
+            || (entry->mode != OPMODE_M17)
+            || (strcmp(entry->recipient, "ECHO") != 0)
+            || (entry->bodyLen != len) || (memcmp(entry->body, text, len) != 0))
+            continue;
+
+        if (entry->status == MSG_STATUS_ECHOED)
+            continue;
+
+        messages_setStatus(entry->sequence, MSG_STATUS_ECHOED);
+        return true;
+    }
+
+    return false;
+}
+
 static int processRx(const struct pktDesc *pkt)
 {
+    static char ascii[MSG_BODY_MAX_LEN];
+
     if ((pkt->buffer == nullptr) || (pkt->res <= 0))
         return -EINVAL;
 
@@ -48,15 +149,23 @@ static int processRx(const struct pktDesc *pkt)
     if (text == nullptr)
         return -EPROTO;
 
+    if (textLen >= MSG_BODY_MAX_LEN)
+        textLen = MSG_BODY_MAX_LEN - 1;
+    textLen = toAscii(text, textLen, ascii);
+
     struct message msg = {};
-    msg.body = text;
+    copyCallsign(msg.recipient, packet->dst);
+    if (markEcho(msg.recipient, ascii, textLen))
+        return 0;
+
+    msg.body = ascii;
     msg.bodyLen = textLen;
     msg.mode = OPMODE_M17;
     msg.direction = MSG_DIR_RX;
     msg.status = MSG_STATUS_RECEIVED;
     msg.unread = 1;
     copyCallsign(msg.sender, packet->src);
-    copyCallsign(msg.recipient, packet->dst);
+    copyCallsign(msg.via, packet->via);
 
     int32_t seq = messages_store(&msg);
     return (seq < 0) ? seq : 0;

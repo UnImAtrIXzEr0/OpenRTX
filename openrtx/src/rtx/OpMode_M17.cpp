@@ -52,7 +52,7 @@ OpMode_M17::OpMode_M17() :
     extendedCall(false), invertTxPhase(false), invertRxPhase(false),
     txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txClipTicks(0),
     rxUnderruns(0), rxDroppedFrames(0), rxGlitchTicks(0), currRxPkt(nullptr),
-    currTxPkt(nullptr)
+    currTxPkt(nullptr), csmaStart(0), csmaSlot(0), csmaRand(0x4D3137)
 {
 }
 
@@ -423,6 +423,13 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                             Callsign src = lsf.getSource();
                             strncpy(packet->dst, dst, 10);
                             strncpy(packet->src, src, 10);
+                            // Reflector named by the gateway that relayed
+                            // the packet (extended callsign data), if any
+                            if (extendedCall)
+                                strncpy(packet->via, status->M17_refl, 10);
+                            else
+                                packet->via[0] = '\0';
+                            packet->via[9] = '\0';
                             currRxPkt->res = (ssize_t)pktDeframer.length();
                             currRxPkt->status = PKT_STATUS_DONE;
                             currRxPkt = nullptr;
@@ -442,8 +449,18 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
     locked = lock;
 
     // Leave RX to transmit: on PTT, unless it is blocked, or for a packet
+    // once the channel is free
     bool pttTx = platform_getPttStatus() && (status->pttDisable == 0);
-    bool shouldExit = pttTx || (currTxPkt != nullptr);
+    bool pktTx = false;
+    if ((pttTx == false) && (currTxPkt != nullptr)) {
+        pktTx = pktChannelAccess(lock);
+        if ((pktTx == false) && (csmaStart != 0)
+            && ((getTick() - csmaStart) > CSMA_TIMEOUT_MS)) {
+            pktTxAbort(-EBUSY);
+        }
+    }
+
+    bool shouldExit = pttTx || pktTx;
     if (shouldExit) {
         demodulator.stopBasebandSampling();
         locked = false;
@@ -602,6 +619,42 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     }
 }
 
+bool OpMode_M17::pktChannelAccess(const bool busy)
+{
+    long long now = getTick();
+
+    if (csmaStart == 0) {
+        csmaStart = now;
+        csmaSlot = now;
+    }
+
+    if (now < csmaSlot)
+        return false;
+
+    csmaSlot = now + CSMA_SLOT_MS;
+
+    if (busy)
+        return false;
+
+    // Transmit in this slot with probability 1/4
+    csmaRand = (csmaRand * 1103515245u) + 12345u + (uint32_t)now;
+    if (((csmaRand >> 16) & 0x03) != 0)
+        return false;
+
+    csmaStart = 0;
+    return true;
+}
+
+void OpMode_M17::pktTxAbort(const int error)
+{
+    struct pktDesc *pkt = currTxPkt.load(std::memory_order_acquire);
+    if (pkt != nullptr)
+        setPktError(pkt, error);
+
+    currTxPkt.store(nullptr, std::memory_order_release);
+    csmaStart = 0;
+}
+
 void OpMode_M17::txPacketState(rtxStatus_t *const status)
 {
     frame_t m17Frame;
@@ -631,7 +684,8 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
 
         streamType_t type;
         type.fields.dataMode = DATAMODE_PACKET;
-        type.fields.dataType = DATATYPE_DATA;
+        // The Data Type field is reserved in Packet Mode
+        type.fields.dataType = 0;
         type.fields.CAN = status->m17_can;
         lsf.setType(type);
 
@@ -695,6 +749,7 @@ void OpMode_M17::cancelPackets()
 
     pktTxStarted = false;
     pktTxLastSent = false;
+    csmaStart = 0;
 }
 
 void OpMode_M17::setMetaText(M17::LinkSetupFrame &lsf)
