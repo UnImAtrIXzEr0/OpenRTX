@@ -283,10 +283,16 @@ static void handleRx(const struct messageSrc **sources, size_t numSources,
 static void handleTx(struct messageCtx *ctx)
 {
     switch (ctx->txSlot.desc.status) {
-        case PKT_STATUS_DONE:
-            messages_setStatus(ctx->txSequence, MSG_STATUS_SENT);
+        case PKT_STATUS_DONE: {
+            // An echo can come back before the end of the transmission is
+            // seen here: keep the entry marked as echoed then
+            size_t idx = messages_findBySequence(ctx->txSequence);
+            const struct message *entry = messages_get(idx);
+            if ((entry == NULL) || (entry->status != MSG_STATUS_ECHOED))
+                messages_setStatus(ctx->txSequence, MSG_STATUS_SENT);
             ctx->txSlot.desc.status = PKT_STATUS_IDLE;
             break;
+        }
 
         case PKT_STATUS_ERROR:
             messages_setStatus(ctx->txSequence, MSG_STATUS_FAILED);

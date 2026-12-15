@@ -298,3 +298,24 @@ TEST_CASE("m17_sms: a second copy of an echo is dropped", "[m17][messages]")
     CHECK(messages_count() == 1);
     CHECK(messages_get(0)->status == MSG_STATUS_ECHOED);
 }
+
+TEST_CASE("m17_sms: an echo before the end of transmission stays marked",
+          "[m17][messages]")
+{
+    setup();
+
+    struct message tx = txMessage("early echo");
+    strcpy(tx.recipient, "ECHO");
+    messages_send(&tx);
+    REQUIRE(messages_get(0)->status == MSG_STATUS_SENDING);
+
+    struct m17Packet packet;
+    struct pktDesc desc = rxPacket(packet, "N0CALL", "ECHO", "early echo");
+    REQUIRE(m17_sms_src.processRx(&desc) == 0);
+    CHECK(messages_get(0)->status == MSG_STATUS_ECHOED);
+
+    rtxStub_txDesc()->status = PKT_STATUS_DONE;
+    messages_task(OPMODE_M17);
+    CHECK(messages_count() == 1);
+    CHECK(messages_get(0)->status == MSG_STATUS_ECHOED);
+}
