@@ -576,6 +576,7 @@ static void _ui_calculateLayout(layout_t *layout)
 
 #if defined(BOOTLOADER_ENTRY)
 static bool bootAskShown = false;
+static bool _ui_exitStandby(long long now);
 
 /*
  * Confirmation of a USB request to switch to the TYT bootloader, drawn over
