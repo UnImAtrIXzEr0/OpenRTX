@@ -17,7 +17,8 @@
  * Layout: DEVMEM_SLOTS records, DEVMEM_SLOTS_PER_SECTOR in each 4 kB flash
  * sector. A record holds a magic word, a CRC of the channel and the channel.
  * A slot whose magic word or CRC does not match (erased flash included) is
- * empty. Changing a slot rewrites its whole sector.
+ * empty. A free slot is written in place, changing or clearing a used one
+ * rewrites its whole sector.
  */
 #define DEVMEM_SECTOR 4096
 #define DEVMEM_MAGIC 0x4D44 // "DM"
@@ -90,6 +91,20 @@ int devmem_write(uint16_t slot, const channel_t *channel)
     // Nothing to do if the record is already there
     if (memcmp(&sectorBuf[offset], &rec, sizeof(rec)) == 0)
         return 0;
+
+    // A slot which is still erased can be written in place. This is the
+    // usual case, saving to a free slot, and it does not put the other
+    // slots of the sector at risk if the power is lost meanwhile.
+    bool erased = true;
+    for (size_t i = 0; i < sizeof(rec); i++) {
+        if (sectorBuf[offset + i] != 0xFF) {
+            erased = false;
+            break;
+        }
+    }
+
+    if (erased)
+        return nvm_write(0, 0, addr, &rec, sizeof(rec));
 
     memcpy(&sectorBuf[offset], &rec, sizeof(rec));
 

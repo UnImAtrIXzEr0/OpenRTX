@@ -916,8 +916,9 @@ static bool _ui_drawDarkOverlay()
 // M17 destination of the last loaded memory channel, see _ui_m17RestoreDest()
 static char m17ChannelDest[10] = "";
 #endif
-// Maximum number of unusable channels skipped by one channel step
-#define CHANNEL_SKIP_MAX 64
+// Maximum number of unusable channels skipped by one channel step: enough to
+// get past the DMR channels of a large codeplug
+#define CHANNEL_SKIP_MAX 1024
 
 static int _ui_fsm_loadChannel(int16_t channel_index, bool *sync_rtx)
 {
@@ -1161,7 +1162,7 @@ static void _ui_fsm_stepChannel(const int8_t dir, bool *sync_rtx)
 {
     int16_t index = state.channel_index;
 
-    for (uint8_t i = 0; i < CHANNEL_SKIP_MAX; i++) {
+    for (uint16_t i = 0; i < CHANNEL_SKIP_MAX; i++) {
         index += dir;
         if (_ui_fsm_loadChannel(index, sync_rtx) == -1)
             return;
@@ -2553,7 +2554,7 @@ static void _ui_fsmMetaTextEdit(const kbd_msg_t msg, bool *f1Handled)
 #ifdef CONFIG_DEVMEM
 /*
  * Saving the channel in use to the device memory: list of the slots, Enter
- * asks for a name and saves, '#' clears a slot, Esc goes back to the channel
+ * asks for a name and saves, holding '#' clears a slot, Esc goes back to the channel
  * setup.
  */
 int _ui_devmemSlotName(char *buf, uint8_t max_len, uint8_t index)
@@ -2638,9 +2639,11 @@ static void _ui_fsmDevmemSave(const kbd_msg_t msg)
         _ui_textInputReset(ui_state.new_mem_name,
                            sizeof(ui_state.new_mem_name));
     }
-    else if(msg.keys & KEY_HASH)
+    else if((msg.keys & KEY_HASH) && msg.long_press)
     {
-        devmem_write(ui_state.menu_selected, NULL);
+        // Clearing a slot cannot be undone: only when the key is held
+        if(devmem_write(ui_state.menu_selected, NULL) == 0)
+            vp_beep(BEEP_KEY_GENERIC, LONG_BEEP);
     }
     else if(msg.keys & KEY_ESC)
     {
