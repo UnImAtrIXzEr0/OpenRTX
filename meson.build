@@ -176,6 +176,19 @@ endif
 git_version  = '"' + git_version_str + '"'
 openrtx_def += {'GIT_VERSION': git_version}
 
+## Time of the built commit, German local time (CET/CEST), shown next to the
+## version in Info > Build so test builds of the same day can be told apart.
+## The test release title uses the same time. The POSIX TZ rule needs no time
+## zone database in the build container.
+r = run_command('git', '-c', 'safe.directory=' + meson.project_source_root(),
+                'log', '-1', '--date=format-local:%d.%m. %H:%M', '--format=%cd',
+                check : false, env : {'TZ': 'CET-1CEST,M3.5.0,M10.5.0/3'})
+build_time_str = r.stdout().strip()
+if r.returncode() != 0
+  build_time_str = ''
+endif
+openrtx_def += {'BUILD_TIME': '"' + build_time_str + '"'}
+
 ##
 ## --------------------- Family-dependent source files -------------------------
 ##

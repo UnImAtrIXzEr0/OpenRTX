@@ -289,10 +289,13 @@ jobs:
           ls -l
       - name: Create the release
         if: env.SKIP != '1'
+        env:
+          # Same time as Info > Build on the radio (time of the commit)
+          COMMIT_TIME: ${{ github.event.head_commit.timestamp }}
         run: |
           gh release create "$TAG" release/* \
             --prerelease --latest=false \
-            --title "Test build ${GITHUB_SHA::8} ($(date -u +%Y-%m-%d))" \
+            --title "Test build ${GITHUB_SHA::8} ($(TZ='CET-1CEST,M3.5.0,M10.5.0/3' date -d "${COMMIT_TIME:-now}" '+%Y-%m-%d %H:%M %Z'))" \
             --notes "Automatic build of ${GITHUB_REPOSITORY}@${GITHUB_SHA} (branch ${GITHUB_REF_NAME}). Test firmware, not a stable release. Build log: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
       - name: Prune old test releases
         if: env.SKIP != '1'
