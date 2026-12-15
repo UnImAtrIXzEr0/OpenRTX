@@ -331,6 +331,10 @@ typedef struct ui_state_t
     // list) is up: it returns to compose, which keeps its draft.
     bool compose_picking;
     uint8_t template_selected;
+    // Action menu over compose or the message view (0 = none) and the
+    // highlighted action in it
+    uint8_t msg_popup;
+    uint8_t msg_popup_sel;
     // Newest received message whose arrival notice was dismissed
     uint32_t msg_notice_dismissed;
 }
