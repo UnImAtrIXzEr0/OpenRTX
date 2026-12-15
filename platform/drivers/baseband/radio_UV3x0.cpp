@@ -33,24 +33,6 @@ static enum opstatus radioStatus;                // Current operating status
 HR_C6000 C6000((const struct spiDevice *) &c6000_spi, { DMR_CS }); // HR_C6000 driver
 static AT1846S& at1846s = AT1846S::instance();   // AT1846S driver
 
-#ifdef CONFIG_TX_START_TEST
-/*
- * Write the VCXO bias of the two-point modulator directly, as a signed 10 bit
- * value. setModOffset() takes the calibration value v (0 - 255) and writes
- * v - 128 in this form: bits [9:8] in register 0x48, bits [7:0] in 0x47 and
- * 0x04. Used to move the bias outside the range of the calibration value.
- */
-static void setVcxoBias(const int16_t bias)
-{
-    uint16_t value = static_cast< uint16_t >(bias) & 0x03FF;
-    uint8_t  lower = static_cast< uint8_t >(value & 0xFF);
-
-    C6000.writeCfgRegister(0x48, static_cast< uint8_t >(value >> 8));
-    C6000.writeCfgRegister(0x47, lower);
-    C6000.writeCfgRegister(0x04, lower);
-}
-#endif
-
 // TX configuration the transmitter was started with, to tell a change of the
 // tone settings alone from one needing a full TX restart.
 static struct
@@ -288,25 +270,14 @@ void radio_enableTx()
     gpio_clearPin(TX_PA_EN);
     gpio_clearPin(RF_APC_SW);
 
-    // Settings > Radio > TX Start (test): sequence used to start the
-    // transmitter, see enum txStart. Read once, so that a change while
-    // transmitting takes effect on the next transmission only.
-    uint8_t txStart = TX_START_STD;
-    #ifdef CONFIG_TX_START_TEST
+    // Settings > Radio > TX Start, see enum txStart. Read once, so that a
+    // change while transmitting takes effect on the next transmission only.
+    uint8_t txStart = TX_START_SETTLE;
+    #ifdef CONFIG_TX_START_SETTING
     txStart = state.settings.txStart;
     #endif
 
     C6000.setModOffset(txModBias);
-
-    #ifdef CONFIG_TX_START_TEST
-    // Measurement aid: a known VCXO bias change, held for the whole
-    // transmission. The difference to the settled carrier frequency of a
-    // transmission with "Std" gives the frequency change per bias step,
-    // needed to correct the start offset through the bias.
-    if(txStart == TX_START_BIAS)
-        setVcxoBias(static_cast< int16_t >(txModBias) - 128 + 32);
-    #endif
-
     at1846s.setFrequency(config->txFrequency);
 
     // The APC voltage is the set point of a closed loop which regulates the
@@ -432,14 +403,14 @@ void radio_enableTx()
     // the AT1846S to TX, to fix a small carrier-only gap at the beginning of
     // each transmission (truncating the M17 preamble): it now covers both.
     //
-    // With "Settle" the PA is turned on 150ms later. The carrier starts
-    // about 1kHz high at PA on and the offset decays with a time constant of
-    // about 55ms (IQ captures of the RT3S, 2026-12-14): if the step that
-    // causes it comes from starting the HR_C6000 TX path or the AT1846S, it
-    // has settled to a few percent before the PA is on; if it comes from the
-    // PA itself (supply, load pulling of the VCXO), the offset stays.
+    // Switching the HR_C6000 and the AT1846S to TX also moves the carrier:
+    // with the PA on after 50ms, every transmission started about 850Hz low
+    // in FM and 900Hz high in M17, settling within ~100ms (IQ captures of an
+    // RT3S, 2026-12-15, test38). Waiting 200ms lets this settle with the PA
+    // still off; the start offset is then below ~200Hz and flat. "Fast"
+    // keeps the old 50ms.
     //
-    sleepFor(0, (txStart == TX_START_SETTLE) ? 200 : 50);
+    sleepFor(0, (txStart == TX_START_FAST) ? 50 : 200);
 
 
     if(currTxBand == BND_VHF)
