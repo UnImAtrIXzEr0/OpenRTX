@@ -879,7 +879,14 @@ int _ui_getInfoValueName(char *buf, uint8_t max_len, uint8_t index)
         case 0: // Git Version
             sniprintf(buf, max_len, "%s", GIT_VERSION);
             break;
-        case 1: // Battery voltage
+        case 1: // Time of the built commit, German local time
+            #ifdef BUILD_TIME
+            sniprintf(buf, max_len, "%s", BUILD_TIME);
+            #else
+            sniprintf(buf, max_len, "-");
+            #endif
+            break;
+        case 2: // Battery voltage
         {
             // Compute integer part and mantissa of voltage value, adding 50mV
             // to mantissa for rounding to nearest integer
@@ -888,32 +895,32 @@ int _ui_getInfoValueName(char *buf, uint8_t max_len, uint8_t index)
             sniprintf(buf, max_len, "%d.%dV", volt, mvolt);
         }
             break;
-        case 2: // Battery charge
+        case 3: // Battery charge
             sniprintf(buf, max_len, "%d%%", last_state.charge);
             break;
-        case 3: // RSSI
+        case 4: // RSSI
             sniprintf(buf, max_len, "%"PRIi32"dBm", last_state.rssi);
             break;
-        case 4: // Heap usage
+        case 5: // Heap usage
             sniprintf(buf, max_len, "%dB", getHeapSize() - getCurrentFreeHeap());
             break;
-        case 5: // Band
+        case 6: // Band
             sniprintf(buf, max_len, "%s %s", hwinfo->vhf_band ? currentLanguage->VHF : "", hwinfo->uhf_band ? currentLanguage->UHF : "");
             break;
-        case 6: // VHF
+        case 7: // VHF
             sniprintf(buf, max_len, "%d - %d", hwinfo->vhf_minFreq, hwinfo->vhf_maxFreq);
             break;
-        case 7: // UHF
+        case 8: // UHF
             sniprintf(buf, max_len, "%d - %d", hwinfo->uhf_minFreq, hwinfo->uhf_maxFreq);
             break;
-        case 8: // LCD Type
+        case 9: // LCD Type
             sniprintf(buf, max_len, "%d", hwinfo->hw_version);
             break;
         #ifdef PLATFORM_TTWRPLUS
-        case 9: // Radio model
+        case 10: // Radio model
             strncpy(buf, sa8x8_getModel(), max_len);
             break;
-        case 10: // Radio firmware version
+        case 11: // Radio firmware version
         {
             // Get FW version string, skip the first nine chars ("sa8x8-fw/")
             uint8_t major, minor, patch, release;
