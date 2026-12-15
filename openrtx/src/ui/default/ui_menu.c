@@ -565,9 +565,9 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
 #ifdef CONFIG_TX_START_SETTING
         case R_TX_START:
         {
-            static const char *modes[] = { "Settle", "Fast" };
+            static const char *modes[] = { "Settle", "Fast", "FM BPF" };
             uint8_t mode = last_state.settings.txStart;
-            if(mode > 1)
+            if(mode > 2)
                 mode = 0;
             sniprintf(buf, max_len, "%s", modes[mode]);
             break;

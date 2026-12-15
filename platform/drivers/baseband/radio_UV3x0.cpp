@@ -379,6 +379,12 @@ void radio_enableTx()
             uint8_t preEmph = fmPreEmphasis();
             if(preEmph == FM_PREEMPH_DOUBLE)
                 cfg = cfg | FmConfig::PREEMPH_EN;
+            // Test: band-pass filter of the HR_C6000 also on in TX, as in
+            // RX. Without it, the FM carrier sits ~280Hz high for ~0.5s once
+            // in each transmission (2026-12-15 IQ, also with pre-emphasis
+            // and CTCSS off, not in M17): suspected DC from the mic path.
+            if(txStart == TX_START_FM_BPF)
+                cfg = cfg | FmConfig::BPF_EN;
             at1846s.setEmphasis(preEmph != FM_PREEMPH_OFF);
             C6000.startAnalogTx(TxAudioSource::MIC, cfg);
         }

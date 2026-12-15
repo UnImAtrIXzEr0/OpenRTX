@@ -70,6 +70,7 @@ enum txStart
 {
     TX_START_SETTLE = 0,  ///< PA on 200 ms after the synthesizer is set to TX
     TX_START_FAST   = 1,  ///< PA on after 50 ms, start offset of ~1 kHz
+    TX_START_FM_BPF = 2,  ///< As SETTLE, HR_C6000 band-pass filter on in FM TX (test)
 };
 
 /**

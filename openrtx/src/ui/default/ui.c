@@ -4516,7 +4516,7 @@ void ui_updateFSM(bool *sync_rtx)
                             break;
 #ifdef CONFIG_TX_START_SETTING
                         case R_TX_START:
-                            state.settings.txStart = (state.settings.txStart + 2 + dir) % 2;
+                            state.settings.txStart = (state.settings.txStart + 3 + dir) % 3;
                             break;
 #endif
                     }
