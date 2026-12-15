@@ -120,6 +120,7 @@ target_sources(app
     openrtx/src/core/position.c
     openrtx/src/core/dtmf.c
     openrtx/src/core/devmem.c
+    openrtx/src/core/m17stations.c
     openrtx/src/rtx/rtx.cpp
     openrtx/src/rtx/OpMode_FM.cpp
     openrtx/src/rtx/OpMode_M17.cpp

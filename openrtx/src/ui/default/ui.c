@@ -66,6 +66,8 @@
 #include "core/position.h"
 #include "core/audio_codec.h"
 #include "core/devmem.h"
+#include "core/m17stations.h"
+#include <errno.h>
 #include "hwconfig.h"
 #include "core/voicePromptUtils.h"
 #include "core/beeps.h"
@@ -154,7 +156,7 @@ const char *menu_items[] =
 #endif
 #ifdef CONFIG_M17
     "Last Heard",
-    "Reflectors",
+    "Destinations",
 #else
     "Contacts",
 #endif
@@ -1541,22 +1543,53 @@ int _ui_handleToneSelectScroll(bool direction_up)
 
 #ifdef CONFIG_M17
 /*
- * M17 destination shortcuts (function key + channel knob): broadcast, the M17 contacts
- * of the codeplug (e.g. "M17-DEU B") and the reflector gateway commands.
+ * M17 destinations. The menu "Destinations" has two tabs:
+ *  - Reflectors: M17 contacts of the codeplug whose address starts with
+ *    "M17-" (e.g. "M17-DEU B"), the reflector modules a hotspot links to;
+ *  - Stations: the other M17 contacts of the codeplug (callsigns), followed
+ *    by the stations saved on the radio from the Last Heard list.
+ * The function key + channel knob shortcut steps through broadcast, the
+ * reflectors and the reflector gateway commands, which is what is needed on
+ * a hotspot: through a hotspot a callsign destination does not make a private
+ * call, the gateway replaces it with the reflector name.
  * The list of M17 contacts is read once, the codeplug only changes with a
  * flash restore, which is followed by a reboot.
  */
 #define M17_DEST_FAV_MAX 64
 
+static void _ui_menuBack(uint8_t prev_state);
+
+enum
+{
+    DEST_TAB_REFLECTORS = 0,
+    DEST_TAB_STATIONS   = 1
+};
+
 static const char *m17DestCommands[] = { "UNLINK", "INFO", "ECHO" };
-static uint16_t m17DestFavPos[M17_DEST_FAV_MAX];
-static int16_t  m17DestFavCount = -1;
+static uint16_t m17ReflPos[M17_DEST_FAV_MAX];  // Codeplug positions
+static uint16_t m17StatPos[M17_DEST_FAV_MAX];
+static int16_t  m17ReflCount = -1;
+static int16_t  m17StatCount = 0;
+static uint8_t  destTab      = DEST_TAB_REFLECTORS;
+static bool     destHashHeld = false;   // '#' pressed, tab not changed yet
+static bool     lastHeardEnterHeld = false;
+
+// Short notice shown on the Destinations and Last Heard screens
+static char      destNotice[32] = "";
+static long long destNoticeTick = 0;
+#define DEST_NOTICE_MS 2000
+
+static bool _ui_m17IsReflector(const char *addr)
+{
+    return strncmp(addr, "M17-", 4) == 0;
+}
 
 static void _ui_m17LoadDestFavourites()
 {
     contact_t contact;
 
-    m17DestFavCount = 0;
+    m17ReflCount = 0;
+    m17StatCount = 0;
     // Contact positions are 0-based, the list ends at the first empty slot
     for(uint16_t pos = 0; pos < UINT16_MAX; pos++)
     {
@@ -1566,36 +1599,138 @@ static void _ui_m17LoadDestFavourites()
         if(contact.mode != OPMODE_M17)
             continue;
 
-        m17DestFavPos[m17DestFavCount++] = pos;
-        if(m17DestFavCount >= M17_DEST_FAV_MAX)
+        if(_ui_m17IsReflector(contact.name))
+        {
+            if(m17ReflCount < M17_DEST_FAV_MAX)
+                m17ReflPos[m17ReflCount++] = pos;
+        }
+        else if(m17StatCount < M17_DEST_FAV_MAX)
+        {
+            m17StatPos[m17StatCount++] = pos;
+        }
+
+        if((m17ReflCount + m17StatCount) >= M17_DEST_FAV_MAX)
             break;
     }
 }
 
-/*
- * M17 contacts of the codeplug, as listed in the contacts menu: number of
- * entries and the name (destination) of one of them.
- */
-uint16_t _ui_m17ContactCount()
-{
-    if(m17DestFavCount < 0)
-        _ui_m17LoadDestFavourites();
-
-    return m17DestFavCount;
-}
-
-int _ui_m17ContactName(uint16_t index, char *buf, size_t len)
+static int _ui_m17CodeplugName(uint16_t pos, char *buf, size_t len)
 {
     contact_t contact;
 
-    if(index >= _ui_m17ContactCount())
-        return -1;
-
-    if(cps_readContact(&contact, m17DestFavPos[index]) != 0)
+    if(cps_readContact(&contact, pos) != 0)
         return -1;
 
     sniprintf(buf, len, "%.9s", contact.name);
     return 0;
+}
+
+static bool _ui_m17InCodeplugStations(const char *call)
+{
+    char name[10];
+
+    for(int16_t i = 0; i < m17StatCount; i++)
+    {
+        if((_ui_m17CodeplugName(m17StatPos[i], name, sizeof(name)) == 0)
+           && (strcmp(name, call) == 0))
+            return true;
+    }
+
+    return false;
+}
+
+/*
+ * Stations saved on the radio which are not in the codeplug already: index
+ * in the saved list of the n-th one shown, -1 if there is none.
+ */
+static int _ui_m17DeviceStation(uint16_t n)
+{
+    char call[M17STATIONS_LEN];
+
+    for(uint8_t i = 0; i < m17stations_count(); i++)
+    {
+        if(m17stations_get(i, call) != 0)
+            break;
+
+        if(_ui_m17InCodeplugStations(call))
+            continue;
+
+        if(n == 0)
+            return i;
+
+        n--;
+    }
+
+    return -1;
+}
+
+static uint16_t _ui_m17DeviceStationCount()
+{
+    uint16_t count = 0;
+    while(_ui_m17DeviceStation(count) >= 0)
+        count++;
+
+    return count;
+}
+
+/*
+ * Entries of the current tab of the Destinations menu: number of entries and
+ * the address of one of them.
+ */
+uint16_t _ui_m17ContactCount()
+{
+    if(m17ReflCount < 0)
+        _ui_m17LoadDestFavourites();
+
+    if(destTab == DEST_TAB_REFLECTORS)
+        return m17ReflCount;
+
+    return m17StatCount + _ui_m17DeviceStationCount();
+}
+
+int _ui_m17ContactName(uint16_t index, char *buf, size_t len)
+{
+    if(m17ReflCount < 0)
+        _ui_m17LoadDestFavourites();
+
+    if(destTab == DEST_TAB_REFLECTORS)
+    {
+        if(index >= m17ReflCount)
+            return -1;
+
+        return _ui_m17CodeplugName(m17ReflPos[index], buf, len);
+    }
+
+    if(index < m17StatCount)
+        return _ui_m17CodeplugName(m17StatPos[index], buf, len);
+
+    char call[M17STATIONS_LEN];
+    int  saved = _ui_m17DeviceStation(index - m17StatCount);
+    if((saved < 0) || (m17stations_get(saved, call) != 0))
+        return -1;
+
+    sniprintf(buf, len, "%s", call);
+    return 0;
+}
+
+uint8_t _ui_m17DestTab()
+{
+    return destTab;
+}
+
+const char *_ui_m17DestNotice()
+{
+    if((destNotice[0] == '\0')
+       || ((getTick() - destNoticeTick) > DEST_NOTICE_MS))
+        return NULL;
+
+    return destNotice;
+}
+
+static void _ui_m17SetNotice(const char *call, const char *text)
+{
+    sniprintf(destNotice, sizeof(destNotice), "%s\n%s", call, text);
+    destNoticeTick = getTick();
 }
 
 static void _ui_m17GetDest(int16_t index, char *dest)
@@ -1605,28 +1740,25 @@ static void _ui_m17GetDest(int16_t index, char *dest)
     if(index <= 0)
         return;
 
-    if(index <= m17DestFavCount)
+    if(index <= m17ReflCount)
     {
-        contact_t contact;
-        if(cps_readContact(&contact, m17DestFavPos[index - 1]) == 0)
-            strncpy(dest, contact.name, 9);
-
+        _ui_m17CodeplugName(m17ReflPos[index - 1], dest, 10);
         dest[9] = '\0';
         return;
     }
 
-    index -= (m17DestFavCount + 1);
+    index -= (m17ReflCount + 1);
     if(index < (int16_t) (sizeof(m17DestCommands) / sizeof(m17DestCommands[0])))
         strcpy(dest, m17DestCommands[index]);
 }
 
 static void _ui_m17StepDest(int8_t step)
 {
-    if(m17DestFavCount < 0)
+    if(m17ReflCount < 0)
         _ui_m17LoadDestFavourites();
 
     const int16_t numCmds = sizeof(m17DestCommands) / sizeof(m17DestCommands[0]);
-    const int16_t total   = 1 + m17DestFavCount + numCmds;
+    const int16_t total   = 1 + m17ReflCount + numCmds;
 
     // Locate the current destination in the list, broadcast if not found
     int16_t current = 0;
@@ -1649,6 +1781,163 @@ static void _ui_m17StepDest(int8_t step)
     char dest[10];
     _ui_m17GetDest(next, dest);
     strncpy(state.channel.m17_dest, dest, sizeof(state.channel.m17_dest));
+}
+
+static void _ui_m17SetDestFromMenu(const char *dest, bool *sync_rtx)
+{
+    strncpy(state.channel.m17_dest, dest, sizeof(state.channel.m17_dest));
+    *sync_rtx       = true;
+    state.ui_screen = ui_state.last_main_state;
+    ui_state.menu_selected = 0;
+    _ui_m17ShowDest();
+}
+
+/*
+ * Destinations menu: knob or arrows select, the green key sets the
+ * destination, '#' switches between the Reflectors and the Stations tab.
+ * Holding '#' on a station saved on the radio removes it, like holding '#'
+ * clears a device memory slot. The tab changes when '#' is released, so that
+ * holding it does not change the tab first.
+ */
+static void _ui_fsmDestinations(kbd_msg_t msg, bool *sync_rtx)
+{
+    if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
+    {
+        destHashHeld = false;
+        if(ui_state.menu_selected > 0)
+            ui_state.menu_selected -= 1;
+    }
+    else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
+    {
+        destHashHeld = false;
+        if((ui_state.menu_selected + 1) < _ui_m17ContactCount())
+            ui_state.menu_selected += 1;
+    }
+    else if((msg.keys & KEY_LEFT) || (msg.keys & KEY_RIGHT))
+    {
+        destTab = (destTab == DEST_TAB_REFLECTORS) ? DEST_TAB_STATIONS
+                                                   : DEST_TAB_REFLECTORS;
+        ui_state.menu_selected = 0;
+    }
+    else if(msg.keys & KEY_HASH)
+    {
+        if(msg.long_press == false)
+        {
+            destHashHeld = true;
+            return;
+        }
+
+        destHashHeld = false;
+        if(destTab != DEST_TAB_STATIONS)
+            return;
+
+        char call[10];
+        if(_ui_m17ContactName(ui_state.menu_selected, call, sizeof(call)) != 0)
+            return;
+
+        int saved = m17stations_find(call);
+        if((ui_state.menu_selected < m17StatCount) || (saved < 0))
+        {
+            // Codeplug entries are edited with the programming software
+            _ui_m17SetNotice(call, "is in the codeplug");
+            return;
+        }
+
+        if(m17stations_remove(saved) == 0)
+        {
+            _ui_m17SetNotice(call, "removed");
+            vp_beep(BEEP_KEY_GENERIC, LONG_BEEP);
+            if((ui_state.menu_selected > 0)
+               && (ui_state.menu_selected >= _ui_m17ContactCount()))
+                ui_state.menu_selected -= 1;
+        }
+    }
+    else if(msg.keys & KEY_ENTER)
+    {
+        destHashHeld = false;
+        char dest[10];
+        if(_ui_m17ContactName(ui_state.menu_selected, dest, sizeof(dest)) == 0)
+            _ui_m17SetDestFromMenu(dest, sync_rtx);
+    }
+    else if(msg.keys & KEY_ESC)
+    {
+        destHashHeld = false;
+        _ui_menuBack(MENU_TOP);
+    }
+    else if((msg.keys == 0) && destHashHeld)
+    {
+        // '#' released before the long press
+        destHashHeld = false;
+        destTab = (destTab == DEST_TAB_REFLECTORS) ? DEST_TAB_STATIONS
+                                                   : DEST_TAB_REFLECTORS;
+        ui_state.menu_selected = 0;
+    }
+}
+
+/*
+ * Last Heard menu: the green key sets the station as destination, holding it
+ * saves the station to the Stations tab of the Destinations menu. The
+ * destination is set when the key is released, so that holding it only saves.
+ */
+static void _ui_fsmLastHeard(kbd_msg_t msg, bool *sync_rtx)
+{
+    if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
+    {
+        lastHeardEnterHeld = false;
+        if(ui_state.menu_selected > 0)
+            ui_state.menu_selected -= 1;
+    }
+    else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
+    {
+        lastHeardEnterHeld = false;
+        if((ui_state.menu_selected + 1) < _ui_lastHeardCount())
+            ui_state.menu_selected += 1;
+    }
+    else if(msg.keys & KEY_ENTER)
+    {
+        if(msg.long_press == false)
+        {
+            lastHeardEnterHeld = true;
+            return;
+        }
+
+        lastHeardEnterHeld = false;
+        const char *call = _ui_lastHeardCallsign(ui_state.menu_selected);
+        if(call == NULL)
+            return;
+
+        if(m17ReflCount < 0)
+            _ui_m17LoadDestFavourites();
+
+        int ret = 1;
+        if(_ui_m17InCodeplugStations(call) == false)
+            ret = m17stations_add(call);
+
+        if(ret == 0)
+        {
+            _ui_m17SetNotice(call, "saved to Stations");
+            vp_beep(BEEP_KEY_GENERIC, LONG_BEEP);
+        }
+        else if(ret == 1)
+            _ui_m17SetNotice(call, "already in Stations");
+        else if(ret == -ENOSPC)
+            _ui_m17SetNotice("Stations full", "remove one first");
+        else
+            _ui_m17SetNotice(call, "not saved");
+    }
+    else if(msg.keys & KEY_ESC)
+    {
+        lastHeardEnterHeld = false;
+        _ui_menuBack(MENU_TOP);
+    }
+    else if((msg.keys == 0) && lastHeardEnterHeld)
+    {
+        // Green key released before the long press
+        lastHeardEnterHeld = false;
+        const char *call = _ui_lastHeardCallsign(ui_state.menu_selected);
+        if(call != NULL)
+            _ui_m17SetDestFromMenu(call, sync_rtx);
+    }
 }
 
 /*
@@ -3492,6 +3781,13 @@ void ui_updateFSM(bool *sync_rtx)
             case MENU_CHANNEL:
             // Contacts menu screen
             case MENU_CONTACTS:
+#ifdef CONFIG_M17
+                if(state.ui_screen == MENU_CONTACTS)
+                {
+                    _ui_fsmDestinations(msg, sync_rtx);
+                    break;
+                }
+#endif
                 if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
                     // Using 1 as parameter disables menu wrap around
                     _ui_menuUp(1);
@@ -3513,15 +3809,9 @@ void ui_updateFSM(bool *sync_rtx)
                     }
                     else if(state.ui_screen == MENU_CONTACTS)
                     {
-#ifdef CONFIG_M17
-                        // Only M17 contacts are listed
-                        if((ui_state.menu_selected + 1) < _ui_m17ContactCount())
-                            ui_state.menu_selected += 1;
-#else
                         contact_t contact;
                         if(cps_readContact(&contact, ui_state.menu_selected + 1) != -1)
                             ui_state.menu_selected += 1;
-#endif
                     }
                 }
                 else if(msg.keys & KEY_ENTER)
@@ -3571,22 +3861,6 @@ void ui_updateFSM(bool *sync_rtx)
                             state.ui_screen = MAIN_MEM;
                         }
                     }
-#ifdef CONFIG_M17
-                    // A contact becomes the M17 destination
-                    if(state.ui_screen == MENU_CONTACTS)
-                    {
-                        char dest[10];
-                        if(_ui_m17ContactName(ui_state.menu_selected, dest,
-                                              sizeof(dest)) == 0)
-                        {
-                            strncpy(state.channel.m17_dest, dest,
-                                    sizeof(state.channel.m17_dest));
-                            *sync_rtx       = true;
-                            state.ui_screen = ui_state.last_main_state;
-                            ui_state.menu_selected = 0;
-                        }
-                    }
-#endif
                 }
                 else if(msg.keys & KEY_ESC)
                     _ui_menuBack(MENU_TOP);
@@ -3952,32 +4226,10 @@ void ui_updateFSM(bool *sync_rtx)
                 break;
 #endif
 #ifdef CONFIG_M17
-            // Recently heard M17 stations, enter sets the destination
+            // Recently heard M17 stations: green key sets the destination,
+            // holding it saves the station
             case MENU_LAST_HEARD:
-                if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
-                {
-                    if(ui_state.menu_selected > 0)
-                        ui_state.menu_selected -= 1;
-                }
-                else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
-                {
-                    if((ui_state.menu_selected + 1) < _ui_lastHeardCount())
-                        ui_state.menu_selected += 1;
-                }
-                else if(msg.keys & KEY_ENTER)
-                {
-                    const char *call = _ui_lastHeardCallsign(ui_state.menu_selected);
-                    if(call != NULL)
-                    {
-                        strncpy(state.channel.m17_dest, call,
-                                sizeof(state.channel.m17_dest));
-                        *sync_rtx       = true;
-                        state.ui_screen = ui_state.last_main_state;
-                        ui_state.menu_selected = 0;
-                    }
-                }
-                else if(msg.keys & KEY_ESC)
-                    _ui_menuBack(MENU_TOP);
+                _ui_fsmLastHeard(msg, sync_rtx);
                 break;
 #endif
 #ifdef CONFIG_M17

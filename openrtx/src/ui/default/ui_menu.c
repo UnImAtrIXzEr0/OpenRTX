@@ -916,6 +916,44 @@ extern int _ui_channelListName(char *buf, uint8_t max_len, uint8_t index);
 
 #ifdef CONFIG_M17
 extern int _ui_m17ContactName(uint16_t index, char *buf, size_t len);
+extern uint16_t _ui_m17ContactCount();
+extern uint8_t _ui_m17DestTab();
+extern const char *_ui_m17DestNotice();
+
+/*
+ * Short notice over a list, e.g. "DL1ABC" / "saved to Stations": two lines
+ * separated by a newline.
+ */
+static void _ui_drawDestNotice()
+{
+    const char *notice = _ui_m17DestNotice();
+    if(notice == NULL)
+        return;
+
+    char line1[16];
+    const char *nl  = strchr(notice, '\n');
+    const char *line2 = "";
+    size_t len = strlen(notice);
+    if(nl != NULL)
+    {
+        len   = nl - notice;
+        line2 = nl + 1;
+    }
+    if(len >= sizeof(line1))
+        len = sizeof(line1) - 1;
+    memcpy(line1, notice, len);
+    line1[len] = '\0';
+
+    const uint16_t boxW = CONFIG_SCREEN_WIDTH - 16;
+    const uint16_t boxH = CONFIG_SCREEN_HEIGHT / 3;
+    point_t box = {8, (CONFIG_SCREEN_HEIGHT - boxH) / 2};
+    gfx_drawRect(box, boxW, boxH, color_black, true);
+    gfx_drawRect(box, boxW, boxH, color_white, false);
+    point_t p1 = {0, box.y + boxH / 2 - 3};
+    point_t p2 = {0, box.y + boxH - 7};
+    gfx_print(p1, layout.menu_font, TEXT_ALIGN_CENTER, color_white, "%s", line1);
+    gfx_print(p2, layout.menu_font, TEXT_ALIGN_CENTER, color_white, "%s", line2);
+}
 #endif
 
 int _ui_getContactName(char *buf, uint8_t max_len, uint8_t index)
@@ -965,10 +1003,42 @@ void _ui_drawMenuChannel(ui_state_t* ui_state)
 void _ui_drawMenuContacts(ui_state_t* ui_state)
 {
     gfx_clearScreen();
-    // Top bar: with M17 the list holds the M17 destinations of the codeplug
 #ifdef CONFIG_M17
-    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-              color_white, "Reflectors");
+    // Top bar: the two tabs of the M17 destinations, '#' switches between them
+    const uint8_t  tab  = _ui_m17DestTab();
+    const uint16_t half = CONFIG_SCREEN_WIDTH / 2;
+    point_t tabPos   = {(tab == 0) ? 0 : half, 0};
+    point_t linePos  = {tabPos.x, layout.top_h - 2};
+    gfx_drawRect(tabPos, half, layout.top_h, menuBar, true);
+    gfx_drawRect(linePos, half, 2, menuSelText, true);
+
+    // Each label centred in its half of the top bar
+    const char *labels[2] = {"Reflectors", "Stations"};
+    for(uint8_t i = 0; i < 2; i++)
+    {
+        int16_t width = gfx_getTextWidth(FONT_SIZE_6PT, labels[i]);
+        int16_t x = (i * half) + ((int16_t) half - width) / 2;
+        if(x < 0)
+            x = 0;
+        point_t pos = {x, (int16_t) (layout.top_h - 4)};
+        gfx_print(pos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT,
+                  (i == tab) ? menuSelText : menuSelGrey, "%s", labels[i]);
+    }
+
+    if(_ui_m17ContactCount() == 0)
+    {
+        gfx_printLine(2, 4, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                      layout.horizontal_pad, layout.menu_font,
+                      TEXT_ALIGN_CENTER, color_white,
+                      (tab == 0) ? "No reflectors" : "No stations");
+    }
+    else
+    {
+        _ui_drawMenuList(ui_state->menu_selected, _ui_getContactName);
+    }
+
+    _ui_drawDestNotice();
+    return;
 #else
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
               color_white, currentLanguage->contacts);
@@ -2090,5 +2160,6 @@ void _ui_drawMenuLastHeard(ui_state_t* ui_state)
 
     _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
                           _ui_getLastHeardName, _ui_getLastHeardValue);
+    _ui_drawDestNotice();
 }
 #endif
