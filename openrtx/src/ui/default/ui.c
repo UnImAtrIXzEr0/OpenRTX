@@ -1550,8 +1550,10 @@ int _ui_handleToneSelectScroll(bool direction_up)
  *    by the stations saved on the radio from the Last Heard list.
  * The function key + channel knob shortcut steps through broadcast, the
  * reflectors and the reflector gateway commands, which is what is needed on
- * a hotspot: through a hotspot a callsign destination does not make a private
- * call, the gateway replaces it with the reflector name.
+ * a hotspot. A station is picked from the menu: radio to radio only that
+ * station opens its audio; through a hotspot the call stays addressed to the
+ * station on the reflector module (M17-Project M17Gateway), but the hotspots
+ * send it on as "ALL", so everyone on the module hears it.
  * The list of M17 contacts is read once, the codeplug only changes with a
  * flash restore, which is followed by a reboot.
  */
