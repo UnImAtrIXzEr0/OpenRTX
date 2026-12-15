@@ -245,12 +245,19 @@ void OpMode_M17::offState(rtxStatus_t *const status)
             struct pktDesc *pkt = currTxPkt.load(std::memory_order_acquire);
             setPktError(pkt, -EPERM);
             currTxPkt.store(nullptr, std::memory_order_release);
+            startRx = true;
             return;
         }
         startTx = false;
         status->opStatus = TX;
         return;
     }
+
+    // Nothing to transmit: go back to reception. Without this, the radio
+    // stayed off, and deaf, after the PTT had been pressed while it was
+    // blocked (transmit time limit reached, RX only channel, menu open)
+    // until the next transmission.
+    startRx = true;
 
     // Sleep for 30ms if there is nothing else to do in order to prevent the
     // rtx thread looping endlessly and locking up all the other tasks
@@ -434,7 +441,9 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
     locked = lock;
 
-    bool shouldExit = platform_getPttStatus() || (currTxPkt != nullptr);
+    // Leave RX to transmit: on PTT, unless it is blocked, or for a packet
+    bool pttTx = platform_getPttStatus() && (status->pttDisable == 0);
+    bool shouldExit = pttTx || (currTxPkt != nullptr);
     if (shouldExit) {
         demodulator.stopBasebandSampling();
         locked = false;
