@@ -148,7 +148,7 @@ const char *menu_items[] =
     "Channel Setup",
     "Scan",
     "Channels",
-    "Banks",
+    "Memory Banks",
 #ifdef CONFIG_DEVMEM
     "Save Channel",
 #endif

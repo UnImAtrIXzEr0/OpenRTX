@@ -947,7 +947,7 @@ void _ui_drawMenuBank(ui_state_t* ui_state)
     gfx_clearScreen();
     // Print "Bank" on top bar
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-              color_white, currentLanguage->banks);
+              color_white, "Memory Banks");
     // Print bank entries
     _ui_drawMenuList(ui_state->menu_selected, _ui_bankListName);
 }
