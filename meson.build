@@ -618,7 +618,9 @@ cs7000p_def += openrtx_def + stm32h743_def + miosix_cm7_def
 ##
 ## Baofeng DM-1701
 ##
-dm1701_src = ['platform/targets/DM-1701/platform.c',
+dm1701_src = ['openrtx/src/core/backup.c',
+              'openrtx/src/core/xmodem.c',
+              'platform/targets/DM-1701/platform.c',
               'platform/targets/DM-1701/hwconfig.c',
               'platform/drivers/keyboard/keyboard_DM1701.c',
               'platform/drivers/CPS/cps_io_native_MDUV3x0.c',

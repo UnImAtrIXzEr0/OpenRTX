@@ -57,7 +57,7 @@ static const char SEG_MAGIC[8] = { 'O', 'R', 'T', 'X', 'S', 'E', 'G', '1' };
 /*
  * Flash regions a segmented restore may write. A plain image (no segment
  * header) is the radio's own full backup and may write everything. On the
- * MD-UV3x0 and MD-3x0 the segments are limited to the codeplug areas: the
+ * MD-UV3x0, MD-3x0 and DM-1701 the segments are limited to the codeplug areas: the
  * TYT/OpenRTX codeplug and the old DMR contact database. The OpenRTX
  * settings and VFO at the end of the flash are never written by a segment.
  */
@@ -67,7 +67,7 @@ struct flashRegion
     uint32_t end;   // Exclusive
 };
 
-#if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_MD3x0)
+#if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_MD3x0) || defined(PLATFORM_DM1701)
 static const struct flashRegion segAllowed[] =
 {
     { 0x002000, 0x040000 },     // TYT general settings, zones, lists
@@ -102,10 +102,10 @@ static bool segmentAllowed(uint32_t addr, uint32_t len)
 
 /*
  * Security registers of the SPI flash, holding the calibration data and the
- * hardware information on the MD-UV3x0 and MD-3x0 (NVM areas 1 to 3, 256
+ * hardware information on the MD-UV3x0, MD-3x0 and DM-1701 (NVM areas 1 to 3, 256
  * bytes each). They are read for a full device backup, never written here.
  */
-#if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_MD3x0)
+#if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_MD3x0) || defined(PLATFORM_DM1701)
 #define SECREG_FIRST_AREA 1
 #define SECREG_NUM        3
 #define SECREG_SIZE       256
@@ -126,7 +126,7 @@ static uint32_t rangeStart = 0;
 static uint32_t rangeLen   = 0;
 
 /*
- * Firmware backup (MCU flash). On the MD-UV3x0 and MD-3x0 the STM32F405 (or
+ * Firmware backup (MCU flash). On the MD-UV3x0, MD-3x0 and DM-1701 the STM32F405 (or
  * its APM32 clone) has 1 MB of internal flash at 0x08000000: the TYT
  * bootloader in the first 48 kB, then the firmware. The read-out protection
  * of these radios only blocks the debug port and the bootloader, code running
@@ -139,7 +139,7 @@ static uint32_t rangeLen   = 0;
  *  offset 16: identification string, as in the "ORTX?" reply, NUL padded
  * followed by the flash content.
  */
-#if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_MD3x0)
+#if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_MD3x0) || defined(PLATFORM_DM1701)
 #define FW_BACKUP     1
 #define MCU_FLASH_BASE 0x08000000UL
 #define MCU_FLASH_MAX  (1024UL * 1024UL)
@@ -407,6 +407,8 @@ void eflash_restore()
 #define USB_PLATFORM_NAME "MD-UV3x0"
 #elif defined(PLATFORM_MD3x0)
 #define USB_PLATFORM_NAME "MD-3x0"
+#elif defined(PLATFORM_DM1701)
+#define USB_PLATFORM_NAME "DM-1701"
 #else
 #define USB_PLATFORM_NAME "unknown"
 #endif
@@ -424,7 +426,7 @@ void eflash_restore()
  *  BOOT "ORTX-BOOTLOADER" switches to the TYT bootloader after a
  *       confirmation on the radio
  */
-#if defined(PLATFORM_MDUV3x0)
+#if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_DM1701)
 #define USB_CAP_RTXC " RTXC"
 #else
 #define USB_CAP_RTXC ""

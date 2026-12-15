@@ -81,4 +81,21 @@ extern const struct Adc adc1;
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS
 
+/*
+ * External flash backup and restore over USB (XMODEM), with the host commands
+ * of core/backup.h. The DM-1701 has the same 16 MB SPI flash, flash map and
+ * calibration in the security registers as the MD-UV3x0. Untested on a real
+ * DM-1701.
+ */
+#define CONFIG_EFLASH_BACKUP
+
+/* Channels saved on the radio, message inbox and templates, M17 stations:
+ * same addresses as on the MD-UV3x0, at the end of the (unused) DMR user
+ * database area */
+#define CONFIG_DEVMEM
+#define CONFIG_DEVMEM_ADDR 0xFA0000
+#define CONFIG_MESSAGES_STORE_ADDR (CONFIG_DEVMEM_ADDR + 0x5000)
+#define CONFIG_MESSAGES_STORE_SIZE 0x2000
+#define CONFIG_MSG_TEMPLATES_ADDR (CONFIG_DEVMEM_ADDR + 0x4000)
+
 #endif
