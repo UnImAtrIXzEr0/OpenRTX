@@ -339,6 +339,10 @@ static bool timeUnset(const datetime_t *t)
         && (t->minute == 0) && (t->second == 0) && (t->year == 0);
 }
 
+/* Newest entries checked for a repeated arrival, and how old one may be. */
+#define MSG_DUP_DEPTH 4
+#define MSG_DUP_WINDOW_S 60
+
 /* Delay between the last change and saving the inbox, in ms. */
 #define STORE_DELAY_MS 3000
 
@@ -628,6 +632,51 @@ size_t messages_countUnread(void)
     }
 
     return unread;
+}
+
+/*
+ * Seconds since the start of the month, or -1 if the time is unknown.
+ */
+static int32_t monthSeconds(const datetime_t *t)
+{
+    if (timeUnset(t))
+        return -1;
+
+    return (((int32_t)t->date * 24 + t->hour) * 60 + t->minute) * 60
+         + t->second;
+}
+
+bool messages_isRecentDuplicate(const struct message *msg)
+{
+    if ((msg == NULL) || (ctx == NULL))
+        return false;
+
+    int32_t now = monthSeconds(&clockNow);
+    size_t depth = (ctx->numEntries < MSG_DUP_DEPTH) ? ctx->numEntries :
+                                                       MSG_DUP_DEPTH;
+
+    for (size_t i = 0; i < depth; i++) {
+        const struct message *entry = entryAt(ctx, ctx->numEntries - i - 1);
+
+        if ((entry->direction != MSG_DIR_RX) || (entry->mode != msg->mode)
+            || (entry->bodyLen != msg->bodyLen)
+            || (strncmp(entry->sender, msg->sender, MSG_ADDR_MAX_LEN) != 0)
+            || (strncmp(entry->recipient, msg->recipient, MSG_ADDR_MAX_LEN)
+                != 0)
+            || (memcmp(entry->body, msg->body, msg->bodyLen) != 0))
+            continue;
+
+        // Without a clock only the newest entry counts as a repeat
+        int32_t then = monthSeconds(&entry->time);
+        if ((now < 0) || (then < 0) || (entry->time.month != clockNow.month))
+            return (i == 0);
+
+        int32_t age = now - then;
+        if ((age >= 0) && (age <= MSG_DUP_WINDOW_S))
+            return true;
+    }
+
+    return false;
 }
 
 const struct message *messages_get(size_t idx)

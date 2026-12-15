@@ -108,7 +108,8 @@ static size_t toAscii(const char *in, size_t len, char *out)
 
 /**
  * \internal A message to ECHO coming back is the echo of one sent before:
- * mark that one as returned instead of filing it again.
+ * mark that one as returned instead of filing it again. Further copies of
+ * an echo that was already seen are dropped too.
  *
  * @return true if the message was an echo of a sent one.
  */
@@ -116,6 +117,8 @@ static bool markEcho(const char *dst, const char *text, size_t len)
 {
     if (strcmp(dst, "ECHO") != 0)
         return false;
+
+    bool echoedBefore = false;
 
     for (size_t i = 0; i < messages_count(); i++) {
         const struct message *entry = messages_get(i);
@@ -125,14 +128,17 @@ static bool markEcho(const char *dst, const char *text, size_t len)
             || (entry->bodyLen != len) || (memcmp(entry->body, text, len) != 0))
             continue;
 
-        if (entry->status == MSG_STATUS_ECHOED)
+        if (entry->status == MSG_STATUS_ECHOED) {
+            echoedBefore = true;
             continue;
+        }
 
         messages_setStatus(entry->sequence, MSG_STATUS_ECHOED);
         return true;
     }
 
-    return false;
+    // A second copy of an echo already seen is dropped as well
+    return echoedBefore;
 }
 
 static int processRx(const struct pktDesc *pkt)
@@ -166,6 +172,9 @@ static int processRx(const struct pktDesc *pkt)
     msg.unread = 1;
     copyCallsign(msg.sender, packet->src);
     copyCallsign(msg.via, packet->via);
+
+    if (messages_isRecentDuplicate(&msg))
+        return 0;
 
     int32_t seq = messages_store(&msg);
     return (seq < 0) ? seq : 0;

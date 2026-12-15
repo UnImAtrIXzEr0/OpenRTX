@@ -261,3 +261,40 @@ TEST_CASE("m17_sms: a message coming back from ECHO marks the sent one",
     CHECK(messages_count() == 1);
     CHECK(messages_get(0)->status == MSG_STATUS_ECHOED);
 }
+
+TEST_CASE("m17_sms: a packet delivered twice is filed once", "[m17][messages]")
+{
+    setup();
+
+    struct m17Packet packet;
+    struct pktDesc desc = rxPacket(packet, "W1AW", "N0CALL", "hello");
+    REQUIRE(m17_sms_src.processRx(&desc) == 0);
+    desc = rxPacket(packet, "W1AW", "N0CALL", "hello");
+    REQUIRE(m17_sms_src.processRx(&desc) == 0);
+    CHECK(messages_count() == 1);
+
+    // Another text from the same station is a new message
+    desc = rxPacket(packet, "W1AW", "N0CALL", "hello again");
+    REQUIRE(m17_sms_src.processRx(&desc) == 0);
+    CHECK(messages_count() == 2);
+}
+
+TEST_CASE("m17_sms: a second copy of an echo is dropped", "[m17][messages]")
+{
+    setup();
+
+    struct message tx = txMessage("echo twice");
+    strcpy(tx.recipient, "ECHO");
+    messages_send(&tx);
+    rtxStub_txDesc()->status = PKT_STATUS_DONE;
+    messages_task(OPMODE_M17);
+
+    struct m17Packet packet;
+    for (int i = 0; i < 2; i++) {
+        struct pktDesc desc = rxPacket(packet, "N0CALL", "ECHO", "echo twice");
+        REQUIRE(m17_sms_src.processRx(&desc) == 0);
+    }
+
+    CHECK(messages_count() == 1);
+    CHECK(messages_get(0)->status == MSG_STATUS_ECHOED);
+}

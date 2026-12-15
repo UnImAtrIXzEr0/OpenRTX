@@ -173,6 +173,17 @@ struct messageSrc {
 };
 
 /**
+ * Check whether a received message repeats one that arrived shortly before:
+ * same mode, sender, recipient and text as one of the newest entries, at
+ * most a minute old (without a clock, the newest entry only). Relays can
+ * deliver a packet more than once.
+ *
+ * @param msg: received message, not yet stored.
+ * @return true if the message is a repeat and should be dropped.
+ */
+bool messages_isRecentDuplicate(const struct message *msg);
+
+/**
  * Set the current time (UTC), used to time stamp new entries that do not
  * carry one. Call it from the UI thread, before messages_task().
  *
