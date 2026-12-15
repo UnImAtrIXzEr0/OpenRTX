@@ -516,7 +516,8 @@ void OpMode_M17::txState(rtxStatus_t *const status)
 
         lsf.setType(type);
 
-        if (strlen(state.channel.M17_meta_text) > 0) {
+        if ((strlen(state.channel.M17_meta_text) > 0)
+            && (strcmp(state.channel.M17_meta_text, "_") != 0)) {
             metaText.setText(state.channel.M17_meta_text);
             setMetaText(lsf);
         }
@@ -594,7 +595,8 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     // GPS update at this boundary so the new data is transmitted during
     // the upcoming superframe.
     if (encoder.superframeBoundary()) {
-        if (strlen(state.channel.M17_meta_text) > 0) {
+        if ((strlen(state.channel.M17_meta_text) > 0)
+            && (strcmp(state.channel.M17_meta_text, "_") != 0)) {
             auto lsf = encoder.getCurrentLsf();
             setMetaText(lsf);
             encoder.updateLsfData(lsf);

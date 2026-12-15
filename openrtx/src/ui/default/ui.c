@@ -2977,6 +2977,11 @@ static void _ui_fsmMetaTextEdit(const kbd_msg_t msg, bool *f1Handled)
     if(msg.keys & KEY_ENTER)
     {
         _ui_textInputConfirm(ui_state.new_meta_text);
+        // An untouched field holds only the "_" input placeholder: that
+        // means no text, it must not go out on the air
+        if((ui_state.new_meta_text[0] == '_') &&
+           (ui_state.new_meta_text[1] == '\0'))
+            ui_state.new_meta_text[0] = '\0';
         // Save selected message and disable input mode
         strncpy(state.channel.M17_meta_text, ui_state.new_meta_text, 52);
         ui_state.edit_meta_text = false;
