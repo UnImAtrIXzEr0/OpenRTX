@@ -78,13 +78,16 @@ enum menuItems
     M_SCAN,
     M_CHANNEL,
     M_BANK,
+#ifdef CONFIG_DEVMEM
+    M_SAVE_MEM,
+#endif
 #ifdef CONFIG_M17
     M_LAST_HEARD,
 #endif
+    M_CONTACTS,
 #ifdef CONFIG_MESSAGES
     M_MESSAGES,
 #endif
-    M_CONTACTS,
 #ifdef CONFIG_GPS
     M_GPS,
 #endif
@@ -141,7 +144,6 @@ enum settingsGPSItems
 {
     G_ENABLED = 0,
 #ifdef CONFIG_RTC
-    G_TIMEZONE,
     G_SET_TIME,
 #endif
 };
@@ -178,21 +180,18 @@ enum channelSetupItems
     CH_BANDWIDTH,
 #ifdef CONFIG_M17
     CH_M17_CAN,
-    CH_M17_METATEXT,
-#endif
-#ifdef CONFIG_DEVMEM
-    CH_SAVE_MEM,
 #endif
 };
 
 enum settingsM17Items
 {
     M17_CALLSIGN = 0,
+    M17_LOCATOR,
+    M17_SEND_LOCATOR,
+    M17_METATEXT,
     M17_MIC_GAIN,
     M17_MIC_FILTER,
     M17_CAN_RX,
-    M17_LOCATOR,
-    M17_SEND_LOCATOR,
 };
 
 #ifdef CONFIG_DTMF

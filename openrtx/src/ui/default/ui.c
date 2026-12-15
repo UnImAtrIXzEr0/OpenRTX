@@ -149,13 +149,18 @@ const char *menu_items[] =
     "Scan",
     "Channels",
     "Banks",
+#ifdef CONFIG_DEVMEM
+    "Save Channel",
+#endif
 #ifdef CONFIG_M17
     "Last Heard",
+    "Reflectors",
+#else
+    "Contacts",
 #endif
 #ifdef CONFIG_MESSAGES
     "Messages",
 #endif
-    "Contacts",
 #ifdef CONFIG_GPS
     "GPS",
 #endif
@@ -197,7 +202,7 @@ const char *display_items[] =
 #ifdef CONFIG_SCREEN_CONTRAST
     "Contrast",
 #endif
-    "Timer",
+    "Standby Timer",
     "Battery Icon"
 };
 
@@ -206,7 +211,6 @@ const char *settings_gps_items[] =
 {
     "GPS Enabled",
 #ifdef CONFIG_RTC
-    "UTC Timezone",
     "GPS Set Time",
 #endif
 };
@@ -232,21 +236,18 @@ const char *channel_setup_items[] =
     "Bandwidth",
 #ifdef CONFIG_M17
     "CAN",
-    "Meta Txt",
-#endif
-#ifdef CONFIG_DEVMEM
-    "Save to Memory",
 #endif
 };
 
 const char * settings_m17_items[] =
 {
     "Callsign",
+    "Locator",
+    "Send Loc.",
+    "Meta Text",
     "Mic Gain",
     "Mic Filter",
     "CAN RX Check",
-    "Locator",
-    "Send Loc.",
 };
 
 #ifdef CONFIG_DTMF
@@ -2554,8 +2555,8 @@ static void _ui_fsmMetaTextEdit(const kbd_msg_t msg, bool *f1Handled)
 #ifdef CONFIG_DEVMEM
 /*
  * Saving the channel in use to the device memory: list of the slots, Enter
- * asks for a name and saves, holding '#' clears a slot, Esc goes back to the channel
- * setup.
+ * asks for a name and saves, holding '#' clears a slot, Esc goes back to the
+ * main menu.
  */
 int _ui_devmemSlotName(char *buf, uint8_t max_len, uint8_t index)
 {
@@ -2579,6 +2580,32 @@ static void _ui_devmemDefaultName(char *buf, size_t len)
 
     sniprintf(buf, len, "%lu.%04lu %s", (unsigned long) (f / 1000000),
               (unsigned long) ((f % 1000000) / 100), mode);
+}
+
+/*
+ * Open the slot list for saving the channel in use: on the slot in use when
+ * the device memory is active, otherwise on the first free one.
+ */
+static void _ui_openDevmemSave()
+{
+    uint8_t slot = 0;
+    if(_ui_devmemActive() && (state.channel_index < DEVMEM_SLOTS))
+    {
+        slot = state.channel_index;
+    }
+    else
+    {
+        channel_t channel;
+        for(slot = 0; slot < (DEVMEM_SLOTS - 1); slot++)
+        {
+            if(devmem_read(slot, &channel) != 0)
+                break;
+        }
+    }
+
+    ui_state.menu_selected = slot;
+    ui_state.edit_mode     = false;
+    state.ui_screen        = MENU_DEVMEM_SAVE;
 }
 
 static void _ui_fsmDevmemSave(const kbd_msg_t msg)
@@ -2647,8 +2674,7 @@ static void _ui_fsmDevmemSave(const kbd_msg_t msg)
     }
     else if(msg.keys & KEY_ESC)
     {
-        ui_state.menu_selected = CH_SAVE_MEM;
-        state.ui_screen        = MENU_CHANNEL_SETUP;
+        _ui_menuBack(MENU_TOP);
     }
 
 }
@@ -2670,13 +2696,6 @@ static void _ui_fsmChannelSetup(const kbd_msg_t msg, bool *sync_rtx,
         _ui_fsmOffsetEdit(msg, sync_rtx, f1Handled);
         return;
     }
-#ifdef CONFIG_M17
-    if(ui_state.edit_mode && (selected == CH_M17_METATEXT))
-    {
-        _ui_fsmMetaTextEdit(msg, f1Handled);
-        return;
-    }
-#endif
 
     int8_t dir = _ui_menuValueStep(msg);
     if((dir != 0) && (_ui_channelSetupDisabled(&state, selected, ui_state.last_main_state == MAIN_VFO) == false))
@@ -2755,33 +2774,6 @@ static void _ui_fsmChannelSetup(const kbd_msg_t msg, bool *sync_rtx,
         if(_ui_channelSetupDisabled(&state, selected, ui_state.last_main_state == MAIN_VFO))
             return;
 
-#ifdef CONFIG_DEVMEM
-        // Save to memory: pick the slot, the one in use or the first free
-        if(selected == CH_SAVE_MEM)
-        {
-            uint8_t slot = 0;
-            if(_ui_devmemActive() && (state.channel_index >= 0)
-               && (state.channel_index < DEVMEM_SLOTS))
-            {
-                slot = state.channel_index;
-            }
-            else
-            {
-                channel_t channel;
-                for(slot = 0; slot < (DEVMEM_SLOTS - 1); slot++)
-                {
-                    if(devmem_read(slot, &channel) != 0)
-                        break;
-                }
-            }
-
-            ui_state.menu_selected = slot;
-            ui_state.edit_mode     = false;
-            state.ui_screen        = MENU_DEVMEM_SAVE;
-            return;
-        }
-#endif
-
         ui_state.edit_mode      = true;
         ui_state.input_position = 0;
 
@@ -2793,16 +2785,6 @@ static void _ui_fsmChannelSetup(const kbd_msg_t msg, bool *sync_rtx,
             ui_state.new_offset_neg = (state.channel.tx_frequency <=
                                        state.channel.rx_frequency);
         }
-#ifdef CONFIG_M17
-        if(selected == CH_M17_METATEXT)
-        {
-            ui_state.edit_meta_text = true;
-            _ui_textInputReset(ui_state.new_meta_text,
-                               sizeof(ui_state.new_meta_text));
-            vp_announceBuffer(&currentLanguage->metaText,
-                              true, true, ui_state.new_meta_text);
-        }
-#endif
     }
     else if(msg.keys & KEY_ESC)
     {
@@ -3472,6 +3454,12 @@ void ui_updateFSM(bool *sync_rtx)
                         case M_CONTACTS:
                             state.ui_screen = MENU_CONTACTS;
                             break;
+#ifdef CONFIG_DEVMEM
+                        case M_SAVE_MEM:
+                            // Opens on the slot in use or the first free one
+                            _ui_openDevmemSave();
+                            return;
+#endif
 #ifdef CONFIG_GPS
                         case M_GPS:
                             state.ui_screen = MENU_GPS;
@@ -3741,6 +3729,20 @@ void ui_updateFSM(bool *sync_rtx)
                     vp_announceBuffer(&currentLanguage->timeAndDate,
                                       true, false, "dd/mm/yy");
                 }
+                // The time zone, in half hours, is set here with up and
+                // down: the time shown follows it
+                else if(msg.keys & (KEY_UP | KEY_RIGHT | KNOB_RIGHT))
+                {
+                    if(state.settings.utc_timezone < 28)
+                        state.settings.utc_timezone += 1;
+                    vp_announceTimeZone(state.settings.utc_timezone, queueFlags);
+                }
+                else if(msg.keys & (KEY_DOWN | KEY_LEFT | KNOB_LEFT))
+                {
+                    if(state.settings.utc_timezone > -24)
+                        state.settings.utc_timezone -= 1;
+                    vp_announceTimeZone(state.settings.utc_timezone, queueFlags);
+                }
                 else if(msg.keys & KEY_ESC)
                     _ui_menuBack(MENU_SETTINGS);
                 break;
@@ -3879,15 +3881,6 @@ void ui_updateFSM(bool *sync_rtx)
                             vp_announceSettingsOnOffToggle(&currentLanguage->gpsSetTime,
                                                            queueFlags,
                                                            state.settings.gpsSetTime);
-                            break;
-                        case G_TIMEZONE:
-                            if(msg.keys & KEY_LEFT || msg.keys & KEY_DOWN ||
-                               msg.keys & KNOB_LEFT)
-                                state.settings.utc_timezone -= 1;
-                            else if(msg.keys & KEY_RIGHT || msg.keys & KEY_UP ||
-                                    msg.keys & KNOB_RIGHT)
-                                state.settings.utc_timezone += 1;
-                            vp_announceTimeZone(state.settings.utc_timezone, queueFlags);
                             break;
 #endif
                         default:
@@ -4070,6 +4063,11 @@ void ui_updateFSM(bool *sync_rtx)
                         case M17_LOCATOR:
                             _ui_fsmLocatorEdit(msg);
                             break;
+                        case M17_METATEXT:
+                            _ui_fsmMetaTextEdit(msg, &f1Handled);
+                            if(ui_state.edit_mode == false)
+                                *sync_rtx = true;
+                            break;
                         case M17_SEND_LOCATOR:
                             if(msg.keys & KEY_LEFT || msg.keys & KEY_RIGHT ||
                                msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT ||
@@ -4105,6 +4103,14 @@ void ui_updateFSM(bool *sync_rtx)
                         {
                             _ui_textInputReset(ui_state.new_callsign,
                                     sizeof(ui_state.new_callsign));
+                        }
+                        if(ui_state.menu_selected == M17_METATEXT)
+                        {
+                            ui_state.edit_meta_text = true;
+                            _ui_textInputReset(ui_state.new_meta_text,
+                                               sizeof(ui_state.new_meta_text));
+                            vp_announceBuffer(&currentLanguage->metaText,
+                                              true, true, ui_state.new_meta_text);
                         }
                     }
                     else if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)

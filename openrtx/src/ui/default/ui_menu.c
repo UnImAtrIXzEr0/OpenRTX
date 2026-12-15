@@ -480,18 +480,6 @@ int _ui_getSettingsGPSValueName(char *buf, uint8_t max_len, uint8_t index)
                                                currentLanguage->on :
                                                currentLanguage->off);
             break;
-        case G_TIMEZONE:
-        {
-            // Half hour units, shown as hours and minutes: "+5:30"
-            int8_t tz    = last_state.settings.utc_timezone;
-            char   sign  = (tz < 0) ? '-' : '+';
-
-            if(tz < 0)
-                tz = -tz;
-
-            sniprintf(buf, max_len, "%c%d:%02d", sign, tz / 2, (tz % 2) * 30);
-        }
-            break;
 #endif
     }
     return 0;
@@ -647,25 +635,6 @@ int _ui_getChannelSetupValueName(char *buf, uint8_t max_len, uint8_t index)
         case CH_M17_CAN:
             sniprintf(buf, max_len, "%d", ch->m17_can);
             break;
-        case CH_M17_METATEXT:
-            // limit display to 8 characters
-            if (strlen(ch->M17_meta_text) > 7)
-            {
-                char tmp[8];
-                memcpy(tmp, ch->M17_meta_text, 7);
-                tmp[7] = 0;
-                // append asterisk to indicate more characters than displayed
-                sniprintf(buf, max_len, "%s*", tmp);
-            }
-            else
-                sniprintf(buf, max_len, "%s",
-                          (ch->M17_meta_text[0] != '\0') ? ch->M17_meta_text : "-");
-            break;
-#endif
-#ifdef CONFIG_DEVMEM
-        case CH_SAVE_MEM:
-            buf[0] = '\0';
-            break;
 #endif
     }
 
@@ -692,7 +661,6 @@ bool _ui_channelSetupDisabled(const state_t *st, uint8_t index, bool vfo)
             return vfo && (st->settings.autoShift != AUTO_SHIFT_OFF);
 #ifdef CONFIG_M17
         case CH_M17_CAN:
-        case CH_M17_METATEXT:
             return fm;
 #endif
         default:
@@ -754,6 +722,20 @@ int _ui_getM17ValueName(char *buf, uint8_t max_len, uint8_t index)
             sniprintf(buf, max_len, "%s", (last_state.settings.m17MicFilter) ?
                                                            currentLanguage->on :
                                                            currentLanguage->off);
+            break;
+        case M17_METATEXT:
+            // limit display to 8 characters
+            if (strlen(last_state.channel.M17_meta_text) > 7)
+            {
+                char tmp[8];
+                memcpy(tmp, last_state.channel.M17_meta_text, 7);
+                tmp[7] = 0;
+                // append asterisk to indicate more characters than displayed
+                sniprintf(buf, max_len, "%s*", tmp);
+            }
+            else
+                sniprintf(buf, max_len, "%s",
+                          (last_state.channel.M17_meta_text[0] != '\0') ? last_state.channel.M17_meta_text : "-");
             break;
         case M17_LOCATOR:
             sniprintf(buf, max_len, "%s",
@@ -983,9 +965,14 @@ void _ui_drawMenuChannel(ui_state_t* ui_state)
 void _ui_drawMenuContacts(ui_state_t* ui_state)
 {
     gfx_clearScreen();
-    // Print "Contacts" on top bar
+    // Top bar: with M17 the list holds the M17 destinations of the codeplug
+#ifdef CONFIG_M17
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "Reflectors");
+#else
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
               color_white, currentLanguage->contacts);
+#endif
     // Print contact entries
     _ui_drawMenuList(ui_state->menu_selected, _ui_getContactName);
 }
@@ -1263,6 +1250,17 @@ void _ui_drawSettingsTimeDate()
     gfx_print(layout.line3_large_pos, layout.input_font, TEXT_ALIGN_CENTER,
               color_white, "%02d:%02d:%02d",
               local_time.hour, local_time.minute, local_time.second);
+
+    // Time zone, set with up and down on this screen. Half hour units, shown
+    // as hours and minutes: "UTC+5:30"
+    int8_t tz   = last_state.settings.utc_timezone;
+    char   sign = (tz < 0) ? '-' : '+';
+
+    if(tz < 0)
+        tz = -tz;
+
+    gfx_print(layout.line1_pos, layout.menu_font, TEXT_ALIGN_CENTER,
+              color_white, "UTC%c%d:%02d", sign, tz / 2, (tz % 2) * 30);
 }
 
 void _ui_drawSettingsTimeDateSet(ui_state_t* ui_state)
@@ -1307,6 +1305,8 @@ void _ui_drawSettingsTimeDateSet(ui_state_t* ui_state)
 #endif
 
 #ifdef CONFIG_M17
+static void _ui_drawMetaTextInput(ui_state_t *ui_state);
+
 void _ui_drawSettingsM17(ui_state_t* ui_state)
 {
     gfx_clearScreen();
@@ -1331,6 +1331,10 @@ void _ui_drawSettingsM17(ui_state_t* ui_state)
         gfx_printLine(1, 1, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
                       layout.horizontal_pad, layout.input_font,
                       TEXT_ALIGN_CENTER, color_white, ui_state->new_callsign);
+    }
+    else if((ui_state->menu_selected == M17_METATEXT) && ui_state->edit_meta_text)
+    {
+        _ui_drawMetaTextInput(ui_state);
     }
     else
     {
@@ -1560,14 +1564,6 @@ void _ui_drawMenuChannelSetup(ui_state_t* ui_state)
         _ui_drawOffsetInput(ui_state);
         return;
     }
-#ifdef CONFIG_M17
-    if((ui_state->menu_selected == CH_M17_METATEXT) && ui_state->edit_meta_text)
-    {
-        _ui_drawMetaTextInput(ui_state);
-        return;
-    }
-#endif
-
     _ui_drawMenuListGreyed(ui_state, ui_state->menu_selected,
                            _ui_getChannelSetupEntryName,
                            _ui_getChannelSetupValueName,
