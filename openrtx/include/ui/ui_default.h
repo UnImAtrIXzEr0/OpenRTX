@@ -204,6 +204,7 @@ enum settingsFMItems
     FM_DTMF_MEM4,
     FM_PREEMPH,
     FM_DEEMPH,
+    FM_MICGAIN,
 };
 #endif
 

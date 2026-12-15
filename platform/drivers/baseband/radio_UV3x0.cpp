@@ -179,6 +179,19 @@ static bool fmDeEmphasis()
     #endif
 }
 
+/*
+ * FM microphone gain in dB at the HR_C6000 input: -3 dB is the value of the
+ * TYT firmware, Settings > FM > Mic Gain lowers it in 3 dB steps.
+ */
+static int8_t fmMicGain()
+{
+    #ifdef CONFIG_DTMF
+    return -3 - 3 * static_cast< int8_t >(state.settings.fmMicGain);
+    #else
+    return -3;
+    #endif
+}
+
 void radio_enableRx()
 {
     gpio_clearPin(TX_PA_EN);
@@ -373,6 +386,7 @@ void radio_enableTx()
             if(preEmph == FM_PREEMPH_DOUBLE)
                 cfg = cfg | FmConfig::PREEMPH_EN;
             at1846s.setEmphasis(preEmph != FM_PREEMPH_OFF);
+            C6000.setInputGain(fmMicGain());
             C6000.startAnalogTx(TxAudioSource::MIC, cfg);
         }
             break;

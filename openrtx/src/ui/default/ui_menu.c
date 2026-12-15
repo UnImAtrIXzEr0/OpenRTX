@@ -779,6 +779,11 @@ int _ui_getFMValueName(char* buf, uint8_t max_len, uint8_t index)
             break;
         }
 
+        case FM_MICGAIN:
+            sniprintf(buf, max_len, "%d dB",
+                      -3 - 3 * (int) last_state.settings.fmMicGain);
+            break;
+
         case FM_DEEMPH:
             sniprintf(buf, max_len, "%s",
                       last_state.settings.fmDeEmphOff ? currentLanguage->off
