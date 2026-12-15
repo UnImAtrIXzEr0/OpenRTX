@@ -3313,6 +3313,62 @@ const char *_ui_getTxTimeoutName(uint8_t value)
     return txTimeoutNames[value];
 }
 
+/*
+ * PTT pressed while a menu is open: leave the menu for the main screen it was
+ * opened from and let the transmission start right away, so that a call can be
+ * answered without first stepping out of the menu. Only a new PTT press does
+ * this; received signals never leave a menu.
+ *
+ * The menu is kept when transmitting would not be possible anyway (rx-only
+ * channel, transmit time limit reached), and on the flash backup and restore
+ * screens, where the PTT starts the transfer. A value being edited is
+ * discarded as with the back key; changes to a Device Memory channel already
+ * made in Channel Setup are saved as on leaving it with the back key.
+ */
+static void _ui_pttLeaveMenu(bool txOngoing, bool *sync_rtx)
+{
+    static bool prevPtt = false;
+    bool pttPressed = txOngoing && (prevPtt == false);
+    prevPtt = txOngoing;
+
+    if(pttPressed == false)
+        return;
+
+    uint8_t screen = state.ui_screen;
+    if((screen == MAIN_VFO) || (screen == MAIN_MEM) || (screen == LOW_BAT))
+        return;
+
+    if((screen == MENU_BACKUP) || (screen == MENU_RESTORE)
+       || state.backup_eflash || state.restore_eflash)
+        return;
+
+    if(scan.active || macro_menu)
+        return;
+
+    if(state.channel.rx_only || state.txTimeout)
+        return;
+
+#ifdef CONFIG_MESSAGES
+    if(screen == MESSAGES_COMPOSE)
+        _ui_endCompose(&ui_state);
+#endif
+
+#ifdef CONFIG_DEVMEM
+    if(screen == MENU_CHANNEL_SETUP)
+        _ui_devmemStoreChanges();
+#endif
+
+    uint8_t target = ui_state.last_main_state;
+    if((screen == MAIN_VFO_INPUT) || (target != MAIN_MEM))
+        target = MAIN_VFO;
+
+    state.ui_screen        = target;
+    ui_state.edit_mode     = false;
+    ui_state.menu_selected = 0;
+    state.pttDisable       = false;
+    *sync_rtx              = true;
+}
+
 void ui_updateFSM(bool *sync_rtx)
 {
     _ui_scanTask(platform_getPttStatus(), sync_rtx);
@@ -3378,6 +3434,7 @@ void ui_updateFSM(bool *sync_rtx)
     }
 
     _ui_checkTxTimeout(txOngoing, sync_rtx);
+    _ui_pttLeaveMenu(txOngoing, sync_rtx);
 
 #ifdef CONFIG_M17
     _ui_m17CheckCommandDone(txOngoing, sync_rtx);
