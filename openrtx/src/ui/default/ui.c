@@ -72,6 +72,7 @@
 #include "core/voicePromptUtils.h"
 #include "core/beeps.h"
 #include "core/messages.h"
+#include "core/backup.h"
 
 /* UI main screen functions, their implementation is in "ui_main.c" */
 extern void _ui_drawMainBackground();
@@ -572,6 +573,109 @@ static void _ui_calculateLayout(layout_t *layout)
 
     memcpy(layout, &new_layout, sizeof(layout_t));
 }
+
+#if defined(BOOTLOADER_ENTRY)
+static bool bootAskShown = false;
+
+/*
+ * Confirmation of a USB request to switch to the TYT bootloader, drawn over
+ * any screen while the request is pending.
+ */
+static void _ui_drawBootloaderAsk(uint8_t req)
+{
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "Firmware update");
+
+    point_t line = layout.line2_pos;
+    if(req == BOOTREQ_GO)
+    {
+        gfx_print(line, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
+                  "Starting update mode");
+        line.y += 18;
+        gfx_print(line, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
+                  "Flash with qRTX now");
+        return;
+    }
+
+    gfx_print(line, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
+              "Start update mode?");
+    line.y += 18;
+    gfx_print(line, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
+              "Radio stays in it until");
+    line.y += 12;
+    gfx_print(line, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
+              "new firmware is flashed");
+    line.y += 18;
+    gfx_print(line, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
+              "ENT Yes   ESC No");
+}
+
+/*
+ * Handles a pending bootloader request: shows the confirmation screen and
+ * takes all keys while it is shown. Returns true while the request is
+ * pending, the normal UI then does nothing.
+ */
+static bool _ui_fsmBootloaderAsk()
+{
+    uint8_t req = eflash_bootloaderRequest();
+
+    if(req == BOOTREQ_IDLE)
+    {
+        if(bootAskShown)
+        {
+            bootAskShown  = false;
+            redraw_needed = true;
+        }
+
+        return false;
+    }
+
+    if(bootAskShown == false)
+    {
+        bootAskShown = true;
+        _ui_exitStandby(getTick());
+        redraw_needed = true;
+    }
+
+    if(req != BOOTREQ_ASK)
+        return true;
+
+    // PTT cancels, the radio must not switch while about to transmit
+    if(platform_getPttStatus())
+    {
+        eflash_bootloaderAnswer(false);
+        redraw_needed = true;
+        return true;
+    }
+
+    while(evQueue_wrPos != evQueue_rdPos)
+    {
+        event_t event = evQueue[evQueue_rdPos];
+        evQueue_rdPos = (evQueue_rdPos + 1) % MAX_NUM_EVENTS;
+
+        if(event.type != EVENT_KBD)
+            continue;
+
+        kbd_msg_t msg;
+        msg.value = event.payload;
+        if(msg.keys & KEY_ENTER)
+        {
+            eflash_bootloaderAnswer(true);
+            redraw_needed = true;
+            break;
+        }
+        else if(msg.keys & KEY_ESC)
+        {
+            eflash_bootloaderAnswer(false);
+            redraw_needed = true;
+            break;
+        }
+    }
+
+    return true;
+}
+#endif
 
 static void _ui_drawLowBatteryScreen()
 {
@@ -3212,6 +3316,12 @@ void ui_updateFSM(bool *sync_rtx)
 {
     _ui_scanTask(platform_getPttStatus(), sync_rtx);
 
+#if defined(BOOTLOADER_ENTRY)
+    // A host tool asked to switch to the bootloader: only that is handled
+    if(_ui_fsmBootloaderAsk())
+        return;
+#endif
+
     // Check for events
     if(evQueue_wrPos == evQueue_rdPos) return;
 
@@ -4641,6 +4751,16 @@ bool ui_updateGUI()
         _ui_calculateLayout(&layout);
         layout_ready = true;
     }
+#if defined(BOOTLOADER_ENTRY)
+    uint8_t bootReqState = eflash_bootloaderRequest();
+    if(bootReqState != BOOTREQ_IDLE)
+    {
+        _ui_drawBootloaderAsk(bootReqState);
+        redraw_needed = false;
+        return true;
+    }
+#endif
+
     // Draw current GUI page
     switch(last_state.ui_screen)
     {

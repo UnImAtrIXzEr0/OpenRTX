@@ -200,6 +200,11 @@ void *main_thread(void *arg)
         if((state.backup_eflash == false) && (state.restore_eflash == false))
             eflash_pollUsbCommand();
 
+        #if defined(BOOTLOADER_ENTRY)
+        // Switch to the TYT bootloader once confirmed on the radio
+        eflash_bootloaderTask();
+        #endif
+
         // Flash backup or restore requested from the menu or over USB: the RTX thread
         // has stopped, run the transfer and restart the radio afterwards so
         // that a restored codeplug and settings are loaded.

@@ -20,6 +20,11 @@
 #include <ctype.h>
 #include "interfaces/display.h"
 #include "core/voicePrompts.h"
+#include "interfaces/delays.h"
+#include "core/vfo.h"
+#if defined(BOOTLOADER_ENTRY)
+#include "stm32f4xx.h"
+#endif
 
 extern const struct nvmDevice eflash;
 
@@ -416,6 +421,8 @@ void eflash_restore()
  *  FW   "ORTX-READ-FW" sends the MCU flash (bootloader and firmware)
  *  SET  "ORTX-GET" and "ORTX-SET key=value" read and change the settings
  *  RANGE "ORTX-READ-RANGE <address> <length>" sends a part of the flash
+ *  BOOT "ORTX-BOOTLOADER" switches to the TYT bootloader after a
+ *       confirmation on the radio
  */
 #if defined(PLATFORM_MDUV3x0)
 #define USB_CAP_RTXC " RTXC"
@@ -429,10 +436,17 @@ void eflash_restore()
 #define USB_CAP_FW ""
 #endif
 
-#if SECREG_NUM > 0
-#define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW " SET RANGE"
+#if defined(BOOTLOADER_ENTRY)
+#define USB_CAP_BOOT " BOOT"
 #else
-#define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET RANGE"
+#define USB_CAP_BOOT ""
+#endif
+
+#if SECREG_NUM > 0
+#define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW " SET RANGE" \
+                         USB_CAP_BOOT
+#else
+#define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET RANGE" USB_CAP_BOOT
 #endif
 
 #define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1" \
@@ -759,6 +773,128 @@ static bool parseRange(const char *args)
     return true;
 }
 
+#if defined(BOOTLOADER_ENTRY)
+/*
+ * Bootloader request over USB. Written by the device thread (USB command,
+ * replies) and the UI thread (answer of the user); single byte accesses.
+ */
+#define BOOTREQ_TIMEOUT_MS 30000
+#define TYT_APP_SECTOR     3            // 0x0800C000 - 0x0800FFFF, 16 kB
+#define TYT_APP_SECTOR_END 0x08010000UL
+
+static volatile uint8_t bootReq = BOOTREQ_IDLE;
+static long long        bootReqTime;
+
+static bool bootloaderBusy()
+{
+    return bootReq != BOOTREQ_IDLE;
+}
+
+uint8_t eflash_bootloaderRequest()
+{
+    return bootReq;
+}
+
+void eflash_bootloaderAnswer(bool confirmed)
+{
+    if(bootReq == BOOTREQ_ASK)
+        bootReq = confirmed ? BOOTREQ_GO : BOOTREQ_CANCEL;
+}
+
+/*
+ * Erase the first flash sector of the firmware, which holds its vector table,
+ * and reset the MCU: the TYT bootloader then finds no valid firmware and stays
+ * in its update mode (USB DFU). Same method as md380tools
+ * (applet/src/usb.c, reboot_into_bootloader()).
+ *
+ * Everything runs with interrupts off and without calls: once the sector is
+ * erased the vector table is gone. The CPU stalls on flash reads while the
+ * erase runs, which is fine as long as this code is not in the sector being
+ * erased; usbHandleCommand() refuses the request if it is.
+ */
+static void __attribute__((noinline, noreturn)) enterBootloader()
+{
+    __disable_irq();
+
+    while((FLASH->SR & FLASH_SR_BSY) != 0) ;
+
+    if((FLASH->CR & FLASH_CR_LOCK) != 0)
+    {
+        FLASH->KEYR = 0x45670123;
+        FLASH->KEYR = 0xCDEF89AB;
+    }
+
+    // Clear stale error flags, they would block the erase
+    FLASH->SR = FLASH_SR_EOP | FLASH_SR_SOP | FLASH_SR_WRPERR
+              | FLASH_SR_PGAERR | FLASH_SR_PGPERR | FLASH_SR_PGSERR;
+
+    // Sector erase, 32 bit parallelism (supply 2.7 V - 3.6 V)
+    FLASH->CR = FLASH_CR_PSIZE_1 | FLASH_CR_SER
+              | (TYT_APP_SECTOR << FLASH_CR_SNB_Pos);
+    FLASH->CR |= FLASH_CR_STRT;
+
+    while((FLASH->SR & FLASH_SR_BSY) != 0) ;
+
+    FLASH->CR = FLASH_CR_LOCK;
+
+    // System reset, without a call (NVIC_SystemReset() may not be inlined)
+    __DSB();
+    SCB->AIRCR = (0x5FAUL << SCB_AIRCR_VECTKEY_Pos)
+               | (SCB->AIRCR & SCB_AIRCR_PRIGROUP_Msk)
+               | SCB_AIRCR_SYSRESETREQ_Msk;
+    __DSB();
+
+    while(1) ;
+}
+
+static bool enterBootloaderPlacementOk()
+{
+    // The erase routine must lie after the sector it erases
+    uintptr_t addr = ((uintptr_t) &enterBootloader) & ~((uintptr_t) 1);
+    return addr >= TYT_APP_SECTOR_END;
+}
+
+void eflash_bootloaderTask()
+{
+    switch(bootReq)
+    {
+        case BOOTREQ_ASK:
+            if((getTick() - bootReqTime) > BOOTREQ_TIMEOUT_MS)
+            {
+                bootReq = BOOTREQ_IDLE;
+                usbReply("ERR TIMEOUT");
+            }
+            break;
+
+        case BOOTREQ_CANCEL:
+            bootReq = BOOTREQ_IDLE;
+            usbReply("ERR CANCELLED");
+            break;
+
+        case BOOTREQ_GO:
+            // Keep the settings, as at a normal power off
+            if(state.settings.brightness == 0)
+                state.settings.brightness = 5;
+            settings_save(&state.settings);
+            vfo_save(&state.channel);
+
+            usbReply("OK BOOTLOADER");
+            // Let the reply leave and the UI draw its last screen
+            sleepFor(0, 300);
+            enterBootloader();
+            break;
+
+        default:
+            break;
+    }
+}
+#else
+static bool bootloaderBusy()
+{
+    return false;
+}
+#endif
+
 static void usbHandleCommand(const char *cmd)
 {
     if(strcmp(cmd, "ORTX?") == 0)
@@ -778,6 +914,29 @@ static void usbHandleCommand(const char *cmd)
         usbSetSetting(cmd + 9);
         return;
     }
+
+#if defined(BOOTLOADER_ENTRY)
+    if(strcmp(cmd, "ORTX-BOOTLOADER") == 0)
+    {
+        if(radioTransmitting() || bootloaderBusy() || state.backup_eflash
+           || state.restore_eflash)
+        {
+            usbReply("BUSY");
+            return;
+        }
+
+        if(enterBootloaderPlacementOk() == false)
+        {
+            usbReply("ERR LAYOUT");
+            return;
+        }
+
+        bootReqTime = getTick();
+        bootReq     = BOOTREQ_ASK;
+        usbReply("OK ASK");
+        return;
+    }
+#endif
 
     bool full = false;
 #if SECREG_NUM > 0
@@ -802,7 +961,8 @@ static void usbHandleCommand(const char *cmd)
     if((backup == false) && (restore == false))
         return;
 
-    if(radioTransmitting() || state.backup_eflash || state.restore_eflash)
+    if(radioTransmitting() || state.backup_eflash || state.restore_eflash
+       || bootloaderBusy())
     {
         usbReply("BUSY");
         return;

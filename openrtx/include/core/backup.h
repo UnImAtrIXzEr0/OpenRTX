@@ -8,6 +8,7 @@
 #define BACKUP_H
 
 #include <stdint.h>
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -48,6 +49,14 @@ void eflash_restore();
  *                 "OK RANGE" and an XMODEM transfer of exactly that part,
  *                 or "ERR RANGE" (capability "RANGE"). Read only. The radio
  *                 restarts afterwards, like after every transfer.
+ *  "ORTX-BOOTLOADER" switch to the TYT bootloader (firmware update mode,
+ *                 USB DFU 0483:df11), only MD-UV3x0 (capability "BOOT").
+ *                 The radio first asks on its display: reply "OK ASK", then
+ *                 "OK BOOTLOADER" when the user confirms with ENTER (the radio
+ *                 then leaves USB and comes back in DFU mode), "ERR CANCELLED"
+ *                 on ESC or PTT, "ERR TIMEOUT" after 30 seconds without an
+ *                 answer. See eflash_bootloaderTask() for what it does to the
+ *                 MCU flash.
  *  "ORTX-WRITE"   start a flash restore (XMODEM receive), like the menu entry.
  *  "ORTX-GET"     list the radio settings, one "key=value" line each, then
  *                 "END" (capability "SET").
@@ -67,6 +76,47 @@ void eflash_restore();
  * the state, the main thread then runs the transfer.
  */
 void eflash_pollUsbCommand();
+
+#if defined(PLATFORM_MDUV3x0)
+#define BOOTLOADER_ENTRY 1
+
+/**
+ * States of a bootloader request made over USB ("ORTX-BOOTLOADER").
+ */
+enum BootloaderRequest
+{
+    BOOTREQ_IDLE = 0,   ///< No request
+    BOOTREQ_ASK,        ///< The UI asks the user to confirm
+    BOOTREQ_GO,         ///< Confirmed, the radio is about to switch
+    BOOTREQ_CANCEL      ///< Refused by the user, reply still to be sent
+};
+
+/**
+ * Current state of the bootloader request, read by the UI to show the
+ * confirmation screen.
+ */
+uint8_t eflash_bootloaderRequest();
+
+/**
+ * Answer of the user to the confirmation screen. Ignored if no question is
+ * pending.
+ *
+ * @param confirmed: true to switch to the bootloader, false to cancel.
+ */
+void eflash_bootloaderAnswer(bool confirmed);
+
+/**
+ * Bootloader request handling, called periodically by the device thread.
+ * Sends the replies to the host and, once the user has confirmed, switches to
+ * the TYT bootloader. The TYT bootloader stays in its update mode when the
+ * firmware at 0x0800C000 has no valid vector table, so the first MCU flash
+ * sector of the firmware (sector 3, 0x0800C000 - 0x0800FFFF, 16 kB) is erased
+ * and the MCU reset. The bootloader itself (sectors 0 - 2) is never touched:
+ * the radio has no firmware until a new one is flashed, it starts in update
+ * mode at every power on and can always be flashed again.
+ */
+void eflash_bootloaderTask();
+#endif
 
 #ifdef __cplusplus
 }
