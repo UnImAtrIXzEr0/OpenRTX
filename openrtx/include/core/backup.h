@@ -67,7 +67,7 @@ void eflash_restore();
  *                 timezone (half hours), gps, gps_time, voice, phonetic,
  *                 macro_latch, auto_shift, step, tx_timeout, m17_can_rx,
  *                 m17_mic_gain, m17_mic_filter, m17_send_loc,
- *                 standby_led (green LED flash in standby, 1 = on).
+ *                 standby_led (green LED flash when idle, 1 = on).
  *
  * The commands contain no 'C': firmware without this function waits for 'C'
  * (XMODEM CRC request) in its backup menu and must not mistake a command for it.

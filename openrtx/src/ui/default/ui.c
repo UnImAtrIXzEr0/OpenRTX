@@ -1609,9 +1609,6 @@ static void _ui_enterStandby()
 
     standby = true;
 
-    // Short green LED flash every few seconds: the radio visibly is on
-    rtx_setLedHeartbeat(state.settings.standbyLedOff == 0);
-
 #ifdef CONFIG_SCREEN_BRIGHTNESS
     // With a standby backlight level the screen stays readable, keep it updated
     uint8_t level = state.settings.standbyBright;
@@ -1633,7 +1630,6 @@ static bool _ui_exitStandby(long long now)
         return false;
 
     standby = false;
-    rtx_setLedHeartbeat(false);
     redraw_needed = true;
     display_setBacklightLevel(state.settings.brightness);
 
@@ -3442,6 +3438,9 @@ void ui_updateFSM(bool *sync_rtx)
 {
     _ui_scanTask(platform_getPttStatus(), sync_rtx);
 
+    // Green LED heartbeat while the radio is idle, display on or off
+    rtx_setLedHeartbeat(state.settings.standbyLedOff == 0);
+
 #if defined(BOOTLOADER_ENTRY)
     // A host tool asked to switch to the bootloader: only that is handled
     if(_ui_fsmBootloaderAsk())
@@ -4880,10 +4879,6 @@ void ui_updateFSM(bool *sync_rtx)
         {
             _ui_enterStandby();
         }
-
-        // Follow a change of the setting made over USB while in standby
-        if (standby)
-            rtx_setLedHeartbeat(state.settings.standbyLedOff == 0);
     }
 }
 

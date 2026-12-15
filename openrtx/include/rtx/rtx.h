@@ -16,12 +16,15 @@
 #include <stdbool.h>
 
 /**
- * Standby heartbeat of the green LED: one flash of RTX_HEARTBEAT_ON_MS every
- * RTX_HEARTBEAT_PERIOD_MS. Kept short so it cannot be mistaken for a received
- * signal, which lights the LED for as long as the signal lasts.
+ * Heartbeat of the green LED while the radio is idle: one flash of
+ * RTX_HEARTBEAT_ON_MS every RTX_HEARTBEAT_PERIOD_MS, at a steady interval.
+ * Kept short so it cannot be mistaken for a received signal, which lights the
+ * LED for as long as the signal lasts. A flash starts only within the first
+ * RTX_HEARTBEAT_START_WINDOW_MS of a period, otherwise that one is skipped.
  */
 #define RTX_HEARTBEAT_PERIOD_MS 4000
 #define RTX_HEARTBEAT_ON_MS 60
+#define RTX_HEARTBEAT_START_WINDOW_MS 200
 
 #ifdef __cplusplus
 extern "C" {
@@ -173,18 +176,18 @@ rssi_t rtx_getRssi();
 bool rtx_rxSquelchOpen();
 
 /**
- * Enable or disable the standby heartbeat of the green LED: a short flash
- * every RTX_HEARTBEAT_PERIOD_MS while the receiver is idle. The UI enables it
- * while the display is in standby, so that the radio visibly is on. Thread
- * safe; the LED itself is driven by the RTX thread together with the RX/TX
- * indications, which always take precedence.
+ * Enable or disable the heartbeat of the green LED: a short flash every
+ * RTX_HEARTBEAT_PERIOD_MS while the receiver is idle, so that the radio
+ * visibly is on also with the display dark. The UI sets it from the settings.
+ * Thread safe; the LED itself is driven by the RTX thread together with the
+ * RX/TX indications, which always take precedence.
  *
  * @param enable: true to let the green LED flash while idle.
  */
 void rtx_setLedHeartbeat(bool enable);
 
 /**
- * Check if the green LED has to be lit for the standby heartbeat right now.
+ * Check if the green LED has to be lit for the heartbeat right now.
  * Called by the operating mode handlers from their LED logic, only where the
  * LEDs would otherwise be off.
  *

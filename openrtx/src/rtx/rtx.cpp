@@ -270,8 +270,25 @@ void rtx_setLedHeartbeat(bool enable)
 
 bool rtx_ledHeartbeat()
 {
+    // Called from the RTX thread only. The flashes are locked to the system
+    // tick, so the interval stays the same also after a reception or a
+    // transmission. Each flash lasts RTX_HEARTBEAT_ON_MS from the moment the
+    // LED actually went on, whatever the update rate of the operating mode.
+    static long long lastPeriod = -1;
+    static long long flashStart = 0;
+
     if (ledHeartbeat == false)
         return false;
 
-    return (getTick() % RTX_HEARTBEAT_PERIOD_MS) < RTX_HEARTBEAT_ON_MS;
+    long long now = getTick();
+    long long period = now / RTX_HEARTBEAT_PERIOD_MS;
+    long long phase = now % RTX_HEARTBEAT_PERIOD_MS;
+
+    // Start of a new period, allowing for a late update of the LED logic
+    if ((period != lastPeriod) && (phase < RTX_HEARTBEAT_START_WINDOW_MS)) {
+        lastPeriod = period;
+        flashStart = now;
+    }
+
+    return (now - flashStart) < RTX_HEARTBEAT_ON_MS;
 }

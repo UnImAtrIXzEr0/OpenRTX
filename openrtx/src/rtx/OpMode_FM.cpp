@@ -182,7 +182,7 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
             }
             else
             {
-                // Idle: only the standby heartbeat, if enabled
+                // Idle: only the LED heartbeat, if enabled
                 platform_ledOff(RED);
                 if(rtx_ledHeartbeat())
                     platform_ledOn(GREEN);

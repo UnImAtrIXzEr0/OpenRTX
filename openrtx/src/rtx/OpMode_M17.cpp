@@ -166,7 +166,7 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
                 rxGlitchTicks--;
             } else {
                 platform_ledOff(RED);
-                // Idle: only the standby heartbeat, if enabled
+                // Idle: only the LED heartbeat, if enabled
                 if (dataValid || rtx_ledHeartbeat())
                     platform_ledOn(GREEN);
                 else
