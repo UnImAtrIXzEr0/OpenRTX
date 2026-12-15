@@ -423,7 +423,7 @@ static void fwIdString(char *buf, size_t len)
 }
 #endif
 
-static char   usbCmd[64];
+static char   usbCmd[96];
 static size_t usbCmdLen = 0;
 
 static void usbReply(const char *msg)
@@ -441,7 +441,10 @@ static bool radioTransmitting()
 /*
  * Radio settings over USB ("ORTX-GET", "ORTX-SET key=value"). Each setting
  * has a stable text key, so host tools do not depend on the binary layout of
- * struct settings. Values are integers, except callsign and locator.
+ * struct settings. Values are integers, except callsign, locator and
+ * meta_text. meta_text is the M17 meta text of the current channel and of the
+ * VFO, as edited in Settings > M17 > Meta Text (printable ASCII, up to 52
+ * characters).
  */
 enum usbSettingKind
 {
@@ -479,7 +482,10 @@ static const struct usbSetting usbSettings[] =
     { "m17_mic_gain",  US_INT,  0,   CODEC_MIC_GAIN_STEPS },
     { "m17_mic_filter",US_INT,  0,   1   },
     { "m17_send_loc",  US_INT,  0,   1   },
+    { "meta_text",     US_TEXT, 0,   52  },
 };
+
+#define USB_SETTING_META 20
 
 #define USB_SETTINGS_NUM (sizeof(usbSettings) / sizeof(usbSettings[0]))
 
@@ -538,11 +544,14 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
 static void usbSendSettings()
 {
     struct settings s;
-    char line[48];
+    char meta[sizeof(state.channel.M17_meta_text)];
+    char line[80];
 
     pthread_mutex_lock(&state_mutex);
     s = state.settings;
+    memcpy(meta, state.channel.M17_meta_text, sizeof(meta));
     pthread_mutex_unlock(&state_mutex);
+    meta[sizeof(meta) - 1] = '\0';
 
     for(size_t i = 0; i < USB_SETTINGS_NUM; i++)
     {
@@ -550,6 +559,8 @@ static void usbSendSettings()
             snprintf(line, sizeof(line), "callsign=%.9s", s.callsign);
         else if(i == 1)
             snprintf(line, sizeof(line), "locator=%s", s.locator);
+        else if(i == USB_SETTING_META)
+            snprintf(line, sizeof(line), "meta_text=%s", meta);
         else
             snprintf(line, sizeof(line), "%s=%d", usbSettings[i].key,
                      usbSettingGet(i, &s));
@@ -559,7 +570,8 @@ static void usbSendSettings()
     usbReply("END");
 }
 
-static bool usbValidText(const char *v, size_t maxLen, bool locator)
+static bool usbValidText(const char *v, size_t maxLen, bool locator,
+                         bool freeText)
 {
     size_t len = strlen(v);
     if(len > maxLen)
@@ -568,7 +580,12 @@ static bool usbValidText(const char *v, size_t maxLen, bool locator)
     for(size_t i = 0; i < len; i++)
     {
         char c = v[i];
-        if(locator)
+        if(freeText)
+        {
+            if((c < 0x20) || (c > 0x7e))
+                return false;
+        }
+        else if(locator)
         {
             if(isalnum((unsigned char) c) == 0)
                 return false;
@@ -615,7 +632,7 @@ static void usbSetSetting(const char *arg)
     const struct usbSetting *set = &usbSettings[idx];
     if(set->kind == US_TEXT)
     {
-        if(usbValidText(val, set->max, idx == 1) == false)
+        if(usbValidText(val, set->max, idx == 1, idx == USB_SETTING_META) == false)
         {
             usbReply("ERR VALUE");
             return;
@@ -628,10 +645,23 @@ static void usbSetSetting(const char *arg)
             for(size_t i = 0; val[i] != '\0'; i++)
                 state.settings.callsign[i] = toupper((unsigned char) val[i]);
         }
-        else
+        else if(idx == 1)
         {
             memset(state.settings.locator, 0, sizeof(state.settings.locator));
             strncpy(state.settings.locator, val, POSITION_LOCATOR_LEN);
+        }
+        else
+        {
+            // Same as the menu: the current channel, and the VFO so that it
+            // is kept across a restart.
+            memset(state.channel.M17_meta_text, 0,
+                   sizeof(state.channel.M17_meta_text));
+            strncpy(state.channel.M17_meta_text, val,
+                    sizeof(state.channel.M17_meta_text) - 1);
+            memset(state.vfo_channel.M17_meta_text, 0,
+                   sizeof(state.vfo_channel.M17_meta_text));
+            strncpy(state.vfo_channel.M17_meta_text, val,
+                    sizeof(state.vfo_channel.M17_meta_text) - 1);
         }
         pthread_mutex_unlock(&state_mutex);
         usbReply("OK");
