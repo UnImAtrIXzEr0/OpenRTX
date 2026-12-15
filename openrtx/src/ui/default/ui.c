@@ -273,6 +273,7 @@ const char* settings_fm_items[] =
     "DTMF Mem 4",
     "Pre-emph",
     "De-emph",
+    "Mic Gain",
 };
 #endif
 
@@ -2755,7 +2756,7 @@ static bool _ui_fsmDtmf(const kbd_msg_t msg, const long long now)
     return true;
 }
 
-// FM pre-emphasis (double, single, off) and de-emphasis (on, off) settings
+// FM pre-emphasis (double, single, off), de-emphasis (on, off) and mic gain
 static void _ui_fsmFmEmphasis(const kbd_msg_t msg, bool *sync_rtx)
 {
     bool up   = (msg.keys & KEY_UP) || (msg.keys & KNOB_RIGHT);
@@ -2773,6 +2774,14 @@ static void _ui_fsmFmEmphasis(const kbd_msg_t msg, bool *sync_rtx)
         else if (down && (val > FM_PREEMPH_DOUBLE))
             val--;
         state.settings.fmPreEmph = val;
+    } else if (ui_state.menu_selected == FM_MICGAIN) {
+        // Higher index = less gain, so "up" lowers the index
+        uint8_t val = state.settings.fmMicGain;
+        if (up && (val > 0))
+            val--;
+        else if (down && (val < 3))
+            val++;
+        state.settings.fmMicGain = val;
     } else if (up || down) {
         state.settings.fmDeEmphOff = !state.settings.fmDeEmphOff;
     }

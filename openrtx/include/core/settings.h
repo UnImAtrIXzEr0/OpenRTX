@@ -162,7 +162,7 @@ struct settings
     uint8_t  _unusedDtmf     : 3,  ///< Was the DTMF sidetone level, keep the bits
              fmPreEmph       : 2,  ///< FM TX pre-emphasis, see enum fmPreEmph
              fmDeEmphOff     : 1,  ///< FM RX de-emphasis off
-             _reservedDtmf   : 2;  ///< Reserved for future use, keep set to 0
+             fmMicGain       : 2;  ///< FM mic gain, 3 dB steps down from the platform default
     char     dtmfMem[DTMF_MEM_NUM][DTMF_SEQ_LEN + 1]; ///< Stored DTMF sequences
 #endif
     char     locator[POSITION_LOCATOR_LEN + 1]; ///< Own Maidenhead locator
@@ -203,7 +203,7 @@ static const struct settings default_settings =
     0,                            // not used
     FM_PREEMPH_DOUBLE,            // FM pre-emphasis as before (both chips)
     false,                        // FM de-emphasis on
-    0,                            // not used
+    0,                            // FM mic gain: platform default
     { "", "", "", "" },           // No stored DTMF sequences
 #endif
     "",                           // No locator
