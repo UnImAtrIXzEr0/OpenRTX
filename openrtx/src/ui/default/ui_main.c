@@ -321,10 +321,10 @@ const char* _ui_getToneEnabledString(bool tone_tx_enable, bool tone_rx_enable,
 {
     const char *strings[2][4] = {
         {
-            currentLanguage->None,
-            currentLanguage->Encode,
-            currentLanguage->Decode,
-            currentLanguage->Both,
+            "OFF",
+            "TX",
+            "RX",
+            "TX+RX",
         }, {
             "N",
             "T",
@@ -1083,7 +1083,7 @@ void _ui_drawMainBottom()
 
 #ifdef UI_MAIN_CALM
 /*
- * CTCSS tone of the channel as text, e.g. "88.5 Both" or "off".
+ * CTCSS tone of the channel as text, e.g. "88.5 TX+RX" or "OFF".
  */
 static void _ui_calmToneText(char *buf, size_t len)
 {
@@ -1098,7 +1098,7 @@ static void _ui_calmToneText(char *buf, size_t len)
     }
     else
     {
-        sniprintf(buf, len, "off");
+        sniprintf(buf, len, "OFF");
     }
 }
 

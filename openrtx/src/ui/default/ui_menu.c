@@ -542,7 +542,7 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
             break;
         case R_AUTO_SHIFT:
         {
-            static const char *plans[] = { "R1 EU", "R2 US", "R3 VK", "Off" };
+            static const char *plans[] = { "R1 EU", "R2 US", "R3 VK", "OFF" };
             sniprintf(buf, max_len, "%s", plans[last_state.settings.autoShift]);
             break;
         }
@@ -770,7 +770,7 @@ int _ui_getFMValueName(char* buf, uint8_t max_len, uint8_t index)
 
     switch (index) {
         case FM_PREEMPH: {
-            static const char *preEmph[] = {"double", "single", "off"};
+            static const char *preEmph[] = {"double", "single", "OFF"};
             uint8_t val = last_state.settings.fmPreEmph;
             sniprintf(buf, max_len, "%s", (val < 3) ? preEmph[val] : "?");
             break;
@@ -1520,7 +1520,7 @@ void _ui_drawMenuDevmemSave(ui_state_t *ui_state)
 {
     gfx_clearScreen();
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-              color_white, "Save to Memory");
+              color_white, "Device Memory");
 
     if(ui_state->edit_mode)
     {
@@ -1705,7 +1705,7 @@ static void _ui_drawMacroTiles(ui_state_t *ui_state)
             bool rxEn = last_state.channel.fm.rxToneEn;
             sniprintf(v[0], sizeof(v[0]), "%s",
                       (txEn && rxEn) ? "TX+RX"
-                                     : (txEn ? "TX" : (rxEn ? "RX" : "off")));
+                                     : (txEn ? "TX" : (rxEn ? "RX" : "OFF")));
             sniprintf(v[1], sizeof(v[1]), "%d.%d", tone / 10, tone % 10);
             memcpy(v[2], v[1], sizeof(v[2]));
             sniprintf(v[3], sizeof(v[3]), "%s",
@@ -1739,7 +1739,7 @@ static void _ui_drawMacroTiles(ui_state_t *ui_state)
     memcpy(v[7], v[6], sizeof(v[7]));
 #endif
 
-    sniprintf(v[8], sizeof(v[8]), "%s", ui_state->input_locked ? "on" : "off");
+    sniprintf(v[8], sizeof(v[8]), "%s", ui_state->input_locked ? "ON" : "OFF");
 
     for (uint8_t i = 0; i < 9; i++)
         _ui_drawMacroTile(ui_state, i, l[i], v[i]);

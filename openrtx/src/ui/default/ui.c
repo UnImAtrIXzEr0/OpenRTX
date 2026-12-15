@@ -197,7 +197,7 @@ const char *display_items[] =
 {
 #ifdef CONFIG_SCREEN_BRIGHTNESS
     "Brightness",
-    "Standby Lvl",
+    "Standby Level",
 #endif
 #ifdef CONFIG_SCREEN_CONTRAST
     "Contrast",
@@ -243,7 +243,7 @@ const char * settings_m17_items[] =
 {
     "Callsign",
     "Locator",
-    "Send Loc.",
+    "Send Locator",
     "Meta Text",
     "Mic Gain",
     "Mic Filter",
@@ -2797,7 +2797,7 @@ static void _ui_fsmChannelSetup(const kbd_msg_t msg, bool *sync_rtx,
 static const uint16_t txTimeoutSec[] = { 0, 30, 60, 120, 180, 300, 600, 900 };
 static const char *txTimeoutNames[] =
 {
-    "Off", "30 s", "1 min", "2 min", "3 min", "5 min", "10 min", "15 min"
+    "OFF", "30 s", "1 min", "2 min", "3 min", "5 min", "10 min", "15 min"
 };
 
 /*
