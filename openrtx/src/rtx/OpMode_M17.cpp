@@ -698,7 +698,12 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
         modulator.invertPhase(invertTxPhase);
         modulator.start();
         radio_enableTx();
-        modulator.sendPreamble();
+        // A packet is short, often a single frame right after the LSF:
+        // a longer preamble lets the transmitter frequency and the power
+        // amplifier settle, and the receiver lock, before it starts. A
+        // voice stream can afford to lose its first frames, a packet can
+        // not lose a single bit.
+        modulator.sendPreamble(PKT_PREAMBLE_BLOCKS);
         modulator.sendFrame(m17Frame);
 
         pktTxStarted = true;

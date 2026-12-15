@@ -57,9 +57,11 @@ public:
     bool start();
 
     /**
-     * Send an 80ms long transmission preamble.
+     * Send the transmission preamble, in 40ms blocks.
+     *
+     * @param blocks: number of 40ms blocks, four (160ms) by default.
      */
-    void sendPreamble();
+    void sendPreamble(const size_t blocks = 4);
 
     /**
      * Generate and transmit the baseband signal obtained by 4FSK modulation of

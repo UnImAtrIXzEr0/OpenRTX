@@ -107,7 +107,7 @@ bool Modulator::start()
     return true;
 }
 
-void Modulator::sendPreamble()
+void Modulator::sendPreamble(const size_t blocks)
 {
     #ifndef PLATFORM_LINUX
     /*
@@ -131,8 +131,8 @@ void Modulator::sendPreamble()
         symbols[i + 1] = -3;
     }
 
-    // Generate and transmit a 160 ms preamble (four 40 ms frames).
-    for (size_t frame = 0; frame < 4; frame++)
+    // Generate and transmit the preamble, 40 ms per block
+    for (size_t frame = 0; frame < blocks; frame++)
     {
         symbolsToBaseband();
         sendBaseband();

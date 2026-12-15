@@ -226,6 +226,8 @@ private:
 
     static constexpr long long CSMA_SLOT_MS = 40;       ///< CSMA slot time
     static constexpr long long CSMA_TIMEOUT_MS = 10000; ///< Busy channel limit
+    /// Preamble before a packet, in 40ms blocks: 480ms of settling time
+    static constexpr size_t PKT_PREAMBLE_BLOCKS = 12;
     long long csmaStart; ///< Time the pending packet started waiting, 0 if none
     long long csmaSlot;  ///< Start of the next CSMA slot
     uint32_t csmaRand;   ///< State of the CSMA pseudo-random generator
