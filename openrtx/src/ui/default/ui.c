@@ -2302,17 +2302,38 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             }
             break;
         case 5:
-            // Cycle through radio modes
+            // Cycle through radio modes: NFM (FM 12.5 kHz), FM (25 kHz), M17
+            if((state.channel.mode == OPMODE_FM) &&
+               (state.channel.bandwidth == BW_12_5))
+            {
+                state.channel.bandwidth = BW_25;
+            }
             #ifdef CONFIG_M17
-            if(state.channel.mode == OPMODE_FM)
+            else if(state.channel.mode == OPMODE_FM)
+            {
                 state.channel.mode = OPMODE_M17;
-            else if(state.channel.mode == OPMODE_M17)
-                state.channel.mode = OPMODE_FM;
-            else //catch any invalid states so they don't get locked out
+            }
             #endif
-                state.channel.mode = OPMODE_FM;
+            else
+            {
+                // From M17 or any invalid state back to NFM
+                state.channel.mode      = OPMODE_FM;
+                state.channel.bandwidth = BW_12_5;
+            }
             *sync_rtx = true;
-            vp_announceRadioMode(state.channel.mode, queueFlags);
+            if(state.channel.mode == OPMODE_FM)
+            {
+                // Mode first, then bandwidth, played as one prompt
+                vp_announceRadioMode(state.channel.mode,
+                    (enum vpQueueFlags)(queueFlags &
+                    ~(vpqPlayImmediately | vpqPlayImmediatelyAtMediumOrHigher)));
+                vp_announceBandwidth(state.channel.bandwidth,
+                    (enum vpQueueFlags)(queueFlags & ~vpqInit));
+            }
+            else
+            {
+                vp_announceRadioMode(state.channel.mode, queueFlags);
+            }
             break;
         case 6:
             // Step to the next higher power level, wrap around after the
