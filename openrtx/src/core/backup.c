@@ -779,8 +779,6 @@ static bool parseRange(const char *args)
  * replies) and the UI thread (answer of the user); single byte accesses.
  */
 #define BOOTREQ_TIMEOUT_MS 30000
-#define TYT_APP_SECTOR     3            // 0x0800C000 - 0x0800FFFF, 16 kB
-#define TYT_APP_SECTOR_END 0x08010000UL
 
 static volatile uint8_t bootReq = BOOTREQ_IDLE;
 static long long        bootReqTime;
@@ -807,51 +805,102 @@ void eflash_bootloaderAnswer(bool confirmed)
  * in its update mode (USB DFU). Same method as md380tools
  * (applet/src/usb.c, reboot_into_bootloader()).
  *
- * Everything runs with interrupts off and without calls: once the sector is
- * erased the vector table is gone. The CPU stalls on flash reads while the
- * erase runs, which is fine as long as this code is not in the sector being
- * erased; usbHandleCommand() refuses the request if it is.
+ * Once the sector is erased neither the vector table nor any code linked into
+ * that sector may be used, and where the linker puts a function is not fixed.
+ * So the routine is position independent assembly (no literal pool, no calls)
+ * that is copied to SRAM and run from there with interrupts off.
+ *
+ * FLASH registers (base 0x40023C00): KEYR +0x04, SR +0x0C (BSY bit 16, error
+ * flags 0xF3), CR +0x10 (SER bit 1, SNB bits 3-6, PSIZE bits 8-9, STRT bit 16,
+ * LOCK bit 31). CR value 0x21A: sector erase, sector 3, 32 bit parallelism
+ * (supply 2.7 V - 3.6 V). Reset through SCB->AIRCR (0xE000ED0C), keeping the
+ * priority grouping.
  */
-static void __attribute__((noinline, noreturn)) enterBootloader()
+extern const uint8_t bootEraseStart[];
+extern const uint8_t bootEraseEnd[];
+
+__asm__(
+    "    .section .text.bootErase,\"ax\",%progbits\n"
+    "    .balign 4\n"
+    "    .syntax unified\n"
+    "    .thumb\n"
+    "    .global bootEraseStart\n"
+    "    .global bootEraseEnd\n"
+    "bootEraseStart:\n"
+    "    cpsid   i\n"
+    "    movw    r0, #0x3C00\n"
+    "    movt    r0, #0x4002\n"
+    "1:  ldr     r1, [r0, #0x0C]\n"         // wait while BSY
+    "    tst     r1, #0x10000\n"
+    "    bne     1b\n"
+    "    ldr     r1, [r0, #0x10]\n"         // unlock if LOCK
+    "    tst     r1, #0x80000000\n"
+    "    beq     2f\n"
+    "    movw    r1, #0x0123\n"
+    "    movt    r1, #0x4567\n"
+    "    str     r1, [r0, #0x04]\n"
+    "    movw    r1, #0x89AB\n"
+    "    movt    r1, #0xCDEF\n"
+    "    str     r1, [r0, #0x04]\n"
+    "2:  movs    r1, #0xF3\n"               // clear stale error flags
+    "    str     r1, [r0, #0x0C]\n"
+    "    movw    r1, #0x021A\n"             // PSIZE x32 | SNB 3 | SER
+    "    str     r1, [r0, #0x10]\n"
+    "    orr     r1, r1, #0x10000\n"        // + STRT
+    "    str     r1, [r0, #0x10]\n"
+    "3:  ldr     r1, [r0, #0x0C]\n"         // wait for the erase
+    "    tst     r1, #0x10000\n"
+    "    bne     3b\n"
+    "    mov     r1, #0x80000000\n"         // lock again
+    "    str     r1, [r0, #0x10]\n"
+    "    dsb\n"
+    "    movw    r0, #0xED0C\n"             // SCB->AIRCR
+    "    movt    r0, #0xE000\n"
+    "    ldr     r2, [r0]\n"
+    "    and     r2, r2, #0x700\n"          // keep PRIGROUP
+    "    movw    r1, #0x0004\n"             // SYSRESETREQ
+    "    movt    r1, #0x05FA\n"             // VECTKEY
+    "    orr     r1, r1, r2\n"
+    "    str     r1, [r0]\n"
+    "    dsb\n"
+    "4:  b       4b\n"
+    "    .balign 4\n"
+    "bootEraseEnd:\n"
+    "    .previous\n"
+);
+
+// SRAM copy of the routine: .bss2 is in the 128 kB SRAM, which can execute
+// code (the 64 kB CCM RAM holding .data and .bss cannot)
+#define BOOT_ERASE_MAX 192
+static uint32_t __attribute__((section(".bss2"))) bootEraseRam[BOOT_ERASE_MAX / 4];
+
+static size_t bootEraseSize()
+{
+    uintptr_t start = ((uintptr_t) bootEraseStart) & ~((uintptr_t) 1);
+    uintptr_t end   = ((uintptr_t) bootEraseEnd) & ~((uintptr_t) 1);
+    return end - start;
+}
+
+static bool enterBootloaderPossible()
+{
+    size_t size = bootEraseSize();
+    return (size > 0) && (size <= BOOT_ERASE_MAX);
+}
+
+static void __attribute__((noreturn)) enterBootloader()
 {
     __disable_irq();
 
-    while((FLASH->SR & FLASH_SR_BSY) != 0) ;
-
-    if((FLASH->CR & FLASH_CR_LOCK) != 0)
-    {
-        FLASH->KEYR = 0x45670123;
-        FLASH->KEYR = 0xCDEF89AB;
-    }
-
-    // Clear stale error flags, they would block the erase
-    FLASH->SR = FLASH_SR_EOP | FLASH_SR_SOP | FLASH_SR_WRPERR
-              | FLASH_SR_PGAERR | FLASH_SR_PGPERR | FLASH_SR_PGSERR;
-
-    // Sector erase, 32 bit parallelism (supply 2.7 V - 3.6 V)
-    FLASH->CR = FLASH_CR_PSIZE_1 | FLASH_CR_SER
-              | (TYT_APP_SECTOR << FLASH_CR_SNB_Pos);
-    FLASH->CR |= FLASH_CR_STRT;
-
-    while((FLASH->SR & FLASH_SR_BSY) != 0) ;
-
-    FLASH->CR = FLASH_CR_LOCK;
-
-    // System reset, without a call (NVIC_SystemReset() may not be inlined)
+    const void *start = (const void *)(((uintptr_t) bootEraseStart)
+                                       & ~((uintptr_t) 1));
+    memcpy(bootEraseRam, start, bootEraseSize());
     __DSB();
-    SCB->AIRCR = (0x5FAUL << SCB_AIRCR_VECTKEY_Pos)
-               | (SCB->AIRCR & SCB_AIRCR_PRIGROUP_Msk)
-               | SCB_AIRCR_SYSRESETREQ_Msk;
-    __DSB();
+    __ISB();
+
+    void (*erase)(void) = (void (*)(void))(((uintptr_t) bootEraseRam) | 1);
+    erase();
 
     while(1) ;
-}
-
-static bool enterBootloaderPlacementOk()
-{
-    // The erase routine must lie after the sector it erases
-    uintptr_t addr = ((uintptr_t) &enterBootloader) & ~((uintptr_t) 1);
-    return addr >= TYT_APP_SECTOR_END;
 }
 
 void eflash_bootloaderTask()
@@ -925,7 +974,7 @@ static void usbHandleCommand(const char *cmd)
             return;
         }
 
-        if(enterBootloaderPlacementOk() == false)
+        if(enterBootloaderPossible() == false)
         {
             usbReply("ERR LAYOUT");
             return;
