@@ -21,8 +21,8 @@ extern "C" {
  * device memory keep them in RAM until the next power cycle.
  */
 
-#define M17STATIONS_MAX 32  ///< Maximum number of saved stations
-#define M17STATIONS_LEN 10  ///< Callsign buffer size, terminator included
+#define M17STATIONS_MAX 32 ///< Maximum number of saved stations
+#define M17STATIONS_LEN 10 ///< Callsign buffer size, terminator included
 
 /**
  * @return the number of saved stations.

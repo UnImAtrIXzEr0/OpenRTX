@@ -39,7 +39,8 @@ static bool loaded = false;
 
 static uint16_t m17stations_crc()
 {
-    return crc_ccitt(&list.count, sizeof(list) - offsetof(struct m17stationsRecord, count));
+    return crc_ccitt(&list.count,
+                     sizeof(list) - offsetof(struct m17stationsRecord, count));
 }
 
 static void m17stations_load()
@@ -47,8 +48,7 @@ static void m17stations_load()
     loaded = true;
 
     if ((nvm_read(0, 0, M17STATIONS_ADDR, &list, sizeof(list)) < 0)
-        || (list.magic != M17STATIONS_MAGIC)
-        || (list.count > M17STATIONS_MAX)
+        || (list.magic != M17STATIONS_MAGIC) || (list.count > M17STATIONS_MAX)
         || (list.crc != m17stations_crc())) {
         memset(&list, 0, sizeof(list));
         return;
