@@ -562,6 +562,17 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
                 sniprintf(buf, max_len, "%s",
                           _ui_getTxTimeoutName(last_state.settings.txTimeout));
             break;
+#ifdef CONFIG_TX_START_TEST
+        case R_TX_START:
+        {
+            static const char *modes[] = { "Std", "Settle", "Bias+32" };
+            uint8_t mode = last_state.settings.txStart;
+            if(mode > 2)
+                mode = 0;
+            sniprintf(buf, max_len, "%s", modes[mode]);
+            break;
+        }
+#endif
     }
 
     return 0;

@@ -163,6 +163,9 @@ enum settingsRadioItems
     R_STEP = 0,
     R_AUTO_SHIFT,
     R_TX_TIMEOUT,
+#ifdef CONFIG_TX_START_TEST
+    R_TX_START,
+#endif
 };
 
 /*

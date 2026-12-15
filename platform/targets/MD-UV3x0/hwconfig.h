@@ -93,6 +93,10 @@ extern const struct Adc adc1;
 /* DTMF send and receive in FM mode */
 #define CONFIG_DTMF
 
+/* Settings > Radio > TX Start: TX start sequence variants for measuring the
+ * carrier frequency offset at the start of each transmission (test only) */
+#define CONFIG_TX_START_TEST
+
 /* Channels saved on the radio: 64 slots in 3 flash sectors from this address,
  * at the end of the (unused) DMR user database area */
 #define CONFIG_DEVMEM

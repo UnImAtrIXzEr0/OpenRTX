@@ -62,6 +62,19 @@ enum autoShift
 };
 
 /**
+ * TX start sequence, for measuring the carrier frequency offset at the start
+ * of each transmission (MD-UV3x0 only, CONFIG_TX_START_TEST). The value 0 is
+ * the sequence used so far, so that settings saved before this field existed
+ * keep it.
+ */
+enum txStart
+{
+    TX_START_STD    = 0,  ///< PA on 50 ms after the synthesizer is set to TX
+    TX_START_SETTLE = 1,  ///< PA on 200 ms after the synthesizer is set to TX
+    TX_START_BIAS   = 2,  ///< As STD, VCXO bias +32 steps for the whole TX
+};
+
+/**
  * Transmit time limits. Transmission stops when the limit is reached and
  * starts again only after the PTT has been released.
  */
@@ -144,7 +157,8 @@ struct settings
              m17MicFilter    : 1,  ///< M17 mic filter (150 Hz HP, 3.2 kHz LP)
              m17SendLocator  : 1,  ///< M17: send the locator position without GPS
              standbyLedOff   : 1,  ///< No green LED heartbeat flash when idle
-             _reserved       : 4;  ///< Reserved for future use, keep set to 0
+             txStart         : 2,  ///< TX start sequence test, see enum txStart
+             _reserved       : 2;  ///< Reserved for future use, keep set to 0
 #ifdef CONFIG_DTMF
     uint8_t  _unusedDtmf     : 3,  ///< Was the DTMF sidetone level, keep the bits
              fmPreEmph       : 2,  ///< FM TX pre-emphasis, see enum fmPreEmph
@@ -184,6 +198,7 @@ static const struct settings default_settings =
     false,                        // M17 mic filter off
     false,                        // Do not send the locator position
     false,                        // Green LED heartbeat when idle on
+    TX_START_STD,                 // TX start sequence as before
     0,                            // not used
 #ifdef CONFIG_DTMF
     0,                            // not used
