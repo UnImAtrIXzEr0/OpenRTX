@@ -9,6 +9,7 @@
 #include "core/nvmem_device.h"
 #include "core/nvmem_access.h"
 #include "core/state.h"
+#include "core/audio_codec.h"
 #include "rtx/rtx.h"
 #include "interfaces/platform.h"
 #include "drivers/usb_vcom.h"
@@ -157,17 +158,25 @@ static int getDataCallback(uint8_t *ptr, size_t size)
 /**
  * Write data to the flash, erasing each 4kB sector before writing its first
  * byte. Writes must proceed linearly from a sector-aligned address.
+ *
+ * @return 0 on success, -1 if the flash refused the erase or the write.
  */
-static void writeLinear(uint32_t addr, const uint8_t *ptr, size_t size)
+static int writeLinear(uint32_t addr, const uint8_t *ptr, size_t size)
 {
-    if((addr + size) > EFLASH_SIZE) return;
+    if((addr + size) > EFLASH_SIZE) return -1;
 
     size_t firstSector = (addr + SECTOR_SIZE - 1) / SECTOR_SIZE;
     size_t endSector   = (addr + size + SECTOR_SIZE - 1) / SECTOR_SIZE;
     for(size_t sec = firstSector; sec < endSector; sec++)
-        nvm_devErase(&eflash, sec * SECTOR_SIZE, SECTOR_SIZE);
+    {
+        if(nvm_devErase(&eflash, sec * SECTOR_SIZE, SECTOR_SIZE) < 0)
+            return -1;
+    }
 
-    nvm_devWrite(&eflash, addr, ptr, size);
+    if(nvm_devWrite(&eflash, addr, ptr, size) < 0)
+        return -1;
+
+    return 0;
 }
 
 static bool parseSegmentHeader(const uint8_t *ptr, size_t size)
@@ -201,7 +210,7 @@ static bool parseSegmentHeader(const uint8_t *ptr, size_t size)
     return true;
 }
 
-static void writeDataCallback(uint8_t *ptr, size_t size)
+static int writeDataCallback(uint8_t *ptr, size_t size)
 {
     if(firstBlock)
     {
@@ -210,7 +219,18 @@ static void writeDataCallback(uint8_t *ptr, size_t size)
         segOffset  = 0;
 
         if(parseSegmentHeader(ptr, size))
-            return;
+        {
+            // A refused header ends the transfer: nothing is written and the
+            // host is told, instead of taking the data and dropping it.
+            return (numSegs == 0) ? -1 : 0;
+        }
+
+        // Other files written by this firmware or its host tools start with
+        // an "ORTX" magic too (firmware backup, full device backup): they
+        // are not flash images, writing them from address 0 would shift
+        // everything, the settings included.
+        if((size >= 4) && (memcmp(ptr, SEG_MAGIC, 4) == 0))
+            return -1;
 
         // Plain image starting at address 0
         numSegs   = 1;
@@ -223,7 +243,8 @@ static void writeDataCallback(uint8_t *ptr, size_t size)
         size_t chunk = segLen[curSeg] - segOffset;
         if(chunk > size) chunk = size;
 
-        writeLinear(segAddr[curSeg] + segOffset, ptr, chunk);
+        if(writeLinear(segAddr[curSeg] + segOffset, ptr, chunk) < 0)
+            return -1;
 
         segOffset += chunk;
         ptr       += chunk;
@@ -235,6 +256,8 @@ static void writeDataCallback(uint8_t *ptr, size_t size)
             segOffset = 0;
         }
     }
+
+    return 0;
 }
 
 #if SECREG_NUM > 0
@@ -453,7 +476,7 @@ static const struct usbSetting usbSettings[] =
     { "step",          US_INT,  0,   10  },
     { "tx_timeout",    US_INT,  0,   7   },
     { "m17_can_rx",    US_INT,  0,   1   },
-    { "m17_mic_gain",  US_INT,  0,   7   },
+    { "m17_mic_gain",  US_INT,  0,   CODEC_MIC_GAIN_STEPS },
     { "m17_mic_filter",US_INT,  0,   1   },
     { "m17_send_loc",  US_INT,  0,   1   },
 };
