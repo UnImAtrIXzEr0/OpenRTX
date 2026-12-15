@@ -5,6 +5,7 @@
  */
 
 #include "interfaces/radio.h"
+#include "interfaces/delays.h"
 #include "hwconfig.h"
 #include <string.h>
 #include "rtx/rtx.h"
@@ -23,6 +24,9 @@ static OpMode_FM fmMode;          // FM mode handler
 #ifdef CONFIG_M17
 static OpMode_M17 m17Mode;        // M17 mode handler
 #endif
+
+// Standby heartbeat of the green LED enabled
+static volatile bool ledHeartbeat;
 
 void rtx_init(pthread_mutex_t *m)
 {
@@ -257,4 +261,17 @@ int rtx_addPacketTx(struct pktDesc *packet)
         packet->status = PKT_STATUS_IDLE;
 
     return ret;
+}
+
+void rtx_setLedHeartbeat(bool enable)
+{
+    ledHeartbeat = enable;
+}
+
+bool rtx_ledHeartbeat()
+{
+    if (ledHeartbeat == false)
+        return false;
+
+    return (getTick() % RTX_HEARTBEAT_PERIOD_MS) < RTX_HEARTBEAT_ON_MS;
 }

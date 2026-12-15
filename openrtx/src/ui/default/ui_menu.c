@@ -448,6 +448,12 @@ int _ui_getDisplayValueName(char *buf, uint8_t max_len, uint8_t index)
             value = last_state.settings.standbyBright;
             break;
 #endif
+        case D_STANDBY_LED:
+            sniprintf(buf, max_len, "%s",
+                     (last_state.settings.standbyLedOff) ?
+                     currentLanguage->off :
+                     currentLanguage->on);
+            return 0;
         case D_BATTERY:
             sniprintf(buf, max_len, "%s",
                      (last_state.settings.showBatteryIcon) ?

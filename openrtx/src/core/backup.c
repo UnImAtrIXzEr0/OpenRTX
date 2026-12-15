@@ -520,6 +520,7 @@ static const struct usbSetting usbSettings[] =
     { "m17_mic_filter",US_INT,  0,   1   },
     { "m17_send_loc",  US_INT,  0,   1   },
     { "meta_text",     US_TEXT, 0,   52  },
+    { "standby_led",   US_INT,  0,   1   },
 };
 
 #define USB_SETTING_META 20
@@ -548,6 +549,7 @@ static int usbSettingGet(size_t idx, const struct settings *s)
         case 17: return s->m17MicGain;
         case 18: return s->m17MicFilter;
         case 19: return s->m17SendLocator;
+        case 21: return (s->standbyLedOff == 0) ? 1 : 0;
         default: return 0;
     }
 }
@@ -574,6 +576,7 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
         case 17: s->m17MicGain      = v; break;
         case 18: s->m17MicFilter    = v; break;
         case 19: s->m17SendLocator  = v; break;
+        case 21: s->standbyLedOff   = (v == 0) ? 1 : 0; break;
         default: break;
     }
 }

@@ -137,6 +137,7 @@ enum displayItems
     D_CONTRAST,
 #endif
     D_TIMER,
+    D_STANDBY_LED,
     D_BATTERY
 };
 
