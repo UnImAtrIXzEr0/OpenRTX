@@ -129,17 +129,6 @@ void platform_ledOff(led_t led);
 void platform_beepStart(uint16_t freq);
 
 /**
- * Emit a dual tone, e.g. a DTMF sidetone, from the speaker. Only available on
- * targets defining CONFIG_DTMF.
- *
- * @param freq1: frequency of the first tone, in Hz.
- * @param freq2: frequency of the second tone, in Hz.
- * @param attenuation: attenuation in steps of 6 dB, 0 = full level.
- */
-void platform_dualBeepStart(uint16_t freq1, uint16_t freq2,
-                            uint8_t attenuation);
-
-/**
  * This function stops emitting a tone.
  */
 void platform_beepStop();

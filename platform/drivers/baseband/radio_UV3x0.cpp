@@ -191,11 +191,13 @@ void radio_enableRx()
 
     C6000.setModOffset(rxModBias);
     at1846s.setFrequency(config->rxFrequency);
-    at1846s.setFuncMode(AT1846S_FuncMode::RX);
 
-    // De-emphasis of the received FM audio, done by the AT1846S
+    // De-emphasis of the received FM audio, done by the AT1846S. Set before
+    // entering RX, as the pre-emphasis is before entering TX.
     if(config->opMode == OPMODE_FM)
         at1846s.setEmphasis(fmDeEmphasis());
+
+    at1846s.setFuncMode(AT1846S_FuncMode::RX);
 
     // M17 TX test: the M17 baseband enters the HR_C6000 through an AC coupled
     // codec input and the M17 modulation path is DC coupled (no band-pass).

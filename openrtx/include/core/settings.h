@@ -145,7 +145,7 @@ struct settings
              m17SendLocator  : 1,  ///< M17: send the locator position without GPS
              _reserved       : 5;  ///< Reserved for future use, keep set to 0
 #ifdef CONFIG_DTMF
-    uint8_t  dtmfSidetone    : 3,  ///< Unused (DTMF sidetone, removed)
+    uint8_t  _unusedDtmf     : 3,  ///< Was the DTMF sidetone level, keep the bits
              fmPreEmph       : 2,  ///< FM TX pre-emphasis, see enum fmPreEmph
              fmDeEmphOff     : 1,  ///< FM RX de-emphasis off
              _reservedDtmf   : 2;  ///< Reserved for future use, keep set to 0
@@ -184,7 +184,7 @@ static const struct settings default_settings =
     false,                        // Do not send the locator position
     0,                            // not used
 #ifdef CONFIG_DTMF
-    2,                            // DTMF sidetone at a low level
+    0,                            // not used
     FM_PREEMPH_DOUBLE,            // FM pre-emphasis as before (both chips)
     false,                        // FM de-emphasis on
     0,                            // not used
