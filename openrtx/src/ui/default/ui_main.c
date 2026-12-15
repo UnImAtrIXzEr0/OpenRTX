@@ -1305,6 +1305,14 @@ static void _ui_drawMainCalm(ui_state_t *ui_state, bool mem)
     }
 
     _ui_formatPower(power, sizeof(power), last_state.channel.power);
+
+    // Shorten a long name instead of writing it over the power
+    const uint16_t avail = CONFIG_SCREEN_WIDTH - (2 * layout.horizontal_pad)
+                         - gfx_getTextWidth(layout.line1_font, power) - 6;
+    size_t len = strlen(name);
+    while((len > 1) && (gfx_getTextWidth(layout.line1_font, name) > avail))
+        name[--len] = '\0';
+
     gfx_print(pos, layout.line1_font, TEXT_ALIGN_LEFT, color_white, "%s",
               name);
     gfx_print(pos, layout.line1_font, TEXT_ALIGN_RIGHT, mainLabel, "%s",

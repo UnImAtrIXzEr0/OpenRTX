@@ -1199,7 +1199,10 @@ static void _ui_fsm_openDevmem(bool *sync_rtx)
             if(ui_state.last_main_state == MAIN_VFO)
                 state.vfo_channel = prevCh;
 
-            state.ui_screen = MAIN_MEM;
+            // The menu opens on its first entry again, not on the
+            // position of Device Memory in the bank list
+            ui_state.menu_selected = 0;
+            state.ui_screen        = MAIN_MEM;
             return;
         }
     }
