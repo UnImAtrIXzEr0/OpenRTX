@@ -57,6 +57,10 @@ void eflash_restore();
  *                 on ESC or PTT, "ERR TIMEOUT" after 30 seconds without an
  *                 answer. See eflash_bootloaderTask() for what it does to the
  *                 MCU flash.
+ *  "ORTX-BATT"    reply "BATT mv=<millivolt> pct=<percent>": the filtered
+ *                 battery voltage and the charge the radio shows in its
+ *                 battery icon (capability "BATT"). Read only. Host tools
+ *                 use it to check the charge before flashing.
  *  "ORTX-WRITE"   start a flash restore (XMODEM receive), like the menu entry.
  *  "ORTX-GET"     list the radio settings, one "key=value" line each, then
  *                 "END" (capability "SET").

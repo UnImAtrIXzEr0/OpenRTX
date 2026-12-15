@@ -423,6 +423,7 @@ void eflash_restore()
  *  RANGE "ORTX-READ-RANGE <address> <length>" sends a part of the flash
  *  BOOT "ORTX-BOOTLOADER" switches to the TYT bootloader after a
  *       confirmation on the radio
+ *  BATT "ORTX-BATT" reports the battery voltage and charge
  */
 #if defined(PLATFORM_MDUV3x0)
 #define USB_CAP_RTXC " RTXC"
@@ -444,9 +445,10 @@ void eflash_restore()
 
 #if SECREG_NUM > 0
 #define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW " SET RANGE" \
-                         USB_CAP_BOOT
+                         USB_CAP_BOOT " BATT"
 #else
-#define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET RANGE" USB_CAP_BOOT
+#define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET RANGE" USB_CAP_BOOT \
+                         " BATT"
 #endif
 
 #define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1" \
@@ -947,6 +949,20 @@ static bool bootloaderBusy()
 }
 #endif
 
+/*
+ * Battery report for host tools, which check the charge before long flash
+ * operations. Uses the same filtered voltage and charge as the battery icon.
+ * The radio cannot tell whether a charger is connected, so the reply has no
+ * charger field.
+ */
+static void usbSendBattery()
+{
+    char line[48];
+    snprintf(line, sizeof(line), "BATT mv=%u pct=%u",
+             (unsigned) state.v_bat, (unsigned) state.charge);
+    usbReply(line);
+}
+
 static void usbHandleCommand(const char *cmd)
 {
     if(strcmp(cmd, "ORTX?") == 0)
@@ -964,6 +980,12 @@ static void usbHandleCommand(const char *cmd)
     if(strncmp(cmd, "ORTX-SET ", 9) == 0)
     {
         usbSetSetting(cmd + 9);
+        return;
+    }
+
+    if(strcmp(cmd, "ORTX-BATT") == 0)
+    {
+        usbSendBattery();
         return;
     }
 
