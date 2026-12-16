@@ -46,12 +46,16 @@ RUN apt-get update -y && apt-get install -y --no-install-recommends \
 # Pinned to Miosix v3.01: upstream layout changes have broken this build
 # before (see issue #469), bump the SHA deliberately.
 ARG MIOSIX_KERNEL_SHA=361e8c35b09ad73c15ded5332dff21ce8c9a711d
+# ftpmirror.gnu.org redirects to a random mirror; on 2026-12-16 it sent the
+# build to a mirror with a broken TLS certificate. Use the GNU main server.
+ARG GNU_MIRROR=https://ftp.gnu.org/gnu
 RUN git init miosix-kernel \
   && cd miosix-kernel \
   && git remote add origin https://github.com/fedetft/miosix-kernel.git \
   && git fetch --depth 1 origin ${MIOSIX_KERNEL_SHA} \
   && git checkout FETCH_HEAD \
   && cd tools/compiler/gcc-9.2.0-mp3.2 \
+  && sed -i "s#https://ftpmirror.gnu.org/#${GNU_MIRROR}/#" download.sh \
   && sh download.sh \
   && bash install-script.sh -j`nproc`
 
