@@ -712,6 +712,44 @@ int8_t radio_getMicLevelDb()
 static volatile uint16_t lastRssiNoise = 0;
 static volatile bool     lastPllLock   = false;
 
+/**
+ * Convert the raw AT1846S RSSI byte (register 0x1B, upper byte) to dBm.
+ *
+ * The upstream driver used a fixed offset (raw - 137) for both bands. A
+ * measurement on an RT3S with a level-calibrated tinySA Ultra (unmodulated
+ * carrier, -110 to -40 dBm at 145.500 and 435.000 MHz, 2026-12-16) gave a
+ * per-band slope below 1 dB per step and a different offset per band:
+ *
+ *   VHF: raw = 0.815 * dBm + 125.3  (residual rms 2.2 dB)
+ *   UHF: raw = 0.911 * dBm + 137.9  (residual rms 1.0 dB)
+ *
+ * The inverse is applied here in per-mille fixed point. Below about
+ * -110 dBm the raw value flattens towards the noise floor, so readings
+ * there are only indicative.
+ */
+static rssi_t rssiFromRaw(const uint8_t raw)
+{
+    int32_t slope;      // dBm per raw step, x1000
+    int32_t offset;     // dBm at raw = 0, x1000
+
+    if(currRxBand == BND_VHF)
+    {
+        slope  = 1226;
+        offset = -153600;
+    }
+    else
+    {
+        slope  = 1098;
+        offset = -151400;
+    }
+
+    int32_t mdbm = (static_cast< int32_t >(raw) * slope) + offset;
+    if(mdbm >= 0)
+        return static_cast< rssi_t >((mdbm + 500) / 1000);
+
+    return static_cast< rssi_t >((mdbm - 500) / 1000);
+}
+
 void radio_getRssiNoiseRaw(uint8_t *rssi, uint8_t *noise)
 {
     uint16_t reg = lastRssiNoise;
@@ -731,7 +769,7 @@ rssi_t radio_getRssi()
     uint16_t reg  = at1846s.readRssiNoise();
     lastRssiNoise = reg;
     lastPllLock   = at1846s.pllLocked();
-    return static_cast< rssi_t >(-137 + static_cast< int16_t >(reg >> 8));
+    return rssiFromRaw(static_cast< uint8_t >(reg >> 8));
     #else
     return static_cast< rssi_t >(at1846s.readRSSI());
     #endif
