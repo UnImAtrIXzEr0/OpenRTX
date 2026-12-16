@@ -101,6 +101,13 @@ rssi_t sLevelToRssi(const uint8_t slevel);
 #define SMETER_S9_DBM (-93)
 
 /**
+ * Lowest RSSI shown by the S-meter bar on the main screen. Below about
+ * -121 dBm the RSSI only follows the receiver noise (about -122 to -138 dBm
+ * on the MD-UV3x0), which would otherwise fill the bar up to S3-S4.
+ */
+#define SMETER_FLOOR_DBM (-121)
+
+/**
  * Number of steps of one S-unit returned by rssiToSmeter().
  */
 #define SMETER_STEPS 16
