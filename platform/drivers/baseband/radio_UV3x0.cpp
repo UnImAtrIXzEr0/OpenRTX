@@ -180,14 +180,21 @@ static bool fmDeEmphasis()
 }
 
 /*
- * FM microphone gain in dB at the HR_C6000 input: -3 dB is the value of the
- * TYT firmware, Settings > FM > Mic Gain lowers it in 3 dB steps.
+ * FM microphone gain in dB at the HR_C6000 input. Settings > FM > Mic Gain
+ * sets it in 3 dB steps from -3 dB (TYT firmware value) to -12 dB, default
+ * -9 dB: IQ measurements on an MD-UV380 kept NFM speech peaks within 2.5 kHz
+ * at -9 dB, while -3 dB reached 8-12 kHz. The deviation does not scale with
+ * the channel bandwidth, so 25 kHz channels get 3 dB more.
  */
-static int8_t fmMicGain()
+static int8_t fmMicGain(const uint8_t bandwidth)
 {
     #ifdef CONFIG_DTMF
-    return -3 - 3 * static_cast< int8_t >(state.settings.fmMicGain);
+    int8_t gain = -3 - 3 * static_cast< int8_t >(state.settings.fmMicGain);
+    if(bandwidth == BW_25)
+        gain += 3;
+    return gain;
     #else
+    (void) bandwidth;
     return -3;
     #endif
 }
@@ -399,7 +406,7 @@ void radio_enableTx()
             if(txStart == TX_START_FM_BPF)
                 cfg = cfg | FmConfig::BPF_EN;
             at1846s.setEmphasis(preEmph != FM_PREEMPH_OFF);
-            C6000.setInputGain(fmMicGain());
+            C6000.setInputGain(fmMicGain(config->bandwidth));
             C6000.startAnalogTx(TxAudioSource::MIC, cfg);
         }
             break;
