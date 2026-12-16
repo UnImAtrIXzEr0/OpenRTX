@@ -337,9 +337,6 @@ const char *info_items[] =
 {
     "Build",
     "Built",
-    "Bat. Voltage",
-    "Bat. Charge",
-    "RSSI",
     "Used heap",
     "Band",
     "VHF",

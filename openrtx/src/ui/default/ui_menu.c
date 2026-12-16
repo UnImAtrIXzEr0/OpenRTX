@@ -862,41 +862,26 @@ int _ui_getInfoValueName(char *buf, uint8_t max_len, uint8_t index)
             sniprintf(buf, max_len, "-");
             #endif
             break;
-        case 2: // Battery voltage
-        {
-            // Compute integer part and mantissa of voltage value, adding 50mV
-            // to mantissa for rounding to nearest integer
-            uint16_t volt  = (last_state.v_bat + 50) / 1000;
-            uint16_t mvolt = ((last_state.v_bat - volt * 1000) + 50) / 100;
-            sniprintf(buf, max_len, "%d.%dV", volt, mvolt);
-        }
-            break;
-        case 3: // Battery charge
-            sniprintf(buf, max_len, "%d%%", last_state.charge);
-            break;
-        case 4: // RSSI
-            sniprintf(buf, max_len, "%"PRIi32"dBm", last_state.rssi);
-            break;
-        case 5: // Heap usage
+        case 2: // Heap usage
             sniprintf(buf, max_len, "%dB", getHeapSize() - getCurrentFreeHeap());
             break;
-        case 6: // Band
+        case 3: // Band
             sniprintf(buf, max_len, "%s %s", hwinfo->vhf_band ? currentLanguage->VHF : "", hwinfo->uhf_band ? currentLanguage->UHF : "");
             break;
-        case 7: // VHF
+        case 4: // VHF
             sniprintf(buf, max_len, "%d - %d", hwinfo->vhf_minFreq, hwinfo->vhf_maxFreq);
             break;
-        case 8: // UHF
+        case 5: // UHF
             sniprintf(buf, max_len, "%d - %d", hwinfo->uhf_minFreq, hwinfo->uhf_maxFreq);
             break;
-        case 9: // LCD Type
+        case 6: // LCD Type
             sniprintf(buf, max_len, "%d", hwinfo->hw_version);
             break;
         #ifdef PLATFORM_TTWRPLUS
-        case 10: // Radio model
+        case 7: // Radio model
             strncpy(buf, sa8x8_getModel(), max_len);
             break;
-        case 11: // Radio firmware version
+        case 8: // Radio firmware version
         {
             // Get FW version string, skip the first nine chars ("sa8x8-fw/")
             uint8_t major, minor, patch, release;
