@@ -94,6 +94,25 @@ rssi_t sLevelToRssi(const uint8_t slevel)
     return -127 + (6 * (rssi_t)level);
 }
 
+uint16_t rssiToSmeter(const rssi_t rssi)
+{
+    const int32_t s9 = 9 * SMETER_STEPS;
+
+    if (rssi >= SMETER_S9_DBM + 20)
+        return SLEVEL_MAX * SMETER_STEPS;
+
+    // Above S9 one mark is 10 dB
+    if (rssi >= SMETER_S9_DBM)
+        return (uint16_t)(s9 + ((rssi - SMETER_S9_DBM) * SMETER_STEPS) / 10);
+
+    // Up to S9 one S-unit is 6 dB
+    int32_t pos = s9 + (((int32_t)rssi - SMETER_S9_DBM) * SMETER_STEPS) / 6;
+    if (pos < 0)
+        return 0;
+
+    return (uint16_t)pos;
+}
+
 uint8_t ctcssFreqToIndex(const uint16_t freq)
 {
     for(uint8_t idx = 0; idx < CTCSS_FREQ_NUM; idx += 1)

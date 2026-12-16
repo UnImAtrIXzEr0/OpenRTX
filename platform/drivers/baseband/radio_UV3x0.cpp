@@ -686,9 +686,27 @@ int8_t radio_getMicLevelDb()
 }
 #endif
 
+#ifdef CONFIG_RSSI_MEASURE
+// Last raw RSSI/noise register, for the calibration display
+static volatile uint16_t lastRssiNoise = 0;
+
+void radio_getRssiNoiseRaw(uint8_t *rssi, uint8_t *noise)
+{
+    uint16_t reg = lastRssiNoise;
+    *rssi  = static_cast< uint8_t >(reg >> 8);
+    *noise = static_cast< uint8_t >(reg & 0xFF);
+}
+#endif
+
 rssi_t radio_getRssi()
 {
+    #ifdef CONFIG_RSSI_MEASURE
+    uint16_t reg  = at1846s.readRssiNoise();
+    lastRssiNoise = reg;
+    return static_cast< rssi_t >(-137 + static_cast< int16_t >(reg >> 8));
+    #else
     return static_cast< rssi_t >(at1846s.readRSSI());
+    #endif
 }
 
 enum opstatus radio_getStatus()

@@ -348,6 +348,10 @@ const char *info_items[] =
     "Radio",
     "Radio FW",
 #endif
+#ifdef CONFIG_RSSI_MEASURE
+    "RSSI raw",
+    "Noise raw",
+#endif
 };
 
 const char *authors[] =
@@ -3555,7 +3559,9 @@ const char *_ui_getTxTimeoutName(uint8_t value)
  *
  * The menu is kept when transmitting would not be possible anyway (rx-only
  * channel, transmit time limit reached), and on the flash backup and restore
- * screens, where the PTT starts the transfer. A value being edited is
+ * screens, where the PTT starts the transfer. With CONFIG_RSSI_MEASURE it is
+ * also kept on the Info screen, used with a signal generator connected to the
+ * antenna socket. A value being edited is
  * discarded as with the back key; changes to a Device Memory channel already
  * made in Channel Setup are saved as on leaving it with the back key.
  */
@@ -3581,6 +3587,13 @@ static void _ui_pttLeaveMenu(bool txOngoing, bool *sync_rtx)
 
     if(state.channel.rx_only || state.txTimeout)
         return;
+
+#ifdef CONFIG_RSSI_MEASURE
+    // The Info screen shows the raw RSSI for a calibration with a signal
+    // generator on the antenna socket: never transmit from there.
+    if(screen == MENU_INFO)
+        return;
+#endif
 
 #ifdef CONFIG_MESSAGES
     if(screen == MESSAGES_COMPOSE)

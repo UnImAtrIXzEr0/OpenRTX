@@ -92,6 +92,17 @@ bool radio_checkRxTail();
 int8_t radio_getMicLevelDb();
 
 /**
+ * Raw RSSI and noise values of the last RSSI reading, only on targets
+ * defining CONFIG_RSSI_MEASURE. Both are in 1 dB steps, without a fixed
+ * reference: they are shown to calibrate the RSSI against a signal of known
+ * level. Does not access the radio, so it can be called from any thread.
+ *
+ * @param rssi: raw RSSI value.
+ * @param noise: raw noise value.
+ */
+void radio_getRssiNoiseRaw(uint8_t *rssi, uint8_t *noise);
+
+/**
  * Enable AF output towards the speakers.
  */
 void radio_enableAfOutput();

@@ -20,6 +20,9 @@
 #include "core/voicePromptUtils.h"
 #include "core/position.h"
 #include "rtx/rtx.h"
+#ifdef CONFIG_RSSI_MEASURE
+#include "interfaces/radio.h"
+#endif
 #ifdef CONFIG_DEVMEM
 #include "core/devmem.h"
 #endif
@@ -839,6 +842,18 @@ int _ui_getInfoValueName(char *buf, uint8_t max_len, uint8_t index)
 {
     const hwInfo_t* hwinfo = platform_getHwInfo();
     if(index >= info_num) return -1;
+
+    #ifdef CONFIG_RSSI_MEASURE
+    // Last two entries: raw RSSI and noise of the radio, for calibration
+    if(index >= info_num - 2)
+    {
+        uint8_t rssi;
+        uint8_t noise;
+        radio_getRssiNoiseRaw(&rssi, &noise);
+        sniprintf(buf, max_len, "%d", (index == info_num - 2) ? rssi : noise);
+        return 0;
+    }
+    #endif
     switch(index)
     {
         case 0: // Git Version

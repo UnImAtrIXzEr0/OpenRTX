@@ -824,13 +824,18 @@ void gfx_drawSmeter(point_t start, uint16_t width, uint16_t height, rssi_t rssi,
     uint16_t squelch_height = bar_height * 2 / bar_height_divider;
     if (squelch > SLEVEL_MAX)
         squelch = SLEVEL_MAX;
-    uint16_t squelch_width = (squelch * (width - 1)) / SLEVEL_MAX;
+    // The squelch bar ends where the squelch opens on the S-meter scale
+    uint16_t squelch_width = 0;
+    if (squelch > 0)
+        squelch_width = (rssiToSmeter(sLevelToRssi(squelch)) * (width - 1))
+                      / (SLEVEL_MAX * SMETER_STEPS);
     point_t squelch_pos = { start.x, (uint8_t)(start.y + 2 + volume_height) };
     gfx_drawRect(squelch_pos, squelch_width, squelch_height, color, true);
 
     // RSSI bar
     uint16_t rssi_height = bar_height * 4 / bar_height_divider;
-    uint16_t rssi_width = (rssiToSlevel(rssi) * (width - 1) / 11);
+    uint16_t rssi_width = (rssiToSmeter(rssi) * (width - 1))
+                        / (SLEVEL_MAX * SMETER_STEPS);
     point_t rssi_pos = { start.x, (uint8_t)(start.y + 2 + squelch_height
                                             + volume_height) };
     gfx_drawRect(rssi_pos, rssi_width, rssi_height, white, true);
@@ -899,7 +904,8 @@ void gfx_drawSmeterLevel(point_t start, uint16_t width, uint16_t height,
 
     // RSSI bar
     uint16_t rssi_height = bar_height * 3 / bar_height_divider;
-    uint16_t rssi_width = (rssiToSlevel(rssi) * (width - 1) / 11);
+    uint16_t rssi_width = (rssiToSmeter(rssi) * (width - 1))
+                        / (SLEVEL_MAX * SMETER_STEPS);
     point_t rssi_pos = { start.x, (uint8_t)(start.y + 5 + level_height
                                             + volume_height) };
     gfx_drawRect(rssi_pos, rssi_width, rssi_height, white, true);

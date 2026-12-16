@@ -313,6 +313,17 @@ public:
     }
 
     /**
+     * Read the raw signal strength register: RSSI in the upper byte, noise
+     * in the lower byte, both in 1 dB steps without a fixed reference.
+     *
+     * @return content of register 0x1B.
+     */
+    inline uint16_t readRssiNoise()
+    {
+        return i2c_readReg16(0x1B);
+    }
+
+    /**
      * Set the gain of internal programmable gain amplifier.
      *
      * @param gain: PGA gain.

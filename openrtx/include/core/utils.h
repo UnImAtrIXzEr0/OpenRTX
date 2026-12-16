@@ -94,6 +94,29 @@ uint8_t rssiToSlevel(const rssi_t rssi);
 rssi_t sLevelToRssi(const uint8_t slevel);
 
 /**
+ * RSSI of S9 on the S-meter display: -93 dBm, the IARU Region 1 value for
+ * VHF and UHF (S9 = -73 dBm is the HF value). The squelch thresholds of
+ * sLevelToRssi() keep their own scale, so the squelch does not change.
+ */
+#define SMETER_S9_DBM (-93)
+
+/**
+ * Number of steps of one S-unit returned by rssiToSmeter().
+ */
+#define SMETER_STEPS 16
+
+/**
+ * Position of an RSSI value on the S-meter display, with VHF/UHF scale:
+ * 6 dB per S-unit up to S9 (SMETER_S9_DBM), 10 dB per mark above, up to
+ * S9 + 20 dB.
+ *
+ * @param rssi: RSSI in dBm.
+ * @return position in 1/SMETER_STEPS S-units, from 0 (S0 or below) to
+ * SLEVEL_MAX * SMETER_STEPS (S9 + 20 dB or above).
+ */
+uint16_t rssiToSmeter(const rssi_t rssi);
+
+/**
  * Retrieve the CTCSS tone index given its frequency in tenths of Hz.
  *
  * @param freq: CTCSS frequency

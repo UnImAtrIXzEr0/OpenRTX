@@ -25,3 +25,24 @@ TEST_CASE("S-level thresholds invert the S-meter scale", "[utils]")
     // Levels saved by older versions, up to 15, are S9 + 20 dB
     REQUIRE(sLevelToRssi(15) == sLevelToRssi(SLEVEL_MAX));
 }
+
+TEST_CASE("S-meter display uses the VHF/UHF scale", "[utils]")
+{
+    const uint16_t full = SLEVEL_MAX * SMETER_STEPS;
+
+    REQUIRE(rssiToSmeter(-93) == 9 * SMETER_STEPS);  // S9
+    REQUIRE(rssiToSmeter(-99) == 8 * SMETER_STEPS);  // S8
+    REQUIRE(rssiToSmeter(-141) == 1 * SMETER_STEPS); // S1
+    REQUIRE(rssiToSmeter(-147) == 0);                // S0
+    REQUIRE(rssiToSmeter(-160) == 0);
+    REQUIRE(rssiToSmeter(-83) == 10 * SMETER_STEPS); // S9 + 10 dB
+    REQUIRE(rssiToSmeter(-73) == full);              // S9 + 20 dB
+    REQUIRE(rssiToSmeter(-20) == full);
+
+    // Half an S-unit is half the steps
+    REQUIRE(rssiToSmeter(-96) == 9 * SMETER_STEPS - SMETER_STEPS / 2);
+
+    // Never decreasing with the signal
+    for (rssi_t rssi = -160; rssi < -20; rssi++)
+        REQUIRE(rssiToSmeter(rssi + 1) >= rssiToSmeter(rssi));
+}
