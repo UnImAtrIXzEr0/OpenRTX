@@ -270,7 +270,8 @@ const char* settings_fm_items[] =
     "DTMF Mem 4",
     "Pre-emph",
     "De-emph",
-    "Mic Gain",
+    "Mic Gain NFM",
+    "Mic Gain FM",
 };
 #endif
 
@@ -2801,6 +2802,13 @@ static void _ui_fsmFmEmphasis(const kbd_msg_t msg, bool *sync_rtx)
         else if (down && (val < 3))
             val++;
         state.settings.fmMicGain = val;
+    } else if (ui_state.menu_selected == FM_MICGAIN_WIDE) {
+        uint8_t val = state.settings.fmMicGainWide;
+        if (up && (val > 0))
+            val--;
+        else if (down && (val < 3))
+            val++;
+        state.settings.fmMicGainWide = val;
     } else if (up || down) {
         state.settings.fmDeEmphOff = !state.settings.fmDeEmphOff;
     }

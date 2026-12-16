@@ -181,18 +181,18 @@ static bool fmDeEmphasis()
 
 /*
  * FM microphone gain in dB at the HR_C6000 input. Settings > FM > Mic Gain
- * sets it in 3 dB steps from -3 dB (TYT firmware value) to -12 dB, default
- * -9 dB: IQ measurements on an MD-UV380 kept NFM speech peaks within 2.5 kHz
- * at -9 dB, while -3 dB reached 8-12 kHz. The deviation does not scale with
- * the channel bandwidth, so 25 kHz channels get 3 dB more.
+ * NFM and Mic Gain FM set it in 3 dB steps from -3 dB (TYT firmware value)
+ * to -12 dB. Defaults -9 dB (12.5 kHz) and -6 dB (25 kHz): IQ measurements
+ * on an MD-UV380 kept NFM speech peaks within 2.5 kHz at -9 dB, while -3 dB
+ * reached 8-12 kHz. The deviation does not scale with the channel
+ * bandwidth, hence the separate 25 kHz value.
  */
 static int8_t fmMicGain(const uint8_t bandwidth)
 {
     #ifdef CONFIG_DTMF
-    int8_t gain = -3 - 3 * static_cast< int8_t >(state.settings.fmMicGain);
-    if(bandwidth == BW_25)
-        gain += 3;
-    return gain;
+    uint8_t step = (bandwidth == BW_25) ? state.settings.fmMicGainWide
+                                        : state.settings.fmMicGain;
+    return -3 - 3 * static_cast< int8_t >(step);
     #else
     (void) bandwidth;
     return -3;

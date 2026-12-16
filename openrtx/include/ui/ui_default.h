@@ -206,6 +206,7 @@ enum settingsFMItems
     FM_PREEMPH,
     FM_DEEMPH,
     FM_MICGAIN,
+    FM_MICGAIN_WIDE,
 };
 #endif
 

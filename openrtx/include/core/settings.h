@@ -145,12 +145,12 @@ struct settings
              m17SendLocator  : 1,  ///< M17: send the locator position without GPS
              standbyLedOff   : 1,  ///< No green LED heartbeat flash when idle
              _unusedTxStart  : 2,  ///< Was the TX start sequence test, keep the bits
-             _reserved       : 2;  ///< Reserved for future use, keep set to 0
+             fmMicGainWide   : 2;  ///< FM mic gain on 25 kHz channels, like fmMicGain
 #ifdef CONFIG_DTMF
     uint8_t  _unusedDtmf     : 3,  ///< Was the DTMF sidetone level, keep the bits
              fmPreEmph       : 2,  ///< FM TX pre-emphasis, see enum fmPreEmph
              fmDeEmphOff     : 1,  ///< FM RX de-emphasis off
-             fmMicGain       : 2;  ///< FM mic gain: -3 dB - 3 dB * value (NFM)
+             fmMicGain       : 2;  ///< FM mic gain on 12.5 kHz: -3 dB - 3 dB * value
     char     dtmfMem[DTMF_MEM_NUM][DTMF_SEQ_LEN + 1]; ///< Stored DTMF sequences
 #endif
     char     locator[POSITION_LOCATOR_LEN + 1]; ///< Own Maidenhead locator
@@ -186,7 +186,7 @@ static const struct settings default_settings =
     false,                        // Do not send the locator position
     false,                        // Green LED heartbeat when idle on
     0,                            // not used
-    0,                            // not used
+    1,                            // FM mic gain on 25 kHz channels: -6 dB
 #ifdef CONFIG_DTMF
     0,                            // not used
     FM_PREEMPH_DOUBLE,            // FM pre-emphasis as before (both chips)
