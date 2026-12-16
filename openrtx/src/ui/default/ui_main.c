@@ -256,8 +256,9 @@ void _ui_drawMainTop(ui_state_t * ui_state)
     if(last_state.testSignal != TEST_OFF)
     {
         // A test signal replaces the mic at the next PTT press
+        color_t red = {255, 0, 0, 255};
         gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-                  mainTx, "TEST");
+                  red, "TEST");
     }
     else if(_ui_scanStatus(&scanHold))
     {
