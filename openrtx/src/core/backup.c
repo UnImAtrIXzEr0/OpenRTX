@@ -532,6 +532,10 @@ static const struct usbSetting usbSettings[] =
     { "m17_rx_level",  US_INT,  0,   15  },
     { "m17_rx_bass",   US_INT,  0,   2 * AUDIO_EQ_ZERO },
     { "m17_rx_treble", US_INT,  0,   2 * AUDIO_EQ_ZERO },
+    { "fm_compressor", US_INT,  0,   1   },
+    { "fm_comp_point", US_INT,  0,   15  },
+    { "fm_mic_agc",    US_INT,  0,   1   },
+    { "fm_agc_level",  US_INT,  0,   7   },
 };
 
 #define USB_SETTING_META 20
@@ -568,6 +572,10 @@ static int usbSettingGet(size_t idx, const struct settings *s)
         case 26: return s->m17RxLevel;
         case 27: return s->m17RxBass;
         case 28: return s->m17RxTreble;
+        case 29: return s->fmCompressor;
+        case 30: return s->fmCompPoint;
+        case 31: return s->fmMicAgc;
+        case 32: return s->fmAgcLevel;
         default: return 0;
     }
 }
@@ -602,6 +610,10 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
         case 26: s->m17RxLevel      = v; break;
         case 27: s->m17RxBass       = v; break;
         case 28: s->m17RxTreble     = v; break;
+        case 29: s->fmCompressor    = v; break;
+        case 30: s->fmCompPoint     = v; break;
+        case 31: s->fmMicAgc        = v; break;
+        case 32: s->fmAgcLevel      = v; break;
         default: break;
     }
 }
