@@ -62,18 +62,6 @@ enum autoShift
 };
 
 /**
- * TX start sequence (MD-UV3x0, CONFIG_TX_START_SETTING). The carrier starts up
- * to about 1 kHz off frequency if the PA is turned on less than ~200 ms after
- * the transmitter chips were switched to TX.
- */
-enum txStart
-{
-    TX_START_SETTLE = 0,  ///< PA on 200 ms after the synthesizer is set to TX
-    TX_START_FAST   = 1,  ///< PA on after 50 ms, start offset of ~1 kHz
-    TX_START_FM_BPF = 2,  ///< As SETTLE, HR_C6000 band-pass filter on in FM TX (test)
-};
-
-/**
  * Transmit time limits. Transmission stops when the limit is reached and
  * starts again only after the PTT has been released.
  */
@@ -156,7 +144,7 @@ struct settings
              m17MicFilter    : 1,  ///< M17 mic filter (150 Hz HP, 3.2 kHz LP)
              m17SendLocator  : 1,  ///< M17: send the locator position without GPS
              standbyLedOff   : 1,  ///< No green LED heartbeat flash when idle
-             txStart         : 2,  ///< TX start sequence, see enum txStart
+             _unusedTxStart  : 2,  ///< Was the TX start sequence test, keep the bits
              _reserved       : 2;  ///< Reserved for future use, keep set to 0
 #ifdef CONFIG_DTMF
     uint8_t  _unusedDtmf     : 3,  ///< Was the DTMF sidetone level, keep the bits
@@ -197,7 +185,7 @@ static const struct settings default_settings =
     false,                        // M17 mic filter off
     false,                        // Do not send the locator position
     false,                        // Green LED heartbeat when idle on
-    TX_START_SETTLE,              // PA on once the carrier has settled
+    0,                            // not used
     0,                            // not used
 #ifdef CONFIG_DTMF
     0,                            // not used

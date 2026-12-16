@@ -232,9 +232,6 @@ const char *settings_radio_items[] =
     "Step",
     "Auto Shift",
     "TX Timeout",
-#ifdef CONFIG_TX_START_SETTING
-    "TX Start",
-#endif
 };
 
 const char *channel_setup_items[] =
@@ -4545,11 +4542,6 @@ void ui_updateFSM(bool *sync_rtx)
                         case R_TX_TIMEOUT:
                             state.settings.txTimeout = (state.settings.txTimeout + 8 + dir) % 8;
                             break;
-#ifdef CONFIG_TX_START_SETTING
-                        case R_TX_START:
-                            state.settings.txStart = (state.settings.txStart + 3 + dir) % 3;
-                            break;
-#endif
                     }
                 }
                 else if(ui_state.edit_mode)

@@ -290,13 +290,6 @@ void radio_enableTx()
     gpio_clearPin(TX_PA_EN);
     gpio_clearPin(RF_APC_SW);
 
-    // Settings > Radio > TX Start, see enum txStart. Read once, so that a
-    // change while transmitting takes effect on the next transmission only.
-    uint8_t txStart = TX_START_SETTLE;
-    #ifdef CONFIG_TX_START_SETTING
-    txStart = state.settings.txStart;
-    #endif
-
     C6000.setModOffset(txModBias);
     at1846s.setFrequency(config->txFrequency);
 
@@ -399,12 +392,12 @@ void radio_enableTx()
             uint8_t preEmph = fmPreEmphasis();
             if(preEmph == FM_PREEMPH_DOUBLE)
                 cfg = cfg | FmConfig::PREEMPH_EN;
-            // Test: band-pass filter of the HR_C6000 also on in TX, as in
-            // RX. Without it, the FM carrier sits ~280Hz high for ~0.5s once
-            // in each transmission (2026-12-15 IQ, also with pre-emphasis
-            // and CTCSS off, not in M17): suspected DC from the mic path.
-            if(txStart == TX_START_FM_BPF)
-                cfg = cfg | FmConfig::BPF_EN;
+            // Band-pass filter of the HR_C6000 on, as in RX. Without it a
+            // DC component of the microphone path reached the modulator: the
+            // carrier sat ~280Hz high for ~0.5s once in every transmission
+            // (IQ captures of an RT3S, 2026-12-15), and speech below 150Hz
+            // added up to ~150Hz of deviation next to the CTCSS tone.
+            cfg = cfg | FmConfig::BPF_EN;
             at1846s.setEmphasis(preEmph != FM_PREEMPH_OFF);
             C6000.setInputGain(fmMicGain(config->bandwidth));
             C6000.startAnalogTx(TxAudioSource::MIC, cfg);
@@ -434,10 +427,9 @@ void radio_enableTx()
     // with the PA on after 50ms, every transmission started about 850Hz low
     // in FM and 900Hz high in M17, settling within ~100ms (IQ captures of an
     // RT3S, 2026-12-15, test38). Waiting 200ms lets this settle with the PA
-    // still off; the start offset is then below ~200Hz and flat. "Fast"
-    // keeps the old 50ms.
+    // still off; the start offset is then below ~200Hz and flat.
     //
-    sleepFor(0, (txStart == TX_START_FAST) ? 50 : 200);
+    sleepFor(0, 200);
 
 
     if(currTxBand == BND_VHF)
