@@ -44,8 +44,28 @@ static inline int8_t eqDb(const uint8_t value)
 using namespace std;
 using namespace M17;
 
+// Test signal of the current transmission (enum testSignal), latched at its
+// start, and the PRBS9 sequence of the BERT frames
+static uint8_t txTest = TEST_OFF;
+static Prbs9Generator bertSequence;
+
+// Codec2 3200 frame encoding 20 ms of silence, as the encoder settles on it
+static const uint8_t silenceFrame[8] = { 0x01, 0x00, 0x09, 0x43,
+                                         0x9C, 0xE4, 0x21, 0x08 };
+
+// Symbol patterns of the tone test signals
+static const int8_t calPattern[4] = { +3, +3, -3, -3 }; // 1.2 kHz
+static const int8_t outerPattern[2] = { +3, -3 };       // 2.4 kHz
+static const int8_t innerPattern[2] = { +1, -1 };       // 2.4 kHz
+
+static bool txTestIsTone()
+{
+    return (txTest == TEST_M17_CAL) || (txTest == TEST_M17_OUTER)
+        || (txTest == TEST_M17_INNER);
+}
+
 // Receive quality for the test page, written by the RTX thread
-static volatile struct m17RxQuality rxQuality = { false, -1, 0, 0 };
+static volatile struct m17RxQuality rxQuality = { false, -1, 0, 0, false, 0, 0 };
 static uint32_t rxErrorBits = 0;   // Bit errors of the accepted frames
 static uint32_t rxCheckedBits = 0; // Coded bits of the accepted frames
 
@@ -55,6 +75,24 @@ void rtx_m17RxQuality(struct m17RxQuality *quality)
     quality->berPermille = rxQuality.berPermille;
     quality->frames = rxQuality.frames;
     quality->badFrames = rxQuality.badFrames;
+    quality->bertLocked = rxQuality.bertLocked;
+    quality->bertBits = rxQuality.bertBits;
+    quality->bertErrors = rxQuality.bertErrors;
+}
+
+// Add a BERT frame: channel bit errors as for the stream frames, plus the
+// errors left in the PRBS9 payload after the error correction
+static void rxQualityAddBert(const FrameDecoder &decoder)
+{
+    rxQuality.frames = rxQuality.frames + 1;
+    rxErrorBits += decoder.bertBitErrors();
+    rxCheckedBits += FrameDecoder::bertCodedBits();
+    rxQuality.berPermille = (int16_t)((rxErrorBits * 1000) / rxCheckedBits);
+
+    const Prbs9Checker &prbs = decoder.bertChecker();
+    rxQuality.bertLocked = prbs.isLocked();
+    rxQuality.bertBits = prbs.bits();
+    rxQuality.bertErrors = prbs.errors();
 }
 
 // Add a decoded stream frame to the receive quality of this transmission
@@ -325,6 +363,9 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
         rxQuality.berPermille = -1;
         rxQuality.frames = 0;
         rxQuality.badFrames = 0;
+        rxQuality.bertLocked = false;
+        rxQuality.bertBits = 0;
+        rxQuality.bertErrors = 0;
         rxErrorBits = 0;
         rxCheckedBits = 0;
     }
@@ -335,6 +376,8 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
             auto type = decoder.decodeFrame(demodulator.getSoftFrame());
             if (type == FrameType::STREAM)
                 rxQualityAddFrame(decoder);
+            else if (type == FrameType::BERT)
+                rxQualityAddBert(decoder);
             auto lsf = decoder.getLsf();
             status->lsfOk = lsf.valid();
 
@@ -596,7 +639,14 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         radio_enableTx();
         modulator.sendPreamble();
 
-        modulator.sendFrame(m17Frame);
+        // Test signals: the tones replace LSF and stream frames, BERT frames
+        // follow the LSF so that receivers lock on as on a voice call
+        txTest = testSignalIsM17(status->testSignal) ?
+                     status->testSignal :
+                     static_cast<uint8_t>(TEST_OFF);
+        bertSequence.reset();
+        if (txTestIsTone() == false)
+            modulator.sendFrame(m17Frame);
 
         // The encoder ran during the 200ms of preamble and LSF, filling its
         // four frame queue. From here on two frames are taken every 40ms,
@@ -628,6 +678,38 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         lastFrame = true;
         startRx = true;
         status->opStatus = OFF;
+    }
+
+    if (txTestIsTone()) {
+        if (txTest == TEST_M17_CAL)
+            modulator.sendPattern(calPattern, 4);
+        else if (txTest == TEST_M17_OUTER)
+            modulator.sendPattern(outerPattern, 2);
+        else
+            modulator.sendPattern(innerPattern, 2);
+
+        if (lastFrame)
+            modulator.stop();
+
+        return;
+    }
+
+    if (txTest == TEST_M17_BERT) {
+        encoder.encodeBertFrame(bertSequence, m17Frame);
+        modulator.sendFrame(m17Frame);
+
+        if (lastFrame) {
+            encoder.encodeEotFrame(m17Frame);
+            modulator.sendFrame(m17Frame);
+            modulator.stop();
+        }
+
+        return;
+    }
+
+    if (txTest == TEST_M17_MUTE) {
+        memcpy(dataFrame.data(), silenceFrame, 8);
+        memcpy(dataFrame.data() + 8, silenceFrame, 8);
     }
 
     encoder.encodeStreamFrame(dataFrame, m17Frame, lastFrame);

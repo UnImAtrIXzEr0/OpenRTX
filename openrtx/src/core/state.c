@@ -182,6 +182,7 @@ void state_init()
     state.step_index = 4; // Default frequency step 12.5kHz
     state.txTimeout = false;
     state.reverse = false;
+    state.testSignal = TEST_OFF;
 
     // Frequency step saved in the settings, as index + 1
     if ((state.settings.vfoStep != 0)
@@ -264,4 +265,5 @@ void state_resetSettingsAndVfo()
     state.channel = cps_getDefaultChannel();
     state.step_index = 4;
     state.reverse = false;
+    state.testSignal = TEST_OFF;
 }

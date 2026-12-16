@@ -10,6 +10,7 @@
 #include "core/datatypes.h"
 #include <stdint.h>
 #include "core/cps.h"
+#include "core/test_signal.h"
 #include "hwconfig.h"
 #include <pthread.h>
 #include <sys/types.h>
@@ -69,6 +70,7 @@ typedef struct {
     bool M17_gnssValid;           /**< M17 remote position received */
     int32_t M17_lat;              /**< M17 remote latitude, udeg    */
     int32_t M17_lon;              /**< M17 remote longitude, udeg   */
+    uint8_t testSignal;           /**< Test signal sent, enum testSignal */
 #ifdef CONFIG_DTMF
     uint16_t dtmfLow;             /**< FM TX DTMF low tone, Hz, 0 = off */
     uint16_t dtmfHigh;            /**< FM TX DTMF high tone, Hz         */
@@ -195,6 +197,9 @@ struct m17RxQuality {
     int16_t berPermille; ///< Channel bit error rate, -1 if not measured yet.
     uint16_t frames;     ///< Stream frames of the current/last transmission.
     uint16_t badFrames;  ///< Of which rejected for too many bit errors.
+    bool bertLocked;     ///< BERT frames received, PRBS9 sequence found.
+    uint32_t bertBits;   ///< BERT payload bits checked.
+    uint32_t bertErrors; ///< Of which wrong after the error correction.
 };
 
 /**

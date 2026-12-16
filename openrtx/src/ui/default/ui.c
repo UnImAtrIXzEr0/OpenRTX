@@ -355,6 +355,7 @@ const char *info_items[] =
 // Info > Test Page: live receiver status
 const char *test_page_items[] =
 {
+    "Test Signal",
     "RSSI",
     "S-Meter",
     "Squelch",
@@ -363,6 +364,7 @@ const char *test_page_items[] =
     "M17 Sync",
     "M17 BER",
     "M17 Frames",
+    "BERT",
 #endif
 #ifdef CONFIG_RSSI_MEASURE
     "RSSI raw",
@@ -3589,6 +3591,63 @@ const char *_ui_getTxTimeoutName(uint8_t value)
  * discarded as with the back key; changes to a Device Memory channel already
  * made in Channel Setup are saved as on leaving it with the back key.
  */
+/*
+ * Test signals of Info > Test Page. The selection is never saved and is
+ * turned off again after one transmission, or after five minutes without
+ * one, so the radio does not keep sending a test signal by mistake.
+ */
+static const long long TEST_SIGNAL_TIMEOUT_MS = 5 * 60 * 1000;
+static long long testSignalTick = 0;
+
+static bool _ui_testSignalAvailable(const uint8_t signal)
+{
+    if(signal == TEST_OFF)
+        return true;
+#ifdef CONFIG_FM_TEST_SIGNALS
+    if(testSignalIsFm(signal))
+        return true;
+#endif
+#ifdef CONFIG_M17
+    if(testSignalIsM17(signal))
+        return true;
+#endif
+    return false;
+}
+
+static void _ui_stepTestSignal(const int dir, bool *sync_rtx)
+{
+    uint8_t signal = state.testSignal;
+    do
+    {
+        signal = (uint8_t) ((signal + TEST_NUM + dir) % TEST_NUM);
+    }
+    while(_ui_testSignalAvailable(signal) == false);
+
+    state.testSignal = signal;
+    testSignalTick   = getTick();
+    *sync_rtx        = true;
+}
+
+static void _ui_testSignalTask(bool *sync_rtx)
+{
+    static bool wasTx = false;
+    bool tx = (rtx_getStatus()->opStatus == TX);
+
+    if(state.testSignal != TEST_OFF)
+    {
+        bool done    = wasTx && (tx == false);
+        bool expired = (tx == false)
+                    && ((getTick() - testSignalTick) > TEST_SIGNAL_TIMEOUT_MS);
+        if(done || expired)
+        {
+            state.testSignal = TEST_OFF;
+            *sync_rtx        = true;
+        }
+    }
+
+    wasTx = tx;
+}
+
 static void _ui_pttLeaveMenu(bool txOngoing, bool *sync_rtx)
 {
     static bool prevPtt = false;
@@ -3640,6 +3699,8 @@ static void _ui_pttLeaveMenu(bool txOngoing, bool *sync_rtx)
 
 void ui_updateFSM(bool *sync_rtx)
 {
+    _ui_testSignalTask(sync_rtx);
+
     _ui_scanTask(platform_getPttStatus(), sync_rtx);
 
     // Green LED heartbeat while the radio is idle, display on or off
@@ -4501,7 +4562,11 @@ void ui_updateFSM(bool *sync_rtx)
                 break;
             // Info > Test Page, back to its entry in Info
             case MENU_TEST_PAGE:
-                if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
+                if((ui_state.menu_selected == TP_TEST_SIGNAL)
+                   && (msg.keys & (KEY_LEFT | KEY_RIGHT | KEY_ENTER)))
+                    _ui_stepTestSignal((msg.keys & KEY_LEFT) ? -1 : +1,
+                                       sync_rtx);
+                else if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
                     _ui_menuUp(test_page_num);
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                     _ui_menuDown(test_page_num);

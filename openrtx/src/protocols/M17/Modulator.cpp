@@ -152,6 +152,15 @@ void Modulator::sendFrame(const frame_t& frame)
     sendBaseband();
 }
 
+void Modulator::sendPattern(const int8_t *pattern, const size_t len)
+{
+    for(size_t i = 0; i < symbols.size(); i++)
+        symbols[i] = pattern[i % len];
+
+    symbolsToBaseband();
+    sendBaseband();
+}
+
 void Modulator::stop()
 {
     if(txRunning == false)

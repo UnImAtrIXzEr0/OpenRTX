@@ -1254,6 +1254,18 @@ int _ui_getTestPageValueName(char *buf, uint8_t max_len, uint8_t index)
 
     switch(index)
     {
+        case TP_TEST_SIGNAL:
+        {
+            static const char *names[TEST_NUM] =
+            {
+                "Off", "FM 1kHz", "FM 2-Tone", "FM Carrier", "M17 Cal",
+                "M17 Mute", "M17 Outer", "M17 Inner", "M17 BERT"
+            };
+            uint8_t signal = last_state.testSignal;
+            sniprintf(buf, max_len, "%s", (signal < TEST_NUM) ? names[signal]
+                                                              : "?");
+        }
+            break;
         case TP_RSSI:
             sniprintf(buf, max_len, "%"PRIi32"dBm", rssi);
             break;
@@ -1276,6 +1288,7 @@ int _ui_getTestPageValueName(char *buf, uint8_t max_len, uint8_t index)
         case TP_M17_SYNC:
         case TP_M17_BER:
         case TP_M17_FRAMES:
+        case TP_M17_BERT:
         {
             struct m17RxQuality q;
             rtx_m17RxQuality(&q);
@@ -1283,6 +1296,15 @@ int _ui_getTestPageValueName(char *buf, uint8_t max_len, uint8_t index)
                 sniprintf(buf, max_len, "%s", q.locked ? "Yes" : "No");
             else if(index == TP_M17_FRAMES)
                 sniprintf(buf, max_len, "%d / %d bad", q.frames, q.badFrames);
+            else if(index == TP_M17_BERT)
+            {
+                // Bits wrong after error correction / bits checked
+                if(q.bertBits == 0)
+                    sniprintf(buf, max_len, "%s", q.bertLocked ? "0 / 0" : "-");
+                else
+                    sniprintf(buf, max_len, "%"PRIu32" / %"PRIu32,
+                              q.bertErrors, q.bertBits);
+            }
             else if(q.berPermille < 0)
                 sniprintf(buf, max_len, "-");
             else

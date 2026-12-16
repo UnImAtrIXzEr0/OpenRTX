@@ -211,7 +211,13 @@ static void _ui_drawCalmTop(ui_state_t *ui_state)
     char    text[12] = "";
     color_t color    = color_white;
     bool    scanHold = false;
-    if(_ui_scanStatus(&scanHold))
+    if(last_state.testSignal != TEST_OFF)
+    {
+        // A test signal replaces the mic at the next PTT press
+        sniprintf(text, sizeof(text), "TEST");
+        color = mainTx;
+    }
+    else if(_ui_scanStatus(&scanHold))
     {
         sniprintf(text, sizeof(text), "%s", scanHold ? "Scan hold" : "Scan");
         color = yellow_fab413;
@@ -247,7 +253,13 @@ void _ui_drawMainTop(ui_state_t * ui_state)
 
     // A running scan takes the place of the clock
     bool scanHold = false;
-    if(_ui_scanStatus(&scanHold))
+    if(last_state.testSignal != TEST_OFF)
+    {
+        // A test signal replaces the mic at the next PTT press
+        gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+                  mainTx, "TEST");
+    }
+    else if(_ui_scanStatus(&scanHold))
     {
         gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
                   yellow_fab413, scanHold ? "Scan hold" : "Scan");

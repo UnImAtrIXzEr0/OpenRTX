@@ -436,7 +436,8 @@ extern const char *test_page_items[];
 // Entries of Info > Test Page, in the order of test_page_items
 enum testPageItems
 {
-    TP_RSSI = 0,
+    TP_TEST_SIGNAL = 0,
+    TP_RSSI,
     TP_SMETER,
     TP_SQUELCH,
     TP_CTCSS,
@@ -444,6 +445,7 @@ enum testPageItems
     TP_M17_SYNC,
     TP_M17_BER,
     TP_M17_FRAMES,
+    TP_M17_BERT,
 #endif
 #ifdef CONFIG_RSSI_MEASURE
     TP_RSSI_RAW,

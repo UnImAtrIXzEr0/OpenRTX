@@ -314,6 +314,22 @@ void radio_enableRx()
  */
 static void applyTxTones()
 {
+    // FM test signals from the tone generator replace the microphone
+    if(config->opMode == OPMODE_FM)
+    {
+        if(config->testSignal == TEST_FM_1K)
+        {
+            at1846s.enableTone(10000);
+            return;
+        }
+
+        if(config->testSignal == TEST_FM_2TONE)
+        {
+            at1846s.enableDualTone(7000, 19000);
+            return;
+        }
+    }
+
     #ifdef CONFIG_DTMF
     if(config->dtmfLow != 0)
     {
@@ -461,6 +477,11 @@ void radio_enableTx()
             struct fmMicSetting gain = fmMicGain(config->bandwidth);
             C6000.setInputGain(gain.c6000Db);
             at1846s.setMicGain(gain.at1846sGain);
+
+            // Test signal: carrier with CTCSS only, voice gain zero
+            if(config->testSignal == TEST_FM_CARRIER)
+                at1846s.setMicGain(0);
+
             if(fmCompressor())
             {
                 #ifdef CONFIG_DTMF

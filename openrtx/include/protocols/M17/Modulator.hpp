@@ -74,6 +74,16 @@ public:
     void sendFrame(const frame_t& frame);
 
     /**
+     * Send one frame worth (40 ms) of a repeated symbol pattern, e.g. the
+     * deviation calibration pattern +3, +3, -3, -3 of the M17 specification
+     * (1.2 kHz tone, 3394 Hz peak deviation). Used for measurements.
+     *
+     * @param pattern: symbols, each -3, -1, +1 or +3.
+     * @param len: number of symbols, a divisor of the frame symbols.
+     */
+    void sendPattern(const int8_t *pattern, const size_t len);
+
+    /**
      * Terminate baseband transmission.
      */
     void stop();

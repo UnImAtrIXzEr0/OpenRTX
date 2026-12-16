@@ -31,6 +31,7 @@ void FrameDecoder::reset()
     streamFrame.clear();
     streamValid = false;
     packetFrame.clear();
+    prbs.reset();
 }
 
 FrameType FrameDecoder::decodeFrame(const softFrame_t &soft)
@@ -48,6 +49,10 @@ FrameType FrameDecoder::decodeFrame(const softFrame_t &soft)
 
         case FrameType::PACKET:
             decodePacket(soft);
+            break;
+
+        case FrameType::BERT:
+            decodeBert(soft);
             break;
 
         case FrameType::EOT:
@@ -95,6 +100,15 @@ FrameType FrameDecoder::getFrameType(const softFrame_t &soft)
 
     if (hammDistance < minDistance) {
         type = FrameType::PACKET;
+        minDistance = hammDistance;
+    }
+
+    // BERT frame
+    hammDistance = hammingDistance(syncWord[0], BERT_SYNC_WORD[0])
+                 + hammingDistance(syncWord[1], BERT_SYNC_WORD[1]);
+
+    if (hammDistance < minDistance) {
+        type = FrameType::BERT;
         minDistance = hammDistance;
     }
 
@@ -219,6 +233,44 @@ void FrameDecoder::decodeStream(const softFrame_t &soft)
     streamValid = (errors < MAX_STREAM_BIT_ERRORS);
     if (streamValid)
         streamFrame = decoded;
+}
+
+void FrameDecoder::decodeBert(const softFrame_t &soft)
+{
+    // P2 leaves 369 of the 402 coded bits, the frame carries 368: the last
+    // one, read by the decoder to complete its final pair, is unknown.
+    auto payload = [this, &soft](size_t pos) -> uint16_t {
+        if (pos >= PAYLOAD_BITS)
+            return 0x7FFF;
+        return payloadBit(soft, pos);
+    };
+
+    std::array<uint8_t, BERT_PAYLOAD_BYTES> decoded;
+    viterbi.decodePunctured<PAYLOAD_BITS>(payload, decoded, DATA_PUNCTURE);
+
+    // The decoder output ends with the trellis, flush bits included: the
+    // 197 payload bits start at bit 3. Realign them to the buffer start.
+    for (size_t i = 0; i < decoded.size(); i++) {
+        uint8_t next = (i < decoded.size() - 1) ? decoded[i + 1] : 0;
+        decoded[i] = (decoded[i] << 3) | (next >> 5);
+    }
+    decoded[BERT_PAYLOAD_BYTES - 1] &= 0xF8; // Only 197 bits are payload
+
+    // Channel bit errors: re-encode as the transmitter did and compare with
+    // the received hard decisions, as for the stream frames
+    FrameEncoder encoder;
+    std::array<uint8_t, PAYLOAD_BITS / 8> punctured;
+    encoder.encodeBertPayload(decoded, punctured);
+
+    uint16_t errors = 0;
+    for (size_t i = 0; i < PAYLOAD_BITS; i++) {
+        bool received = hardBit(payload(i));
+        if (received != getBit(punctured, i))
+            errors++;
+    }
+
+    bertErrors = errors;
+    prbs.checkFrame(decoded.data(), BERT_BITS);
 }
 
 bool FrameDecoder::decodeLich(std::array<uint8_t, 6> &segment,
