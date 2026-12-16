@@ -77,6 +77,12 @@ public:
 
 private:
 
+    #ifdef CONFIG_CTCSS_TAIL
+    long long txTailEnd;    ///< End of the CTCSS tail at TX end, 0 = none.
+    bool      rxTailFlag;   ///< Last state of the RX CTCSS phase shift flag.
+    bool      rxTailMuted;  ///< Muted by a CTCSS phase shift until tone loss.
+    #endif
+
     #ifdef CONFIG_DTMF
     /**
      * Read the DTMF decoder and append new digits to the received string.

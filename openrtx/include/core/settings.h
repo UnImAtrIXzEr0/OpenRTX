@@ -90,6 +90,20 @@ enum fmPreEmph
 };
 
 /**
+ * CTCSS squelch tail elimination: at the end of a transmission the CTCSS
+ * tone keeps going for a short time with its phase shifted, which tells the
+ * receiver to mute at once instead of letting the squelch tail through. The
+ * same setting makes the receiver mute on such a phase shift.
+ */
+enum ctcssTail
+{
+    CTCSS_TAIL_OFF = 0,
+    CTCSS_TAIL_120 = 1,   ///< 120 degree phase shift
+    CTCSS_TAIL_180 = 2,   ///< 180 degree phase shift ("reverse burst")
+    CTCSS_TAIL_240 = 3,   ///< 240 degree phase shift
+};
+
+/**
  * Audio equalizer settings (bass and treble shelves) are stored as the gain
  * in dB plus AUDIO_EQ_ZERO, from AUDIO_EQ_MIN_DB to AUDIO_EQ_MAX_DB.
  */
@@ -180,7 +194,8 @@ struct settings
     uint8_t  m17RxBass       : 4,  ///< M17 RX bass shelf, dB + AUDIO_EQ_ZERO
              m17RxTreble     : 4;  ///< M17 RX treble shelf, dB + AUDIO_EQ_ZERO
     uint8_t  fmAgcLevel      : 3,  ///< FM mic AGC target, HR_C6000 0xC3 = 2 * (value + 1)
-             _reserved4      : 5;  ///< Reserved for future use, keep set to 0
+             ctcssTail       : 2,  ///< CTCSS tail elimination, see enum ctcssTail
+             _reserved4      : 3;  ///< Reserved for future use, keep set to 0
 }
 __attribute__((packed));
 
@@ -235,6 +250,7 @@ static const struct settings default_settings =
     AUDIO_EQ_ZERO,                // M17 RX bass 0 dB
     AUDIO_EQ_ZERO,                // M17 RX treble 0 dB
     3,                            // FM mic AGC target: HR_C6000 default 0x08
+    CTCSS_TAIL_OFF,               // No CTCSS tail elimination
     0,                            // not used
 };
 

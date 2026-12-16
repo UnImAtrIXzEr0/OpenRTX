@@ -169,6 +169,15 @@ void rtx_task();
 rssi_t rtx_getRssi();
 
 /**
+ * FM TX mic level, measured by the radio while transmitting FM, on targets
+ * defining CONFIG_FM_MIC_LEVEL: dB below full scale (0 = maximum), -90 when
+ * not transmitting. Read by the RTX thread, safe to call from the UI.
+ *
+ * @return mic level in dB.
+ */
+int8_t rtx_fmMicLevelDb();
+
+/**
  * Get current status of the RX squelch. This function is thread-safe and can
  * be called also from threads other than the one running the RTX task.
  * @return true if RX squelch is open.

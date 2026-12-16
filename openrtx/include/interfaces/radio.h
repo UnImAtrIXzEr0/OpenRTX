@@ -67,6 +67,31 @@ bool radio_checkRxDigitalSquelch();
 char radio_readRxDtmf();
 
 /**
+ * CTCSS squelch tail elimination, only on targets defining CONFIG_CTCSS_TAIL.
+ * Shift the phase of the transmitted CTCSS tone, to be called right before
+ * transmission ends.
+ *
+ * @param shift: phase shift, see enum ctcssTail.
+ */
+void radio_startTxTail(const uint8_t shift);
+
+/**
+ * CTCSS squelch tail elimination, only on targets defining CONFIG_CTCSS_TAIL.
+ *
+ * @return true if a phase shift of the received CTCSS tone is detected.
+ */
+bool radio_checkRxTail();
+
+/**
+ * FM TX mic level, only on targets defining CONFIG_FM_MIC_LEVEL: the level
+ * of the audio entering the modulator, in dB below full scale (0 = maximum),
+ * down to -90. Returns -90 when not transmitting.
+ *
+ * @return mic level in dB.
+ */
+int8_t radio_getMicLevelDb();
+
+/**
  * Enable AF output towards the speakers.
  */
 void radio_enableAfOutput();

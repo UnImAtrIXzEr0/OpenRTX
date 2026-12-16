@@ -10,6 +10,7 @@
 #include "rtx/OpMode_FM.hpp"
 #include "rtx/rtx.h"
 #include "core/utils.h"
+#include "core/state.h"
 #include <string.h>
 
 #if defined(PLATFORM_TTWRPLUS)
@@ -49,8 +50,30 @@ static constexpr long long DTMF_REPEAT_MS = 100;
 static constexpr long long DTMF_NEW_SEQ_MS = 5000;
 #endif
 
+#ifdef CONFIG_CTCSS_TAIL
+/*
+ * Duration of the phase shifted CTCSS tone at the end of a transmission.
+ * Receivers need about 150 ms to see the shift and mute (HR_C6000 manual,
+ * "CTCSS send": the tone is inverted for about 155 ms).
+ */
+static constexpr long long CTCSS_TAIL_MS = 200;
+#endif
+
+// FM TX mic level, written by the RTX thread, read by the UI
+static volatile int8_t fmMicLevelDb = -90;
+
+int8_t rtx_fmMicLevelDb()
+{
+    return fmMicLevelDb;
+}
+
 OpMode_FM::OpMode_FM() : rfSqlOpen(false), sqlOpen(false), enterRx(true)
 {
+    #ifdef CONFIG_CTCSS_TAIL
+    txTailEnd   = 0;
+    rxTailFlag  = false;
+    rxTailMuted = false;
+    #endif
     #ifdef CONFIG_DTMF
     dtmfPollTime = 0;
     dtmfLastTime = 0;
@@ -68,6 +91,11 @@ void OpMode_FM::enable()
     rfSqlOpen = false;
     sqlOpen   = false;
     enterRx   = true;
+    #ifdef CONFIG_CTCSS_TAIL
+    txTailEnd   = 0;
+    rxTailFlag  = false;
+    rxTailMuted = false;
+    #endif
 }
 
 void OpMode_FM::disable()
@@ -81,6 +109,7 @@ void OpMode_FM::disable()
     rfSqlOpen = false;
     sqlOpen   = false;
     enterRx   = false;
+    fmMicLevelDb = -90;
 }
 
 void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
@@ -108,6 +137,27 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         // Local flags for current RF and tone squelch status
         bool rfSql   = ((status->rxToneEn == 0) && (rfSqlOpen == true));
         bool toneSql = ((status->rxToneEn == 1) && radio_checkRxDigitalSquelch());
+
+        #ifdef CONFIG_CTCSS_TAIL
+        // Squelch tail elimination: the transmitting station shifts the
+        // phase of its CTCSS tone before it stops. Mute on the shift (rising
+        // edge of the flag) and stay muted until the tone is gone.
+        if(toneSql && (state.settings.ctcssTail != CTCSS_TAIL_OFF))
+        {
+            bool shift = radio_checkRxTail();
+            if(shift && (rxTailFlag == false))
+                rxTailMuted = true;
+            rxTailFlag = shift;
+        }
+        else
+        {
+            rxTailFlag  = false;
+            rxTailMuted = false;
+        }
+
+        if(rxTailMuted)
+            toneSql = false;
+        #endif
 
         // Audio control
         if((sqlOpen == false) && (rfSql || toneSql))
@@ -149,9 +199,46 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         status->opStatus = TX;
     }
 
+    #ifdef CONFIG_CTCSS_TAIL
+    // Squelch tail elimination: before TX ends, mute the mic and send the
+    // CTCSS tone with its phase shifted for CTCSS_TAIL_MS. Pressing the PTT
+    // again during that time ends the tail at once (and TX starts again).
+    if((status->opStatus == TX) && (txTailEnd == 0) &&
+       (!platform_getPttStatus() || status->txDisable) &&
+       status->txToneEn && (state.settings.ctcssTail != CTCSS_TAIL_OFF))
+    {
+        audioPath_release(txAudioPath);
+        radio_startTxTail(state.settings.ctcssTail);
+        txTailEnd = getTick() + CTCSS_TAIL_MS;
+    }
+
+    bool tailRunning = false;
+    bool tailAbort   = false;
+    if(txTailEnd != 0)
+    {
+        if(platform_getPttStatus() && (status->txDisable == 0))
+        {
+            tailAbort = true;
+            txTailEnd = 0;
+        }
+        else if(getTick() < txTailEnd)
+        {
+            tailRunning = true;
+        }
+        else
+        {
+            txTailEnd = 0;
+        }
+    }
+    #endif
+
     // TX ends on PTT release or on a hard lockout (transmit time limit)
-    if((!platform_getPttStatus() || status->txDisable) &&
-       (status->opStatus == TX))
+    bool txEnd = !platform_getPttStatus() || status->txDisable;
+    #ifdef CONFIG_CTCSS_TAIL
+    txEnd = (txEnd && (tailRunning == false)) || tailAbort;
+    #endif
+
+    if(txEnd && (status->opStatus == TX))
     {
         audioPath_release(txAudioPath);
         radio_disableRtx();
@@ -160,6 +247,10 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         enterRx = true;
         sqlOpen = false;  // Force squelch to be redetected.
     }
+
+    #ifdef CONFIG_FM_MIC_LEVEL
+    fmMicLevelDb = (status->opStatus == TX) ? radio_getMicLevelDb() : -90;
+    #endif
 
     // Led control logic
     switch(status->opStatus)

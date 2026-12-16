@@ -18,6 +18,7 @@
 #include "ui/utils.h"
 #include "core/messages.h"
 #include "core/dtmf.h"
+#include "core/audio_codec.h"
 
 /*
  * Large colour screens use a calm main screen: white values, grey labels and
@@ -1045,10 +1046,42 @@ void _ui_drawMainBottom()
     uint16_t meter_height = layout.bottom_h;
     point_t meter_pos = { layout.horizontal_pad,
                           CONFIG_SCREEN_HEIGHT - meter_height - layout.bottom_pad};
-    uint8_t mic_level = platform_getMicLevel();
+    // While transmitting, the level bar shows the mic level: peak in dB
+    // below full scale over the top 40 dB (full bar = clipping). FM uses the
+    // level measured by the radio, M17 the one of the voice encoder.
+    bool    tx     = (rtx_getStatus()->opStatus == TX);
+    int8_t  mic_db = -90;
+    if(tx && (last_state.channel.mode == OPMODE_FM))
+    {
+        #ifdef CONFIG_FM_MIC_LEVEL
+        mic_db = rtx_fmMicLevelDb();
+        #endif
+    }
+    else if(tx)
+    {
+        mic_db = codec_micLevelDb();
+    }
+
+    uint8_t mic_level = 0;
+    if(mic_db > -40)
+        mic_level = (uint8_t)(((int) mic_db + 40) * 255 / 40);
+
     switch(last_state.channel.mode)
     {
         case OPMODE_FM:
+            #ifdef CONFIG_FM_MIC_LEVEL
+            if(tx)
+            {
+                gfx_drawSmeterLevel(meter_pos,
+                                    meter_width,
+                                    meter_height,
+                                    rssi,
+                                    mic_level,
+                                    volume,
+                                    true);
+                break;
+            }
+            #endif
             gfx_drawSmeter(meter_pos,
                            meter_width,
                            meter_height,

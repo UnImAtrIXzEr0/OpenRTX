@@ -68,6 +68,7 @@ static volatile float rxGain = 1.0f;
 static volatile int8_t rxBass = 0;
 static volatile int8_t rxTreble = 0;
 static volatile uint8_t cfgVersion = 0;
+static volatile int8_t micLevelDb = -90;
 static bool decodeRxConfig;
 
 static void *encodeFunc(void *arg);
@@ -159,6 +160,11 @@ void codec_setRxConfig(const int8_t levelDb, const int8_t bassDb,
     rxBass = bassDb;
     rxTreble = trebleDb;
     cfgVersion += 1;
+}
+
+int8_t codec_micLevelDb()
+{
+    return micLevelDb;
 }
 
 int8_t codec_micGainDefaultDb()
@@ -297,6 +303,7 @@ static void *encodeFunc(void *arg)
         // by CONFIG_MIC_OVERSAMPLE.
         size_t outIdx = 0;
         bool clipped = false;
+        int16_t peak = 0;
         const float gain = micGain;
         const bool filter = micFilter;
         if (eqVersion != cfgVersion) {
@@ -318,11 +325,21 @@ static void *encodeFunc(void *arg)
             if ((sample == INT16_MAX) || (sample == INT16_MIN))
                 clipped = true;
 
+            int16_t mag = (sample < 0) ?
+                              ((sample == INT16_MIN) ? INT16_MAX : -sample) :
+                              sample;
+            if (mag > peak)
+                peak = mag;
+
             audio.data[outIdx++] = sample;
         }
 
         if (clipped)
             clippedFrames += 1;
+
+        // Peak of this frame, for the mic level bar
+        float db = (peak > 0) ? 20.0f * log10f((float)peak / 32767.0f) : -90.0f;
+        micLevelDb = (int8_t)((db < -90.0f) ? -90.0f : db);
 
         // CODEC2 encodes 160 speech samples (20 ms), into 8 bytes: here we
         // write the new encoded data into a buffer of 16 bytes, writing the
@@ -366,6 +383,7 @@ exit:
     if (reqStop == false)
         pthread_detach(pthread_self());
 
+    micLevelDb = -90;
     running = false;
     return NULL;
 }

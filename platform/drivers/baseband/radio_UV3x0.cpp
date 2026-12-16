@@ -294,6 +294,11 @@ void radio_enableRx()
     if(config->rxToneEn)
     {
         at1846s.enableRxCtcss(config->rxTone);
+        #ifdef CONFIG_CTCSS_TAIL
+        // Squelch tail elimination: watch for the phase shift of the tone
+        at1846s.enableRxCtcssShiftDetect(state.settings.ctcssTail
+                                         != CTCSS_TAIL_OFF);
+        #endif
     }
 
     #ifdef CONFIG_DTMF
@@ -641,6 +646,45 @@ char radio_readRxDtmf()
 
     return at1846s.readRxDtmf();
 }
+
+#ifdef CONFIG_CTCSS_TAIL
+void radio_startTxTail(const uint8_t shift)
+{
+    if((radioStatus != TX) || (config->txToneEn == 0))
+        return;
+
+    at1846s.setCtcssPhaseShift(shift);
+}
+
+bool radio_checkRxTail()
+{
+    if((radioStatus != RX) || (config->rxToneEn == 0))
+        return false;
+
+    return at1846s.rxCtcssShiftDetected();
+}
+#endif
+
+#ifdef CONFIG_FM_MIC_LEVEL
+/*
+ * AT1846S mic_db reading taken as full scale (0 dB). Estimate: the register
+ * counts 0.5 dB steps up to 0xFF; to be checked against the deviation.
+ */
+static constexpr int16_t FM_MIC_FULL_SCALE = 0xFF;
+
+int8_t radio_getMicLevelDb()
+{
+    if((radioStatus != TX) || (config->opMode != OPMODE_FM))
+        return -90;
+
+    int16_t db = (static_cast< int16_t >(at1846s.readMicLevel())
+               - FM_MIC_FULL_SCALE) / 2;
+    if(db < -90)
+        db = -90;
+
+    return static_cast< int8_t >(db);
+}
+#endif
 
 rssi_t radio_getRssi()
 {

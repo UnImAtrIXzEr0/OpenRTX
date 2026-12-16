@@ -93,6 +93,12 @@ extern const struct Adc adc1;
 /* DTMF send and receive in FM mode */
 #define CONFIG_DTMF
 
+/* CTCSS squelch tail elimination (phase shift at the end of TX) */
+#define CONFIG_CTCSS_TAIL
+
+/* FM TX mic level from the AT1846S, for the level bar */
+#define CONFIG_FM_MIC_LEVEL
+
 /* Channels saved on the radio: 64 slots in 3 flash sectors from this address,
  * at the end of the (unused) DMR user database area */
 #define CONFIG_DEVMEM

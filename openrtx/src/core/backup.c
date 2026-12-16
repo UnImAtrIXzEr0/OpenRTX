@@ -540,6 +540,13 @@ static const struct usbSetting usbSettings[] =
     { "fm_preemph",    US_INT,  0,   FM_PREEMPH_OFF },
     { "fm_deemph",     US_INT,  0,   1   },
 #endif
+#ifdef CONFIG_CTCSS_TAIL
+// Index 35 follows the two CONFIG_DTMF entries above
+#ifndef CONFIG_DTMF
+#error "CONFIG_CTCSS_TAIL needs CONFIG_DTMF for the USB setting indices"
+#endif
+    { "ctcss_tail",    US_INT,  0,   CTCSS_TAIL_240 },
+#endif
 };
 
 #define USB_SETTING_META 20
@@ -584,6 +591,9 @@ static int usbSettingGet(size_t idx, const struct settings *s)
         case 33: return s->fmPreEmph;
         case 34: return (s->fmDeEmphOff == 0) ? 1 : 0;
 #endif
+#ifdef CONFIG_CTCSS_TAIL
+        case 35: return s->ctcssTail;
+#endif
         default: return 0;
     }
 }
@@ -625,6 +635,9 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
 #ifdef CONFIG_DTMF
         case 33: s->fmPreEmph       = v; break;
         case 34: s->fmDeEmphOff     = (v == 0) ? 1 : 0; break;
+#endif
+#ifdef CONFIG_CTCSS_TAIL
+        case 35: s->ctcssTail       = v; break;
 #endif
         default: break;
     }

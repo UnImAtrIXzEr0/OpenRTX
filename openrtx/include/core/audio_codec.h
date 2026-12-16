@@ -126,6 +126,15 @@ uint32_t codec_droppedFrames();
 uint32_t codec_clippedFrames();
 
 /**
+ * Mic level of the last encoded 20 ms frame, after gain: the peak in dB
+ * relative to full scale (0 = clipping), 0 to -90. Reads -90 when the
+ * encoder is not running.
+ *
+ * @return peak level of the last frame in dBFS.
+ */
+int8_t codec_micLevelDb();
+
+/**
  * Get the number of times the decoder ran out of frames in the middle of a
  * stream, since the codec was last started: each one played 20ms of silence
  * between two received frames.

@@ -562,6 +562,17 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
                 sniprintf(buf, max_len, "%s",
                           _ui_getTxTimeoutName(last_state.settings.txTimeout));
             break;
+#ifdef CONFIG_CTCSS_TAIL
+        case R_CTCSS_TAIL:
+        {
+            static const char *shift[] = { "", "120", "180", "240" };
+            if(last_state.settings.ctcssTail == CTCSS_TAIL_OFF)
+                sniprintf(buf, max_len, "%s", currentLanguage->off);
+            else
+                sniprintf(buf, max_len, "%s", shift[last_state.settings.ctcssTail]);
+            break;
+        }
+#endif
     }
 
     return 0;

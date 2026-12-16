@@ -236,6 +236,9 @@ const char *settings_radio_items[] =
     "Step",
     "Auto Shift",
     "TX Timeout",
+#ifdef CONFIG_CTCSS_TAIL
+    "Tail Elim.",
+#endif
 };
 
 const char *channel_setup_items[] =
@@ -4682,6 +4685,13 @@ void ui_updateFSM(bool *sync_rtx)
                         case R_TX_TIMEOUT:
                             state.settings.txTimeout = (state.settings.txTimeout + 8 + dir) % 8;
                             break;
+#ifdef CONFIG_CTCSS_TAIL
+                        case R_CTCSS_TAIL:
+                            state.settings.ctcssTail = (state.settings.ctcssTail + 4 + dir) % 4;
+                            // RX tail detection is set up when RX starts
+                            *sync_rtx = true;
+                            break;
+#endif
                     }
                 }
                 else if(ui_state.edit_mode)

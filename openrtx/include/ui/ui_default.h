@@ -174,6 +174,9 @@ enum settingsRadioItems
     R_STEP = 0,
     R_AUTO_SHIFT,
     R_TX_TIMEOUT,
+#ifdef CONFIG_CTCSS_TAIL
+    R_CTCSS_TAIL,
+#endif
 };
 
 /*
