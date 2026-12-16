@@ -114,6 +114,7 @@ extern void _ui_drawSettingsTimeDateSet(ui_state_t* ui_state);
 extern void _ui_drawSettingsDisplay(ui_state_t* ui_state);
 extern void _ui_drawSettingsM17(ui_state_t* ui_state);
 extern void _ui_drawSettingsFM(ui_state_t* ui_state);
+extern void _ui_drawSettingsAudio(ui_state_t* ui_state);
 extern void _ui_drawSettingsVoicePrompts(ui_state_t* ui_state);
 extern void _ui_drawSettingsReset2Defaults(ui_state_t* ui_state);
 extern void _ui_drawSettingsRadio(ui_state_t* ui_state);
@@ -183,6 +184,9 @@ const char *settings_items[] =
 {
     "Display",
     "Radio",
+#ifdef CONFIG_AUDIO_MENU
+    "Audio",
+#endif
 #ifdef CONFIG_M17
     "M17",
 #endif
@@ -256,8 +260,6 @@ const char * settings_m17_items[] =
     "Locator",
     "Send Locator",
     "Meta Text",
-    "Mic Gain",
-    "Mic Filter",
     "CAN RX Check",
 };
 
@@ -268,10 +270,49 @@ const char* settings_fm_items[] =
     "DTMF Mem 2",
     "DTMF Mem 3",
     "DTMF Mem 4",
+};
+#endif
+
+#ifdef CONFIG_AUDIO_MENU
+const char *settings_audio_items[] =
+{
+    "Microphone",
+    "Speaker",
+};
+
+// Order as in enum settingsAudioMicItems
+const char *settings_audio_mic_items[] =
+{
+#ifdef CONFIG_DTMF
+    "Gain NFM",
+    "Gain FM",
+#endif
+#ifdef CONFIG_M17
+    "Gain M17",
+    "Filter M17",
+    "Bass M17",
+    "Treble M17",
+#endif
+#ifdef CONFIG_DTMF
     "Pre-emph",
+    "Compressor",
+    "Comp Point",
+    "Mic AGC",
+    "AGC Level",
+#endif
+};
+
+// Order as in enum settingsAudioSpeakerItems
+const char *settings_audio_spk_items[] =
+{
+#ifdef CONFIG_M17
+    "Level M17",
+    "Bass M17",
+    "Treble M17",
+#endif
+#ifdef CONFIG_DTMF
     "De-emph",
-    "Mic Gain NFM",
-    "Mic Gain FM",
+#endif
 };
 #endif
 
@@ -363,6 +404,11 @@ const uint8_t settings_m17_num = sizeof(settings_m17_items)/sizeof(settings_m17_
 #endif
 #ifdef CONFIG_DTMF
 const uint8_t settings_fm_num = sizeof(settings_fm_items) / sizeof(settings_fm_items[0]);
+#endif
+#ifdef CONFIG_AUDIO_MENU
+const uint8_t settings_audio_num = sizeof(settings_audio_items) / sizeof(settings_audio_items[0]);
+const uint8_t settings_audio_mic_num = sizeof(settings_audio_mic_items) / sizeof(settings_audio_mic_items[0]);
+const uint8_t settings_audio_spk_num = sizeof(settings_audio_spk_items) / sizeof(settings_audio_spk_items[0]);
 #endif
 const uint8_t settings_accessibility_num = sizeof(settings_accessibility_items)/sizeof(settings_accessibility_items[0]);
 const uint8_t backup_restore_num = sizeof(backup_restore_items)/sizeof(backup_restore_items[0]);
@@ -1510,29 +1556,6 @@ static inline void _ui_changeM17Can(int variation)
     state.channel.m17_can = (can + variation) % 16;
 }
 
-/**
- * Step the M17 mic gain setting up or down through 4, 8, 16, 24, 32,
- * starting from the gain in use (the platform default when not set).
- */
-static void _ui_changeM17MicGain(int variation)
-{
-    const uint8_t cur = codec_micGainFromSetting(state.settings.m17MicGain);
-
-    // Closest step at or below the gain in use
-    int step = 1;
-    for (int i = 1; i <= CODEC_MIC_GAIN_STEPS; i++) {
-        if (codec_micGainFromSetting(i) <= cur)
-            step = i;
-    }
-
-    step += variation;
-    if (step < 1)
-        step = 1;
-    if (step > CODEC_MIC_GAIN_STEPS)
-        step = CODEC_MIC_GAIN_STEPS;
-
-    state.settings.m17MicGain = step;
-}
 #endif
 
 static void _ui_changeVoiceLevel(int variation)
@@ -2421,6 +2444,151 @@ static void _ui_menuDown(uint8_t menu_entries)
     vp_playMenuBeepIfNeeded(ui_state.menu_selected==0);
 }
 
+#ifdef CONFIG_AUDIO_MENU
+static uint8_t _ui_stepValue(uint8_t val, int dir, uint8_t min, uint8_t max)
+{
+    if((dir > 0) && (val < max))
+        return val + 1;
+    if((dir < 0) && (val > min))
+        return val - 1;
+    return val;
+}
+
+/*
+ * Change a Settings > Audio entry by one step: dir > 0 is up (more gain,
+ * next option), dir < 0 is down. Gains go in 1 dB steps.
+ */
+static void _ui_changeAudio(bool mic, uint8_t item, int dir)
+{
+    struct settings *st = &state.settings;
+
+    if(mic)
+    {
+        switch(item)
+        {
+#ifdef CONFIG_DTMF
+            // Stored as attenuation: up = less attenuation
+            case AM_GAIN_NFM:
+                st->fmMicAttNfm = _ui_stepValue(st->fmMicAttNfm, -dir, 0, 15);
+                break;
+            case AM_GAIN_FM:
+                st->fmMicAttFm = _ui_stepValue(st->fmMicAttFm, -dir, 0, 15);
+                break;
+            case AM_PREEMPH:
+                st->fmPreEmph = _ui_stepValue(st->fmPreEmph, dir,
+                                              FM_PREEMPH_DOUBLE, FM_PREEMPH_OFF);
+                break;
+            case AM_COMPRESSOR:
+                st->fmCompressor = !st->fmCompressor;
+                break;
+            case AM_COMP_POINT:
+                st->fmCompPoint = _ui_stepValue(st->fmCompPoint, dir, 0, 15);
+                break;
+            case AM_AGC:
+                st->fmMicAgc = !st->fmMicAgc;
+                break;
+            case AM_AGC_LEVEL:
+                st->fmAgcLevel = _ui_stepValue(st->fmAgcLevel, dir, 0, 7);
+                break;
+#endif
+#ifdef CONFIG_M17
+            case AM_GAIN_M17:
+            {
+                // 0 = platform default: start stepping from the gain in use
+                uint8_t db = st->m17MicDb;
+                if(db == 0)
+                    db = codec_micGainDefaultDb();
+                st->m17MicDb = _ui_stepValue(db, dir, CODEC_MIC_GAIN_MIN_DB,
+                                             CODEC_MIC_GAIN_MAX_DB);
+                break;
+            }
+            case AM_FILTER_M17:
+                st->m17MicFilter = !st->m17MicFilter;
+                break;
+            case AM_BASS_M17:
+                st->m17TxBass = _ui_stepValue(st->m17TxBass, dir, 0,
+                                              2 * AUDIO_EQ_ZERO);
+                break;
+            case AM_TREBLE_M17:
+                st->m17TxTreble = _ui_stepValue(st->m17TxTreble, dir, 0,
+                                                2 * AUDIO_EQ_ZERO);
+                break;
+#endif
+            default:
+                break;
+        }
+    }
+    else
+    {
+        switch(item)
+        {
+#ifdef CONFIG_M17
+            case AS_LEVEL_M17:
+                st->m17RxLevel = _ui_stepValue(st->m17RxLevel, dir, 0, 15);
+                break;
+            case AS_BASS_M17:
+                st->m17RxBass = _ui_stepValue(st->m17RxBass, dir, 0,
+                                              2 * AUDIO_EQ_ZERO);
+                break;
+            case AS_TREBLE_M17:
+                st->m17RxTreble = _ui_stepValue(st->m17RxTreble, dir, 0,
+                                                2 * AUDIO_EQ_ZERO);
+                break;
+#endif
+#ifdef CONFIG_DTMF
+            case AS_DEEMPH:
+                st->fmDeEmphOff = !st->fmDeEmphOff;
+                break;
+#endif
+            default:
+                break;
+        }
+    }
+}
+
+/*
+ * Settings > Audio > Microphone and Speaker lists. Up/down move through the
+ * list, left/right change the selected value. Green enters edit mode, where
+ * up/down and the knob change the value too; red leaves it, or the list.
+ */
+static void _ui_fsmAudioList(const kbd_msg_t msg, bool mic, bool *sync_rtx)
+{
+    const uint8_t num = mic ? settings_audio_mic_num : settings_audio_spk_num;
+    const uint8_t item = ui_state.menu_selected;
+    int dir = 0;
+
+    if(msg.keys & KEY_RIGHT)
+        dir = 1;
+    else if(msg.keys & KEY_LEFT)
+        dir = -1;
+    else if(ui_state.edit_mode && ((msg.keys & KEY_UP) || (msg.keys & KNOB_RIGHT)))
+        dir = 1;
+    else if(ui_state.edit_mode && ((msg.keys & KEY_DOWN) || (msg.keys & KNOB_LEFT)))
+        dir = -1;
+
+    if(dir != 0)
+    {
+        _ui_changeAudio(mic, item, dir);
+        // The radio driver and codec read them at the next RX/TX start
+        *sync_rtx = true;
+    }
+    else if(msg.keys & KEY_ENTER)
+        ui_state.edit_mode = !ui_state.edit_mode;
+    else if(ui_state.edit_mode && (msg.keys & KEY_ESC))
+        ui_state.edit_mode = false;
+    else if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
+        _ui_menuUp(num);
+    else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
+        _ui_menuDown(num);
+    else if(msg.keys & KEY_ESC)
+    {
+        _ui_menuBack(SETTINGS_AUDIO);
+        // Back on the entry that was open
+        ui_state.menu_selected = mic ? AU_MIC : AU_SPEAKER;
+    }
+}
+#endif
+
 static void _ui_menuBack(uint8_t prev_state)
 {
     if(ui_state.edit_mode)
@@ -2774,47 +2942,6 @@ static bool _ui_fsmDtmf(const kbd_msg_t msg, const long long now)
         dtmf_keyDown(digit, now);
 
     return true;
-}
-
-// FM pre-emphasis (double, single, off), de-emphasis (on, off) and mic gain
-static void _ui_fsmFmEmphasis(const kbd_msg_t msg, bool *sync_rtx)
-{
-    bool up   = (msg.keys & KEY_UP) || (msg.keys & KNOB_RIGHT);
-    bool down = (msg.keys & KEY_DOWN) || (msg.keys & KNOB_LEFT);
-
-    if (msg.keys & KEY_ENTER) {
-        ui_state.edit_mode = false;
-        return;
-    }
-
-    if (ui_state.menu_selected == FM_PREEMPH) {
-        uint8_t val = state.settings.fmPreEmph;
-        if (up && (val < FM_PREEMPH_OFF))
-            val++;
-        else if (down && (val > FM_PREEMPH_DOUBLE))
-            val--;
-        state.settings.fmPreEmph = val;
-    } else if (ui_state.menu_selected == FM_MICGAIN) {
-        // Higher index = less gain, so "up" lowers the index
-        uint8_t val = state.settings.fmMicGain;
-        if (up && (val > 0))
-            val--;
-        else if (down && (val < 3))
-            val++;
-        state.settings.fmMicGain = val;
-    } else if (ui_state.menu_selected == FM_MICGAIN_WIDE) {
-        uint8_t val = state.settings.fmMicGainWide;
-        if (up && (val > 0))
-            val--;
-        else if (down && (val < 3))
-            val++;
-        state.settings.fmMicGainWide = val;
-    } else if (up || down) {
-        state.settings.fmDeEmphOff = !state.settings.fmDeEmphOff;
-    }
-
-    // Apply at once: the radio driver reads them at the next RX/TX start
-    *sync_rtx = true;
 }
 
 /*
@@ -4252,6 +4379,11 @@ void ui_updateFSM(bool *sync_rtx)
                         case S_RADIO:
                             state.ui_screen = SETTINGS_RADIO;
                             break;
+#ifdef CONFIG_AUDIO_MENU
+                        case S_AUDIO:
+                            state.ui_screen = SETTINGS_AUDIO;
+                            break;
+#endif
 #ifdef CONFIG_M17
                         case S_M17:
                             state.ui_screen = SETTINGS_M17;
@@ -4638,31 +4770,6 @@ void ui_updateFSM(bool *sync_rtx)
                             else if(msg.keys & KEY_ESC)
                                 ui_state.edit_mode = false;
                             break;
-                        case M17_MIC_GAIN:
-                            if(msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT ||
-                               msg.keys & KEY_LEFT)
-                                _ui_changeM17MicGain(-1);
-                            else if(msg.keys & KEY_UP || msg.keys & KNOB_RIGHT ||
-                                    msg.keys & KEY_RIGHT)
-                                _ui_changeM17MicGain(+1);
-                            else if(msg.keys & KEY_ENTER)
-                                ui_state.edit_mode = !ui_state.edit_mode;
-                            else if(msg.keys & KEY_ESC)
-                                ui_state.edit_mode = false;
-                            break;
-                        case M17_MIC_FILTER:
-                            if(msg.keys & KEY_LEFT || msg.keys & KEY_RIGHT ||
-                               msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT ||
-                               msg.keys & KEY_UP || msg.keys & KNOB_RIGHT)
-                            {
-                                state.settings.m17MicFilter =
-                                    !state.settings.m17MicFilter;
-                            }
-                            else if(msg.keys & KEY_ENTER)
-                                ui_state.edit_mode = !ui_state.edit_mode;
-                            else if(msg.keys & KEY_ESC)
-                                ui_state.edit_mode = false;
-                            break;
                         case M17_LOCATOR:
                             _ui_fsmLocatorEdit(msg);
                             break;
@@ -4720,13 +4827,6 @@ void ui_updateFSM(bool *sync_rtx)
                         _ui_menuUp(settings_m17_num);
                     else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                         _ui_menuDown(settings_m17_num);
-                    else if((msg.keys & KEY_RIGHT) && (ui_state.menu_selected == M17_MIC_GAIN))
-                            _ui_changeM17MicGain(+1);
-                    else if((msg.keys & KEY_LEFT)  && (ui_state.menu_selected == M17_MIC_GAIN))
-                            _ui_changeM17MicGain(-1);
-                    else if((msg.keys & (KEY_LEFT | KEY_RIGHT)) &&
-                            (ui_state.menu_selected == M17_MIC_FILTER))
-                            state.settings.m17MicFilter = !state.settings.m17MicFilter;
                     else if((msg.keys & (KEY_LEFT | KEY_RIGHT)) &&
                             (ui_state.menu_selected == M17_SEND_LOCATOR))
                             state.settings.m17SendLocator = !state.settings.m17SendLocator;
@@ -4744,8 +4844,6 @@ void ui_updateFSM(bool *sync_rtx)
                 {
                     if (msg.keys & KEY_ESC)
                         ui_state.edit_mode = false;
-                    else if (ui_state.menu_selected >= FM_PREEMPH)
-                        _ui_fsmFmEmphasis(msg, sync_rtx);
                     else
                         _ui_fsmDtmfEdit(msg);
                 }
@@ -4753,17 +4851,37 @@ void ui_updateFSM(bool *sync_rtx)
                     _ui_menuUp(settings_fm_num);
                 else if (msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                     _ui_menuDown(settings_fm_num);
-                else if ((msg.keys & KEY_ENTER)
-                         && (ui_state.menu_selected <= FM_DTMF_MEM4))
+                else if (msg.keys & KEY_ENTER)
                 {
                     uint8_t mem = ui_state.menu_selected - FM_DTMF_MEM1;
                     strcpy(ui_state.new_dtmf, state.settings.dtmfMem[mem]);
                     ui_state.edit_mode = true;
                 }
-                else if (msg.keys & KEY_ENTER)
-                    ui_state.edit_mode = true;
                 else if (msg.keys & KEY_ESC)
                     _ui_menuBack(MENU_SETTINGS);
+                break;
+#endif
+#ifdef CONFIG_AUDIO_MENU
+            // Settings > Audio: Microphone and Speaker
+            case SETTINGS_AUDIO:
+                if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
+                    _ui_menuUp(settings_audio_num);
+                else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
+                    _ui_menuDown(settings_audio_num);
+                else if(msg.keys & KEY_ENTER)
+                {
+                    state.ui_screen = (ui_state.menu_selected == AU_MIC) ?
+                                      SETTINGS_AUDIO_MIC : SETTINGS_AUDIO_SPK;
+                    ui_state.menu_selected = 0;
+                }
+                else if(msg.keys & KEY_ESC)
+                    _ui_menuBack(MENU_SETTINGS);
+                break;
+            case SETTINGS_AUDIO_MIC:
+                _ui_fsmAudioList(msg, true, sync_rtx);
+                break;
+            case SETTINGS_AUDIO_SPK:
+                _ui_fsmAudioList(msg, false, sync_rtx);
                 break;
 #endif
 
@@ -5047,6 +5165,14 @@ bool ui_updateGUI()
         // FM settings screen
         case SETTINGS_FM:
             _ui_drawSettingsFM(&ui_state);
+            break;
+#endif
+#ifdef CONFIG_AUDIO_MENU
+        // Audio settings screens
+        case SETTINGS_AUDIO:
+        case SETTINGS_AUDIO_MIC:
+        case SETTINGS_AUDIO_SPK:
+            _ui_drawSettingsAudio(&ui_state);
             break;
 #endif
         case SETTINGS_ACCESSIBILITY:

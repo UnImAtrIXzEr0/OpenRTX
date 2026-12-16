@@ -89,6 +89,14 @@ enum fmPreEmph
     FM_PREEMPH_OFF    = 2,   ///< No pre-emphasis
 };
 
+/**
+ * Audio equalizer settings (bass and treble shelves) are stored as the gain
+ * in dB plus AUDIO_EQ_ZERO, from AUDIO_EQ_MIN_DB to AUDIO_EQ_MAX_DB.
+ */
+#define AUDIO_EQ_ZERO     6
+#define AUDIO_EQ_MIN_DB  -6
+#define AUDIO_EQ_MAX_DB   6
+
 struct oldSettings
 {
     uint8_t brightness;           // Display brightness
@@ -157,6 +165,22 @@ struct settings
     uint8_t  vfoStep         : 4,  ///< VFO frequency step, index + 1, 0 = default
              txTimeout       : 3,  ///< Transmit time limit, see enum txTimeout
              _reserved2      : 1;  ///< Reserved for future use, keep set to 0
+    // Settings > Audio, 1 dB steps. These replace fmMicGain, fmMicGainWide
+    // and m17MicGain, whose bits are kept but no longer used.
+    uint8_t  fmMicAttNfm     : 4,  ///< FM mic gain 12.5 kHz, 0 to -15 dB (value = -dB)
+             fmMicAttFm      : 4;  ///< FM mic gain 25 kHz, 0 to -15 dB (value = -dB)
+    uint8_t  m17MicDb        : 5,  ///< M17 mic gain in dB, 0 = platform default
+             fmCompressor    : 1,  ///< FM TX: HR_C6000 2:1 compressor on
+             fmMicAgc        : 1,  ///< FM TX: HR_C6000 mic AGC on
+             _reserved3      : 1;  ///< Reserved for future use, keep set to 0
+    uint8_t  fmCompPoint     : 4,  ///< FM compressor 0 dB point, HR_C6000 0x2D[3:0]
+             m17RxLevel      : 4;  ///< M17 RX audio level, 0 to +15 dB
+    uint8_t  m17TxBass       : 4,  ///< M17 TX bass shelf, dB + AUDIO_EQ_ZERO
+             m17TxTreble     : 4;  ///< M17 TX treble shelf, dB + AUDIO_EQ_ZERO
+    uint8_t  m17RxBass       : 4,  ///< M17 RX bass shelf, dB + AUDIO_EQ_ZERO
+             m17RxTreble     : 4;  ///< M17 RX treble shelf, dB + AUDIO_EQ_ZERO
+    uint8_t  fmAgcLevel      : 3,  ///< FM mic AGC target, HR_C6000 0xC3 = 2 * (value + 1)
+             _reserved4      : 5;  ///< Reserved for future use, keep set to 0
 }
 __attribute__((packed));
 
@@ -197,6 +221,20 @@ static const struct settings default_settings =
     "",                           // No locator
     0,                            // Default VFO frequency step
     TX_TIMEOUT_OFF,               // No transmit time limit
+    0,                            // not used
+    9,                            // FM mic gain 12.5 kHz: -9 dB
+    6,                            // FM mic gain 25 kHz: -6 dB
+    0,                            // M17 mic gain: platform default
+    false,                        // FM compressor off
+    false,                        // FM mic AGC off
+    0,                            // not used
+    11,                           // FM compressor point: HR_C6000 default
+    0,                            // M17 RX level: +0 dB
+    AUDIO_EQ_ZERO,                // M17 TX bass 0 dB
+    AUDIO_EQ_ZERO,                // M17 TX treble 0 dB
+    AUDIO_EQ_ZERO,                // M17 RX bass 0 dB
+    AUDIO_EQ_ZERO,                // M17 RX treble 0 dB
+    3,                            // FM mic AGC target: HR_C6000 default 0x08
     0,                            // not used
 };
 

@@ -35,6 +35,12 @@ extern mod17Calib_t mod17CalData;
 #define CONFIG_M17_DECODE_GAIN 1
 #endif
 
+// Equalizer setting (dB + AUDIO_EQ_ZERO) to gain in dB
+static inline int8_t eqDb(const uint8_t value)
+{
+    return static_cast<int8_t>(value) - AUDIO_EQ_ZERO;
+}
+
 using namespace std;
 using namespace M17;
 
@@ -386,8 +392,13 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 // Extract audio data and sent it to codec
                 if ((type == FrameType::STREAM) && (pthSts == PATH_OPEN)) {
                     // (re)start codec2 module if not already up
-                    if (codec_running() == false)
-                        codec_startDecode(rxAudioPath, CONFIG_M17_DECODE_GAIN);
+                    if (codec_running() == false) {
+                        codec_setRxConfig(state.settings.m17RxLevel,
+                                          eqDb(state.settings.m17RxBass),
+                                          eqDb(state.settings.m17RxTreble));
+                        codec_startDecode(rxAudioPath, CONFIG_M17_DECODE_GAIN,
+                                          true);
+                    }
 
                     StreamFrame sf = decoder.getStreamFrame();
                     codec_pushFrame(sf.data(), false);
@@ -532,8 +543,9 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         encoder.encodeLsf(lsf, m17Frame);
 
         txAudioPath = audioPath_request(SOURCE_MIC, SINK_MCU, PRIO_TX);
-        codec_setMicConfig(codec_micGainFromSetting(state.settings.m17MicGain),
-                           state.settings.m17MicFilter);
+        codec_setMicConfig(state.settings.m17MicDb, state.settings.m17MicFilter,
+                           eqDb(state.settings.m17TxBass),
+                           eqDb(state.settings.m17TxTreble));
         codec_startEncode(txAudioPath);
 
         // Start the baseband output, idling at its center value, before

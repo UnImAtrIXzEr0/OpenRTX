@@ -156,6 +156,49 @@ struct micFilter {
  */
 int16_t dsp_micFilter(struct micFilter *mf, int16_t sample);
 
+/**
+ * Simple two band equalizer for 8 kHz voice audio: a bass shelf at 300 Hz
+ * and a treble shelf at 2 kHz (RBJ audio EQ cookbook, shelf slope 1), each
+ * from -15 to +15 dB. A band set to 0 dB is skipped. Set up with
+ * dsp_eqInit(), which also clears the filter state.
+ */
+struct audioEq {
+    float bassB[3];   ///< Bass shelf numerator, a0 = 1
+    float bassA[3];   ///< Bass shelf denominator
+    float trebleB[3]; ///< Treble shelf numerator, a0 = 1
+    float trebleA[3]; ///< Treble shelf denominator
+    float bassZ[2];   ///< Bass shelf state (transposed direct form II)
+    float trebleZ[2]; ///< Treble shelf state (transposed direct form II)
+    bool bassOn;      ///< Bass shelf in use (gain not 0 dB)
+    bool trebleOn;    ///< Treble shelf in use (gain not 0 dB)
+};
+
+/**
+ * Compute the equalizer coefficients and clear its state.
+ *
+ * @param eq: pointer to the equalizer.
+ * @param bassDb: bass shelf gain in dB.
+ * @param trebleDb: treble shelf gain in dB.
+ */
+void dsp_eqInit(struct audioEq *eq, int8_t bassDb, int8_t trebleDb);
+
+/**
+ * Run one 8 kHz sample through the equalizer.
+ *
+ * @param eq: pointer to the equalizer, set up with dsp_eqInit().
+ * @param sample: input sample.
+ * @return equalized sample, not saturated.
+ */
+float dsp_eqProcess(struct audioEq *eq, float sample);
+
+/**
+ * Convert a float sample to 16 bit, with saturation.
+ *
+ * @param sample: input sample.
+ * @return the sample rounded and saturated to 16 bit.
+ */
+int16_t dsp_saturate(float sample);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus

@@ -48,9 +48,13 @@ bool codec_startEncode(const pathId path);
  * @param path: audio path for decoded audio.
  * @param gain: integer gain applied to the decoded samples, saturating; 1 for
  * none.
+ * @param rxConfig: true to also apply the speech level and equalizer set with
+ * codec_setRxConfig() (received M17 voice), false for other audio such as
+ * voice prompts.
  * @return true on success, false on failure.
  */
-bool codec_startDecode(const pathId path, const uint8_t gain);
+bool codec_startDecode(const pathId path, const uint8_t gain,
+                       const bool rxConfig);
 
 /**
  * Stop an ongoing encoding or decoding operation.
@@ -61,28 +65,41 @@ bool codec_startDecode(const pathId path, const uint8_t gain);
 void codec_stop(const pathId path);
 
 /**
- * Set the mic processing used by the next and by a running encoder: the gain
- * applied after decimation and DC removal, and the optional voice filter.
- * Takes effect from the next 20 ms frame.
+ * Set the mic processing used by the next and by a running encoder: the
+ * optional voice filter, the equalizer and the gain, applied in this order
+ * after decimation and DC removal. Takes effect from the next 20 ms frame.
  *
- * @param gain: linear mic gain, 0 for the platform default.
+ * @param gainDb: mic gain in dB, 0 or less for the platform default.
  * @param filter: true to run the mic voice filter (dsp_micFilter).
+ * @param bassDb: bass shelf gain in dB (300 Hz), 0 for flat.
+ * @param trebleDb: treble shelf gain in dB (2 kHz), 0 for flat.
  */
-void codec_setMicConfig(const uint8_t gain, const bool filter);
+void codec_setMicConfig(const int8_t gainDb, const bool filter,
+                        const int8_t bassDb, const int8_t trebleDb);
 
 /**
- * Translate the stored M17 mic gain setting into a linear gain.
+ * Set the processing of decoded speech started with rxConfig = true:
+ * equalizer, then level. Takes effect from the next 20 ms frame.
  *
- * @param step: setting value, 0 for the platform default, 1 to
- * CODEC_MIC_GAIN_STEPS for the steps 4, 8, 16, 24, 32.
- * @return linear mic gain.
+ * @param levelDb: extra gain in dB, saturating.
+ * @param bassDb: bass shelf gain in dB (300 Hz), 0 for flat.
+ * @param trebleDb: treble shelf gain in dB (2 kHz), 0 for flat.
  */
-uint8_t codec_micGainFromSetting(const uint8_t step);
+void codec_setRxConfig(const int8_t levelDb, const int8_t bassDb,
+                       const int8_t trebleDb);
 
 /**
- * Number of selectable mic gain steps, see codec_micGainFromSetting().
+ * Platform default mic gain, in dB rounded to the nearest integer.
+ *
+ * @return default mic gain in dB.
  */
-#define CODEC_MIC_GAIN_STEPS 5
+int8_t codec_micGainDefaultDb();
+
+/**
+ * Range of the mic gain that can be set, in dB.
+ */
+#define CODEC_MIC_GAIN_MIN_DB 6
+#define CODEC_MIC_GAIN_MAX_DB 31
 
 /**
  * Get current oprational status of the codec thread.

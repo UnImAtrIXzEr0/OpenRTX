@@ -710,28 +710,6 @@ int _ui_getM17ValueName(char *buf, uint8_t max_len, uint8_t index)
                                                            currentLanguage->on :
                                                            currentLanguage->off);
             break;
-        case M17_MIC_GAIN:
-        {
-            // Linear gain and its value in dB, rounded: 4 is 12 dB, 32 is 30 dB
-            static const uint8_t gains[] = { 4, 8, 16, 24, 32 };
-            static const uint8_t gainDb[] = { 12, 18, 24, 28, 30 };
-            const uint8_t gain = codec_micGainFromSetting(last_state.settings.m17MicGain);
-            int db = -1;
-            for (size_t i = 0; i < sizeof(gains); i++) {
-                if (gains[i] == gain)
-                    db = gainDb[i];
-            }
-            if (db < 0)
-                sniprintf(buf, max_len, "%d", gain);
-            else
-                sniprintf(buf, max_len, "%d (%ddB)", gain, db);
-            break;
-        }
-        case M17_MIC_FILTER:
-            sniprintf(buf, max_len, "%s", (last_state.settings.m17MicFilter) ?
-                                                           currentLanguage->on :
-                                                           currentLanguage->off);
-            break;
         case M17_METATEXT:
             // limit display to 8 characters
             if (strlen(last_state.channel.M17_meta_text) > 7)
@@ -778,29 +756,6 @@ int _ui_getFMValueName(char* buf, uint8_t max_len, uint8_t index)
         return -1;
 
     switch (index) {
-        case FM_PREEMPH: {
-            static const char *preEmph[] = {"double", "single", "OFF"};
-            uint8_t val = last_state.settings.fmPreEmph;
-            sniprintf(buf, max_len, "%s", (val < 3) ? preEmph[val] : "?");
-            break;
-        }
-
-        case FM_MICGAIN:
-            sniprintf(buf, max_len, "%d dB",
-                      -3 - 3 * (int) last_state.settings.fmMicGain);
-            break;
-
-        case FM_MICGAIN_WIDE:
-            sniprintf(buf, max_len, "%d dB",
-                      -3 - 3 * (int) last_state.settings.fmMicGainWide);
-            break;
-
-        case FM_DEEMPH:
-            sniprintf(buf, max_len, "%s",
-                      last_state.settings.fmDeEmphOff ? currentLanguage->off
-                                                      : currentLanguage->on);
-            break;
-
         case FM_DTMF_MEM1:
         case FM_DTMF_MEM2:
         case FM_DTMF_MEM3:
@@ -1437,6 +1392,161 @@ void _ui_drawSettingsM17(ui_state_t* ui_state)
         _ui_drawMenuListValue(ui_state, ui_state->menu_selected, _ui_getM17EntryName,
                               _ui_getM17ValueName);
     }
+}
+#endif
+
+#ifdef CONFIG_AUDIO_MENU
+int _ui_getAudioEntryName(char *buf, uint8_t max_len, uint8_t index)
+{
+    if(index >= settings_audio_num) return -1;
+    sniprintf(buf, max_len, "%s", settings_audio_items[index]);
+    return 0;
+}
+
+int _ui_getAudioMicEntryName(char *buf, uint8_t max_len, uint8_t index)
+{
+    if(index >= settings_audio_mic_num) return -1;
+    sniprintf(buf, max_len, "%s", settings_audio_mic_items[index]);
+    return 0;
+}
+
+int _ui_getAudioSpkEntryName(char *buf, uint8_t max_len, uint8_t index)
+{
+    if(index >= settings_audio_spk_num) return -1;
+    sniprintf(buf, max_len, "%s", settings_audio_spk_items[index]);
+    return 0;
+}
+
+static void _ui_printOnOff(char *buf, uint8_t max_len, bool on)
+{
+    sniprintf(buf, max_len, "%s", on ? currentLanguage->on
+                                     : currentLanguage->off);
+}
+
+// Equalizer value, stored as dB + AUDIO_EQ_ZERO
+static void _ui_printEq(char *buf, uint8_t max_len, uint8_t value)
+{
+    int db = (int) value - AUDIO_EQ_ZERO;
+    if(db > 0)
+        sniprintf(buf, max_len, "+%d dB", db);
+    else
+        sniprintf(buf, max_len, "%d dB", db);
+}
+
+int _ui_getAudioMicValueName(char *buf, uint8_t max_len, uint8_t index)
+{
+    if(index >= settings_audio_mic_num) return -1;
+
+    const struct settings *st = &last_state.settings;
+    switch(index)
+    {
+#ifdef CONFIG_DTMF
+        case AM_GAIN_NFM:
+            sniprintf(buf, max_len, "%d dB", -(int) st->fmMicAttNfm);
+            break;
+        case AM_GAIN_FM:
+            sniprintf(buf, max_len, "%d dB", -(int) st->fmMicAttFm);
+            break;
+        case AM_PREEMPH:
+        {
+            static const char *preEmph[] = {"double", "single", "OFF"};
+            uint8_t val = st->fmPreEmph;
+            sniprintf(buf, max_len, "%s", (val < 3) ? preEmph[val] : "?");
+            break;
+        }
+        case AM_COMPRESSOR:
+            _ui_printOnOff(buf, max_len, st->fmCompressor);
+            break;
+        case AM_COMP_POINT:
+            sniprintf(buf, max_len, "%d", st->fmCompPoint);
+            break;
+        case AM_AGC:
+            _ui_printOnOff(buf, max_len, st->fmMicAgc);
+            break;
+        case AM_AGC_LEVEL:
+            sniprintf(buf, max_len, "%d", st->fmAgcLevel + 1);
+            break;
+#endif
+#ifdef CONFIG_M17
+        case AM_GAIN_M17:
+        {
+            int db = (st->m17MicDb == 0) ? codec_micGainDefaultDb()
+                                         : (int) st->m17MicDb;
+            sniprintf(buf, max_len, "%d dB", db);
+            break;
+        }
+        case AM_FILTER_M17:
+            _ui_printOnOff(buf, max_len, st->m17MicFilter);
+            break;
+        case AM_BASS_M17:
+            _ui_printEq(buf, max_len, st->m17TxBass);
+            break;
+        case AM_TREBLE_M17:
+            _ui_printEq(buf, max_len, st->m17TxTreble);
+            break;
+#endif
+        default:
+            buf[0] = '\0';
+            break;
+    }
+
+    return 0;
+}
+
+int _ui_getAudioSpkValueName(char *buf, uint8_t max_len, uint8_t index)
+{
+    if(index >= settings_audio_spk_num) return -1;
+
+    const struct settings *st = &last_state.settings;
+    switch(index)
+    {
+#ifdef CONFIG_M17
+        case AS_LEVEL_M17:
+            sniprintf(buf, max_len, "+%d dB", st->m17RxLevel);
+            break;
+        case AS_BASS_M17:
+            _ui_printEq(buf, max_len, st->m17RxBass);
+            break;
+        case AS_TREBLE_M17:
+            _ui_printEq(buf, max_len, st->m17RxTreble);
+            break;
+#endif
+#ifdef CONFIG_DTMF
+        case AS_DEEMPH:
+            _ui_printOnOff(buf, max_len, st->fmDeEmphOff == 0);
+            break;
+#endif
+        default:
+            buf[0] = '\0';
+            break;
+    }
+
+    return 0;
+}
+
+void _ui_drawSettingsAudio(ui_state_t* ui_state)
+{
+    gfx_clearScreen();
+
+    const char *title = "Audio";
+    if(state.ui_screen == SETTINGS_AUDIO_MIC)
+        title = "Microphone";
+    else if(state.ui_screen == SETTINGS_AUDIO_SPK)
+        title = "Speaker";
+
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, title);
+
+    if(state.ui_screen == SETTINGS_AUDIO_MIC)
+        _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
+                              _ui_getAudioMicEntryName,
+                              _ui_getAudioMicValueName);
+    else if(state.ui_screen == SETTINGS_AUDIO_SPK)
+        _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
+                              _ui_getAudioSpkEntryName,
+                              _ui_getAudioSpkValueName);
+    else
+        _ui_drawMenuList(ui_state->menu_selected, _ui_getAudioEntryName);
 }
 #endif
 

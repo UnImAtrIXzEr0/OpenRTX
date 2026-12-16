@@ -18,6 +18,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <errno.h>
+#include <math.h>
 #include "core/dsp.h"
 #include "core/utils.h"
 #include "hwconfig.h"
@@ -54,10 +55,20 @@ static uint32_t droppedFrames;
 static uint32_t clippedFrames;
 static uint32_t underruns;
 static uint64_t dataBuffer[BUF_SIZE];
-static volatile uint8_t micGain = CONFIG_MIC_GAIN;
+/*
+ * Mic and received speech processing. The settings are written by the UI or
+ * RTX thread and picked up by the codec thread at the start of a frame: a
+ * change of cfgVersion tells it to set up its filters again.
+ */
+static volatile float micGain = CONFIG_MIC_GAIN;
 static volatile bool micFilter = false;
-
-static const uint8_t micGainSteps[CODEC_MIC_GAIN_STEPS] = { 4, 8, 16, 24, 32 };
+static volatile int8_t micBass = 0;
+static volatile int8_t micTreble = 0;
+static volatile float rxGain = 1.0f;
+static volatile int8_t rxBass = 0;
+static volatile int8_t rxTreble = 0;
+static volatile uint8_t cfgVersion = 0;
+static bool decodeRxConfig;
 
 static void *encodeFunc(void *arg);
 static void *decodeFunc(void *arg);
@@ -98,8 +109,10 @@ bool codec_startEncode(const pathId path)
     return startThread(path, encodeFunc, 1);
 }
 
-bool codec_startDecode(const pathId path, const uint8_t gain)
+bool codec_startDecode(const pathId path, const uint8_t gain,
+                       const bool rxConfig)
 {
+    decodeRxConfig = rxConfig;
     return startThread(path, decodeFunc, gain);
 }
 
@@ -124,18 +137,33 @@ uint32_t codec_droppedFrames()
     return droppedFrames;
 }
 
-void codec_setMicConfig(const uint8_t gain, const bool filter)
+static float dbToLinear(const float db)
 {
-    micGain = (gain == 0) ? CONFIG_MIC_GAIN : gain;
-    micFilter = filter;
+    return powf(10.0f, db / 20.0f);
 }
 
-uint8_t codec_micGainFromSetting(const uint8_t step)
+void codec_setMicConfig(const int8_t gainDb, const bool filter,
+                        const int8_t bassDb, const int8_t trebleDb)
 {
-    if ((step == 0) || (step > CODEC_MIC_GAIN_STEPS))
-        return CONFIG_MIC_GAIN;
+    micGain = (gainDb <= 0) ? (float)CONFIG_MIC_GAIN : dbToLinear(gainDb);
+    micFilter = filter;
+    micBass = bassDb;
+    micTreble = trebleDb;
+    cfgVersion += 1;
+}
 
-    return micGainSteps[step - 1];
+void codec_setRxConfig(const int8_t levelDb, const int8_t bassDb,
+                       const int8_t trebleDb)
+{
+    rxGain = dbToLinear(levelDb);
+    rxBass = bassDb;
+    rxTreble = trebleDb;
+    cfgVersion += 1;
+}
+
+int8_t codec_micGainDefaultDb()
+{
+    return (int8_t)lrintf(20.0f * log10f((float)CONFIG_MIC_GAIN));
 }
 
 uint32_t codec_clippedFrames()
@@ -223,6 +251,8 @@ static void *encodeFunc(void *arg)
     struct CODEC2 *codec2;
     struct dcBlock dcBlock;
     struct micFilter voiceFilter;
+    struct audioEq eq;
+    uint8_t eqVersion;
 
 #if CONFIG_MIC_OVERSAMPLE > 1
     // Decimate through a low pass filter, so mic audio above 4 kHz does not
@@ -248,6 +278,8 @@ static void *encodeFunc(void *arg)
 
     dsp_resetState(dcBlock);
     dsp_resetState(voiceFilter);
+    eqVersion = cfgVersion;
+    dsp_eqInit(&eq, micBass, micTreble);
     codec2 = codec2_create(CODEC2_MODE_3200);
 
     while (reqStop == false) {
@@ -265,8 +297,12 @@ static void *encodeFunc(void *arg)
         // by CONFIG_MIC_OVERSAMPLE.
         size_t outIdx = 0;
         bool clipped = false;
-        const uint8_t gain = micGain;
+        const float gain = micGain;
         const bool filter = micFilter;
+        if (eqVersion != cfgVersion) {
+            eqVersion = cfgVersion;
+            dsp_eqInit(&eq, micBass, micTreble);
+        }
         for (size_t i = 0; i < audio.len; i++) {
             int16_t sample = audio.data[i];
 
@@ -278,7 +314,7 @@ static void *encodeFunc(void *arg)
             sample = dsp_dcBlockFilter(&dcBlock, sample);
             if (filter)
                 sample = dsp_micFilter(&voiceFilter, sample);
-            sample = s16_mulSat(sample, gain);
+            sample = dsp_saturate(dsp_eqProcess(&eq, (float)sample) * gain);
             if ((sample == INT16_MAX) || (sample == INT16_MIN))
                 clipped = true;
 
@@ -340,6 +376,11 @@ static void *decodeFunc(void *arg)
     pathId oPath = *((pathId *)arg);
     int16_t audioBuf[DMA_BUF_SAMPLES];
     struct CODEC2 *codec2;
+    struct audioEq eq;
+    uint8_t eqVersion = cfgVersion;
+    const bool rxConfig = decodeRxConfig;
+
+    dsp_eqInit(&eq, rxBass, rxTreble);
 
     // Open output stream
     memset(audioBuf, 0x00, DMA_BUF_SAMPLES * sizeof(stream_sample_t));
@@ -415,7 +456,19 @@ static void *decodeFunc(void *arg)
         if (newData) {
             codec2_decode(codec2, audioBuf, ((uint8_t *)&frame));
 
-            if (decodeGain > 1) {
+            if (rxConfig) {
+                // Received speech: equalizer, then platform gain and level
+                if (eqVersion != cfgVersion) {
+                    eqVersion = cfgVersion;
+                    dsp_eqInit(&eq, rxBass, rxTreble);
+                }
+
+                const float gain = (float)decodeGain * rxGain;
+                for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++) {
+                    float smp = dsp_eqProcess(&eq, (float)audioBuf[i]);
+                    audioBuf[i] = dsp_saturate(smp * gain);
+                }
+            } else if (decodeGain > 1) {
                 for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++)
                     audioBuf[i] = s16_mulSat(audioBuf[i], decodeGain);
             }

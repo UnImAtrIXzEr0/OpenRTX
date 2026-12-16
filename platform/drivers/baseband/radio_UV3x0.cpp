@@ -180,23 +180,76 @@ static bool fmDeEmphasis()
 }
 
 /*
- * FM microphone gain in dB at the HR_C6000 input. Settings > FM > Mic Gain
- * NFM and Mic Gain FM set it in 3 dB steps from -3 dB (TYT firmware value)
- * to -12 dB. Defaults -9 dB (12.5 kHz) and -6 dB (25 kHz): IQ measurements
- * on an MD-UV380 kept NFM speech peaks within 2.5 kHz at -9 dB, while -3 dB
- * reached 8-12 kHz. The deviation does not scale with the channel
- * bandwidth, hence the separate 25 kHz value.
+ * FM microphone gain, Settings > Audio > Microphone > Gain NFM / Gain FM, in
+ * 1 dB steps from 0 to -15 dB. Defaults -9 dB (12.5 kHz) and -6 dB (25 kHz):
+ * IQ measurements on an MD-UV380 kept NFM speech peaks within 2.5 kHz at
+ * -9 dB, while -3 dB (TYT firmware value) reached 8-12 kHz. The deviation
+ * does not scale with the channel bandwidth, hence the separate 25 kHz value.
+ *
+ * The HR_C6000 mic input gain only has 3 dB steps, down to -12 dB. The rest
+ * is done by the AT1846S digital TX voice gain (register 0x41, 0x22 in FM
+ * mode), which only ever attenuates here: -1 dB, -2 dB or, below -12 dB, up
+ * to -3 dB.
  */
-static int8_t fmMicGain(const uint8_t bandwidth)
+struct fmMicSetting
 {
+    int8_t  c6000Db;      // HR_C6000 input gain, dB
+    uint8_t at1846sGain;  // AT1846S voice_gain_tx
+};
+
+static struct fmMicSetting fmMicGain(const uint8_t bandwidth)
+{
+    static const uint8_t voiceGain[] = { 0x22, 30, 27, 24 }; // 0..-3 dB
+    uint8_t att = 3;      // -3 dB, TYT firmware value
+
     #ifdef CONFIG_DTMF
-    uint8_t step = (bandwidth == BW_25) ? state.settings.fmMicGainWide
-                                        : state.settings.fmMicGain;
-    return -3 - 3 * static_cast< int8_t >(step);
+    att = (bandwidth == BW_25) ? state.settings.fmMicAttFm
+                               : state.settings.fmMicAttNfm;
     #else
     (void) bandwidth;
-    return -3;
     #endif
+
+    int8_t coarse = 3 * (att / 3);
+    if(coarse > 12)
+        coarse = 12;
+
+    struct fmMicSetting gain;
+    gain.c6000Db     = -coarse;
+    gain.at1846sGain = voiceGain[att - coarse];
+    return gain;
+}
+
+/*
+ * FM TX dynamics of the HR_C6000, Settings > Audio > Microphone, test
+ * options: the 2:1 syllabic compressor (register 0x34 bit 6, 0 dB point in
+ * 0x2D[3:0]) and the codec mic AGC (0xC2 bit 7, target level 0xC3/0xC4).
+ * Both act on the TX mic path only: 0x34 goes back to the RX value when TX
+ * stops, and the AGC is turned off in RX and M17.
+ */
+static bool fmCompressor()
+{
+    #ifdef CONFIG_DTMF
+    return state.settings.fmCompressor != 0;
+    #else
+    return false;
+    #endif
+}
+
+static void fmMicAgc(const bool on)
+{
+    #ifdef CONFIG_DTMF
+    if(on && state.settings.fmMicAgc)
+    {
+        C6000.writeCfgRegister(0xC3, 2 * (state.settings.fmAgcLevel + 1));
+        C6000.writeCfgRegister(0xC4, 0x00);
+        C6000.writeCfgRegister(0xC2, 0x80);
+        return;
+    }
+    #else
+    (void) on;
+    #endif
+
+    C6000.writeCfgRegister(0xC2, 0x00);
 }
 
 void radio_enableRx()
@@ -210,6 +263,7 @@ void radio_enableRx()
     if(currRxBand == BND_NONE) return;
 
     C6000.setModOffset(rxModBias);
+    fmMicAgc(false);
     at1846s.setFrequency(config->rxFrequency);
 
     // De-emphasis of the received FM audio, done by the AT1846S. Set before
@@ -399,12 +453,24 @@ void radio_enableTx()
             // added up to ~150Hz of deviation next to the CTCSS tone.
             cfg = cfg | FmConfig::BPF_EN;
             at1846s.setEmphasis(preEmph != FM_PREEMPH_OFF);
-            C6000.setInputGain(fmMicGain(config->bandwidth));
+            struct fmMicSetting gain = fmMicGain(config->bandwidth);
+            C6000.setInputGain(gain.c6000Db);
+            at1846s.setMicGain(gain.at1846sGain);
+            if(fmCompressor())
+            {
+                #ifdef CONFIG_DTMF
+                // 0x2D: high nibble = RX expander point (unused), default 0x0B
+                C6000.writeCfgRegister(0x2D, state.settings.fmCompPoint);
+                #endif
+                cfg = cfg | FmConfig::COMP_EN;
+            }
+            fmMicAgc(true);
             C6000.startAnalogTx(TxAudioSource::MIC, cfg);
         }
             break;
 
         case OPMODE_M17:
+            fmMicAgc(false);
             C6000.startAnalogTx(TxAudioSource::LINE_IN, FmConfig::BW_25kHz);
             break;
 

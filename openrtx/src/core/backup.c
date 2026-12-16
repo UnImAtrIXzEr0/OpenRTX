@@ -520,11 +520,18 @@ static const struct usbSetting usbSettings[] =
     { "step",          US_INT,  0,   10  },
     { "tx_timeout",    US_INT,  0,   7   },
     { "m17_can_rx",    US_INT,  0,   1   },
-    { "m17_mic_gain",  US_INT,  0,   CODEC_MIC_GAIN_STEPS },
+    { "m17_mic_db",    US_INT,  0,   CODEC_MIC_GAIN_MAX_DB },
     { "m17_mic_filter",US_INT,  0,   1   },
     { "m17_send_loc",  US_INT,  0,   1   },
     { "meta_text",     US_TEXT, 0,   52  },
     { "standby_led",   US_INT,  0,   1   },
+    { "fm_mic_att_nfm",US_INT,  0,   15  },
+    { "fm_mic_att_fm", US_INT,  0,   15  },
+    { "m17_tx_bass",   US_INT,  0,   2 * AUDIO_EQ_ZERO },
+    { "m17_tx_treble", US_INT,  0,   2 * AUDIO_EQ_ZERO },
+    { "m17_rx_level",  US_INT,  0,   15  },
+    { "m17_rx_bass",   US_INT,  0,   2 * AUDIO_EQ_ZERO },
+    { "m17_rx_treble", US_INT,  0,   2 * AUDIO_EQ_ZERO },
 };
 
 #define USB_SETTING_META 20
@@ -550,10 +557,17 @@ static int usbSettingGet(size_t idx, const struct settings *s)
         case 14: return s->vfoStep;
         case 15: return s->txTimeout;
         case 16: return s->m17_can_rx;
-        case 17: return s->m17MicGain;
+        case 17: return s->m17MicDb;
         case 18: return s->m17MicFilter;
         case 19: return s->m17SendLocator;
         case 21: return (s->standbyLedOff == 0) ? 1 : 0;
+        case 22: return s->fmMicAttNfm;
+        case 23: return s->fmMicAttFm;
+        case 24: return s->m17TxBass;
+        case 25: return s->m17TxTreble;
+        case 26: return s->m17RxLevel;
+        case 27: return s->m17RxBass;
+        case 28: return s->m17RxTreble;
         default: return 0;
     }
 }
@@ -577,10 +591,17 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
         case 14: s->vfoStep         = v; break;
         case 15: s->txTimeout       = v; break;
         case 16: s->m17_can_rx      = v; break;
-        case 17: s->m17MicGain      = v; break;
+        case 17: s->m17MicDb        = v; break;
         case 18: s->m17MicFilter    = v; break;
         case 19: s->m17SendLocator  = v; break;
         case 21: s->standbyLedOff   = (v == 0) ? 1 : 0; break;
+        case 22: s->fmMicAttNfm     = v; break;
+        case 23: s->fmMicAttFm      = v; break;
+        case 24: s->m17TxBass       = v; break;
+        case 25: s->m17TxTreble     = v; break;
+        case 26: s->m17RxLevel      = v; break;
+        case 27: s->m17RxBass       = v; break;
+        case 28: s->m17RxTreble     = v; break;
         default: break;
     }
 }

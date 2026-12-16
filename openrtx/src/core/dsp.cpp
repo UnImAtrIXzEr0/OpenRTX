@@ -134,6 +134,69 @@ int16_t dsp_micFilter(struct micFilter *mf, int16_t sample)
     return static_cast<int16_t>(lrintf(out));
 }
 
+/*
+ * Shelving filter from the RBJ audio EQ cookbook, shelf slope S = 1, for
+ * 8 kHz audio. Results are normalised to a0 = 1.
+ */
+static void shelf(float b[3], float a[3], float f0, float gainDb, bool high)
+{
+    const float A = powf(10.0f, gainDb / 40.0f);
+    const float w0 = 6.28318531f * f0 / 8000.0f;
+    const float cw = cosf(w0);
+    const float alpha = sinf(w0) / 2.0f * sqrtf(2.0f); // S = 1
+    const float sa = 2.0f * sqrtf(A) * alpha;
+    const float sign = high ? -1.0f : 1.0f;
+
+    const float b0 = A * ((A + 1.0f) - sign * (A - 1.0f) * cw + sa);
+    const float b1 = sign * 2.0f * A * ((A - 1.0f) - sign * (A + 1.0f) * cw);
+    const float b2 = A * ((A + 1.0f) - sign * (A - 1.0f) * cw - sa);
+    const float a0 = (A + 1.0f) + sign * (A - 1.0f) * cw + sa;
+    const float a1 = -sign * 2.0f * ((A - 1.0f) + sign * (A + 1.0f) * cw);
+    const float a2 = (A + 1.0f) + sign * (A - 1.0f) * cw - sa;
+
+    b[0] = b0 / a0;
+    b[1] = b1 / a0;
+    b[2] = b2 / a0;
+    a[0] = 1.0f;
+    a[1] = a1 / a0;
+    a[2] = a2 / a0;
+}
+
+void dsp_eqInit(struct audioEq *eq, int8_t bassDb, int8_t trebleDb)
+{
+    dsp_resetState(*eq);
+
+    eq->bassOn = (bassDb != 0);
+    eq->trebleOn = (trebleDb != 0);
+
+    if (eq->bassOn)
+        shelf(eq->bassB, eq->bassA, 300.0f, bassDb, false);
+
+    if (eq->trebleOn)
+        shelf(eq->trebleB, eq->trebleA, 2000.0f, trebleDb, true);
+}
+
+float dsp_eqProcess(struct audioEq *eq, float sample)
+{
+    if (eq->bassOn)
+        sample = biquad(eq->bassZ, eq->bassB, eq->bassA, sample);
+
+    if (eq->trebleOn)
+        sample = biquad(eq->trebleZ, eq->trebleB, eq->trebleA, sample);
+
+    return sample;
+}
+
+int16_t dsp_saturate(float sample)
+{
+    if (sample > 32767.0f)
+        return INT16_MAX;
+    if (sample < -32768.0f)
+        return INT16_MIN;
+
+    return static_cast<int16_t>(lrintf(sample));
+}
+
 bool dsp_decimator(struct decimatorState *state, int16_t *sample,
                    uint16_t ratio)
 {

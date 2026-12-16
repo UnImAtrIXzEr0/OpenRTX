@@ -27,6 +27,11 @@
 // Max number of UI events
 #define MAX_NUM_EVENTS 16
 
+// Settings > Audio, with the FM (CONFIG_DTMF) and M17 audio settings
+#if defined(CONFIG_M17) || defined(CONFIG_DTMF)
+#define CONFIG_AUDIO_MENU
+#endif
+
 enum uiScreen
 {
     MAIN_VFO = 0,
@@ -54,6 +59,9 @@ enum uiScreen
     SETTINGS_RADIO,
     SETTINGS_M17,
     SETTINGS_FM,
+    SETTINGS_AUDIO,
+    SETTINGS_AUDIO_MIC,
+    SETTINGS_AUDIO_SPK,
     SETTINGS_ACCESSIBILITY,
     SETTINGS_RESET2DEFAULTS,
     LOW_BAT,
@@ -101,6 +109,9 @@ enum settingsItems
 {
     S_DISPLAY = 0,
     S_RADIO,
+#ifdef CONFIG_AUDIO_MENU
+    S_AUDIO,
+#endif
 #ifdef CONFIG_M17
     S_M17,
 #endif
@@ -191,8 +202,6 @@ enum settingsM17Items
     M17_LOCATOR,
     M17_SEND_LOCATOR,
     M17_METATEXT,
-    M17_MIC_GAIN,
-    M17_MIC_FILTER,
     M17_CAN_RX,
 };
 
@@ -203,10 +212,51 @@ enum settingsFMItems
     FM_DTMF_MEM2,
     FM_DTMF_MEM3,
     FM_DTMF_MEM4,
-    FM_PREEMPH,
-    FM_DEEMPH,
-    FM_MICGAIN,
-    FM_MICGAIN_WIDE,
+};
+#endif
+
+#ifdef CONFIG_AUDIO_MENU
+/*
+ * Settings > Audio: microphone (TX) and speaker (RX) settings. FM entries
+ * exist on radios with the FM settings (CONFIG_DTMF), M17 entries with M17.
+ */
+enum settingsAudioItems
+{
+    AU_MIC = 0,
+    AU_SPEAKER,
+};
+
+enum settingsAudioMicItems
+{
+#ifdef CONFIG_DTMF
+    AM_GAIN_NFM,
+    AM_GAIN_FM,
+#endif
+#ifdef CONFIG_M17
+    AM_GAIN_M17,
+    AM_FILTER_M17,
+    AM_BASS_M17,
+    AM_TREBLE_M17,
+#endif
+#ifdef CONFIG_DTMF
+    AM_PREEMPH,
+    AM_COMPRESSOR,
+    AM_COMP_POINT,
+    AM_AGC,
+    AM_AGC_LEVEL,
+#endif
+};
+
+enum settingsAudioSpeakerItems
+{
+#ifdef CONFIG_M17
+    AS_LEVEL_M17,
+    AS_BASS_M17,
+    AS_TREBLE_M17,
+#endif
+#ifdef CONFIG_DTMF
+    AS_DEEMPH,
+#endif
 };
 #endif
 
@@ -353,6 +403,14 @@ extern const char *settings_gps_items[];
 extern const char *settings_radio_items[];
 extern const char *channel_setup_items[];
 extern const char *settings_m17_items[];
+#ifdef CONFIG_AUDIO_MENU
+extern const char *settings_audio_items[];
+extern const char *settings_audio_mic_items[];
+extern const char *settings_audio_spk_items[];
+extern const uint8_t settings_audio_num;
+extern const uint8_t settings_audio_mic_num;
+extern const uint8_t settings_audio_spk_num;
+#endif
 extern const char *settings_fm_items[];
 extern const char * settings_accessibility_items[];
 extern const char *backup_restore_items[];
