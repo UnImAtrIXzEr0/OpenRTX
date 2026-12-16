@@ -536,6 +536,10 @@ static const struct usbSetting usbSettings[] =
     { "fm_comp_point", US_INT,  0,   15  },
     { "fm_mic_agc",    US_INT,  0,   1   },
     { "fm_agc_level",  US_INT,  0,   7   },
+#ifdef CONFIG_DTMF
+    { "fm_preemph",    US_INT,  0,   FM_PREEMPH_OFF },
+    { "fm_deemph",     US_INT,  0,   1   },
+#endif
 };
 
 #define USB_SETTING_META 20
@@ -576,6 +580,10 @@ static int usbSettingGet(size_t idx, const struct settings *s)
         case 30: return s->fmCompPoint;
         case 31: return s->fmMicAgc;
         case 32: return s->fmAgcLevel;
+#ifdef CONFIG_DTMF
+        case 33: return s->fmPreEmph;
+        case 34: return (s->fmDeEmphOff == 0) ? 1 : 0;
+#endif
         default: return 0;
     }
 }
@@ -614,6 +622,10 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
         case 30: s->fmCompPoint     = v; break;
         case 31: s->fmMicAgc        = v; break;
         case 32: s->fmAgcLevel      = v; break;
+#ifdef CONFIG_DTMF
+        case 33: s->fmPreEmph       = v; break;
+        case 34: s->fmDeEmphOff     = (v == 0) ? 1 : 0; break;
+#endif
         default: break;
     }
 }
