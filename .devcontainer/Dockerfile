@@ -3,7 +3,9 @@
 # floating tag invalidates that cache (and forces a ~30 min toolchain rebuild
 # from flaky GNU mirrors) every time the base image is republished. Bump the
 # digest deliberately; expect one full rebuild when you do.
-FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
+# Pulled through mirror.gcr.io (Google's Docker Hub cache, same digest): on
+# 2026-12-16 Docker Hub answered the shared GitHub runner IPs with 429.
+FROM mirror.gcr.io/library/ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
 
 LABEL org.opencontainers.image.source=https://github.com/OpenRTX/OpenRTX
 
