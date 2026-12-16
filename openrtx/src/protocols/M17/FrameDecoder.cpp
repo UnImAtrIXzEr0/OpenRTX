@@ -215,6 +215,7 @@ void FrameDecoder::decodeStream(const softFrame_t &soft)
     }
 
     // A rejected payload is not copied, so the previous stream frame is kept.
+    streamErrors = errors;
     streamValid = (errors < MAX_STREAM_BIT_ERRORS);
     if (streamValid)
         streamFrame = decoded;

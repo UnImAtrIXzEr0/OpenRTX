@@ -103,6 +103,14 @@ int8_t radio_getMicLevelDb();
 void radio_getRssiNoiseRaw(uint8_t *rssi, uint8_t *noise);
 
 /**
+ * PLL lock state at the last RSSI reading (in RX), only on targets defining
+ * CONFIG_RSSI_MEASURE. Does not access the radio.
+ *
+ * @return true if the PLL was locked.
+ */
+bool radio_pllLocked();
+
+/**
  * Enable AF output towards the speakers.
  */
 void radio_enableAfOutput();

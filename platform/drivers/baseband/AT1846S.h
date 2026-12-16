@@ -324,6 +324,16 @@ public:
     }
 
     /**
+     * Read the PLL lock detection flag (register 0x0D, bit 15).
+     *
+     * @return true if the PLL is locked.
+     */
+    inline bool pllLocked()
+    {
+        return (i2c_readReg16(0x0D) & 0x8000) != 0;
+    }
+
+    /**
      * Set the gain of internal programmable gain amplifier.
      *
      * @param gain: PGA gain.

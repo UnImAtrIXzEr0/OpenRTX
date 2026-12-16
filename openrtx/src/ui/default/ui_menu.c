@@ -1254,33 +1254,80 @@ int _ui_getTestPageValueName(char *buf, uint8_t max_len, uint8_t index)
 
     switch(index)
     {
-        case 0: // RSSI in dBm
+        case TP_RSSI:
             sniprintf(buf, max_len, "%"PRIi32"dBm", rssi);
             break;
-        case 1: // S-meter reading, VHF/UHF scale
-        {
-            uint16_t s = rssiToSmeter(rssi) / SMETER_STEPS;
+        case TP_SMETER:     // VHF/UHF scale, as on the bar
             if(rssi > SMETER_S9_DBM)
                 sniprintf(buf, max_len, "S9+%"PRIi32, rssi - SMETER_S9_DBM);
             else
-                sniprintf(buf, max_len, "S%d", s);
+                sniprintf(buf, max_len, "S%d", rssiToSmeter(rssi) / SMETER_STEPS);
+            break;
+        case TP_SQUELCH:
+            sniprintf(buf, max_len, "%s", rtx_rxSquelchOpen() ? "Open" : "Closed");
+            break;
+        case TP_CTCSS:      // Set RX tone received in FM
+        {
+            int8_t tone = rtx_fmRxToneDetected();
+            sniprintf(buf, max_len, "%s", (tone < 0) ? "-" : (tone ? "Yes" : "No"));
         }
             break;
-        case 2: // Squelch state
-            sniprintf(buf, max_len, "%s", rtx_rxSquelchOpen() ? "Open"
-                                                               : "Closed");
+        #ifdef CONFIG_M17
+        case TP_M17_SYNC:
+        case TP_M17_BER:
+        case TP_M17_FRAMES:
+        {
+            struct m17RxQuality q;
+            rtx_m17RxQuality(&q);
+            if(index == TP_M17_SYNC)
+                sniprintf(buf, max_len, "%s", q.locked ? "Yes" : "No");
+            else if(index == TP_M17_FRAMES)
+                sniprintf(buf, max_len, "%d / %d bad", q.frames, q.badFrames);
+            else if(q.berPermille < 0)
+                sniprintf(buf, max_len, "-");
+            else
+                sniprintf(buf, max_len, "%d.%d%%", q.berPermille / 10,
+                          q.berPermille % 10);
+        }
             break;
+        #endif
         #ifdef CONFIG_RSSI_MEASURE
-        case 3: // Raw RSSI and noise of the radio, for calibration
-        case 4:
+        case TP_RSSI_RAW:   // Raw values of the radio, for calibration
+        case TP_NOISE_RAW:
         {
             uint8_t raw;
             uint8_t noise;
             radio_getRssiNoiseRaw(&raw, &noise);
-            sniprintf(buf, max_len, "%d", (index == 3) ? raw : noise);
+            sniprintf(buf, max_len, "%d", (index == TP_RSSI_RAW) ? raw : noise);
         }
             break;
+        case TP_PLL:
+            sniprintf(buf, max_len, "%s", radio_pllLocked() ? "Locked" : "Unlocked");
+            break;
         #endif
+        case TP_BATTERY:
+        {
+            uint16_t volt  = (last_state.v_bat + 5) / 1000;
+            uint16_t cvolt = ((last_state.v_bat - volt * 1000) + 5) / 10;
+            sniprintf(buf, max_len, "%d.%02dV %d%%", volt, cvolt,
+                      last_state.charge);
+        }
+            break;
+        #ifdef CONFIG_MCU_TEMP
+        case TP_MCU_TEMP:
+            sniprintf(buf, max_len, "%dC", platform_getMcuTemp());
+            break;
+        #endif
+        case TP_VOLUME:
+            sniprintf(buf, max_len, "%d", last_state.volume);
+            break;
+        case TP_UPTIME:
+        {
+            uint32_t sec = (uint32_t)(getTick() / 1000);
+            sniprintf(buf, max_len, "%"PRIu32":%02"PRIu32":%02"PRIu32,
+                      sec / 3600, (sec / 60) % 60, sec % 60);
+        }
+            break;
     }
     return 0;
 }

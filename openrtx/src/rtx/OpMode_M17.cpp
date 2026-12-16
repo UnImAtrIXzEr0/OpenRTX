@@ -44,6 +44,33 @@ static inline int8_t eqDb(const uint8_t value)
 using namespace std;
 using namespace M17;
 
+// Receive quality for the test page, written by the RTX thread
+static volatile struct m17RxQuality rxQuality = { false, -1, 0, 0 };
+static uint32_t rxErrorBits = 0;   // Bit errors of the accepted frames
+static uint32_t rxCheckedBits = 0; // Coded bits of the accepted frames
+
+void rtx_m17RxQuality(struct m17RxQuality *quality)
+{
+    quality->locked = rxQuality.locked;
+    quality->berPermille = rxQuality.berPermille;
+    quality->frames = rxQuality.frames;
+    quality->badFrames = rxQuality.badFrames;
+}
+
+// Add a decoded stream frame to the receive quality of this transmission
+static void rxQualityAddFrame(const FrameDecoder &decoder)
+{
+    rxQuality.frames = rxQuality.frames + 1;
+    if (decoder.streamFrameValid() == false) {
+        rxQuality.badFrames = rxQuality.badFrames + 1;
+        return;
+    }
+
+    rxErrorBits += decoder.streamBitErrors();
+    rxCheckedBits += FrameDecoder::streamBits();
+    rxQuality.berPermille = (int16_t)((rxErrorBits * 1000) / rxCheckedBits);
+}
+
 static inline void setPktError(struct pktDesc *pkt, int error)
 {
     if (!pkt)
@@ -94,6 +121,7 @@ void OpMode_M17::disable()
     modulator.terminate();
     demodulator.terminate();
     cancelPackets();
+    rxQuality.locked = false;
 }
 
 void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
@@ -292,12 +320,21 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
         decoder.reset();
         locked = lock;
+
+        // New transmission: measure its receive quality from scratch
+        rxQuality.berPermille = -1;
+        rxQuality.frames = 0;
+        rxQuality.badFrames = 0;
+        rxErrorBits = 0;
+        rxCheckedBits = 0;
     }
 
     if (locked) {
         // Process new data
         if (newData) {
             auto type = decoder.decodeFrame(demodulator.getSoftFrame());
+            if (type == FrameType::STREAM)
+                rxQualityAddFrame(decoder);
             auto lsf = decoder.getLsf();
             status->lsfOk = lsf.valid();
 
@@ -459,6 +496,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
     }
 
     locked = lock;
+    rxQuality.locked = lock;
 
     // Leave RX to transmit: on PTT, unless it is blocked, or for a packet
     // once the channel is free

@@ -102,6 +102,9 @@ extern const struct Adc adc1;
 /* Raw RSSI and noise of the AT1846S in the Info menu, for calibration */
 #define CONFIG_RSSI_MEASURE
 
+/* MCU die temperature on the Info > Test Page */
+#define CONFIG_MCU_TEMP
+
 /* Channels saved on the radio: 64 slots in 3 flash sectors from this address,
  * at the end of the (unused) DMR user database area */
 #define CONFIG_DEVMEM

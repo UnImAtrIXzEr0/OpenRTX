@@ -178,6 +178,34 @@ rssi_t rtx_getRssi();
 int8_t rtx_fmMicLevelDb();
 
 /**
+ * FM CTCSS decoder state, for the test page. Read by the RTX thread, safe to
+ * call from the UI.
+ *
+ * @return -1 if no RX tone is set or not in FM RX, 0 if the tone is not
+ * received, 1 if it is.
+ */
+int8_t rtx_fmRxToneDetected();
+
+/**
+ * M17 receive quality, for the test page. Written by the RTX thread, safe to
+ * read from the UI.
+ */
+struct m17RxQuality {
+    bool locked;         ///< Demodulator locked on a transmission.
+    int16_t berPermille; ///< Channel bit error rate, -1 if not measured yet.
+    uint16_t frames;     ///< Stream frames of the current/last transmission.
+    uint16_t badFrames;  ///< Of which rejected for too many bit errors.
+};
+
+/**
+ * Get the M17 receive quality. The values of the last transmission are kept
+ * until the next one starts.
+ *
+ * @param quality: where to store the values.
+ */
+void rtx_m17RxQuality(struct m17RxQuality *quality);
+
+/**
  * Get current status of the RX squelch. This function is thread-safe and can
  * be called also from threads other than the one running the RTX task.
  * @return true if RX squelch is open.

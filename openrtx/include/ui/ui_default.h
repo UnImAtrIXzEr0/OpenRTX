@@ -432,6 +432,31 @@ extern const uint8_t settings_accessibility_num;
 extern const uint8_t backup_restore_num;
 extern const uint8_t info_num;
 extern const char *test_page_items[];
+
+// Entries of Info > Test Page, in the order of test_page_items
+enum testPageItems
+{
+    TP_RSSI = 0,
+    TP_SMETER,
+    TP_SQUELCH,
+    TP_CTCSS,
+#ifdef CONFIG_M17
+    TP_M17_SYNC,
+    TP_M17_BER,
+    TP_M17_FRAMES,
+#endif
+#ifdef CONFIG_RSSI_MEASURE
+    TP_RSSI_RAW,
+    TP_NOISE_RAW,
+    TP_PLL,
+#endif
+    TP_BATTERY,
+#ifdef CONFIG_MCU_TEMP
+    TP_MCU_TEMP,
+#endif
+    TP_VOLUME,
+    TP_UPTIME
+};
 extern const uint8_t test_page_num;
 extern const uint8_t author_num;
 extern const color_t color_black;

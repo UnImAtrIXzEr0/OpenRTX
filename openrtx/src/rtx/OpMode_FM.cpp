@@ -67,6 +67,14 @@ int8_t rtx_fmMicLevelDb()
     return fmMicLevelDb;
 }
 
+// CTCSS decoder state, written by the RTX thread, read by the UI
+static volatile int8_t fmRxToneDetected = -1;
+
+int8_t rtx_fmRxToneDetected()
+{
+    return fmRxToneDetected;
+}
+
 OpMode_FM::OpMode_FM() : rfSqlOpen(false), sqlOpen(false), enterRx(true)
 {
     #ifdef CONFIG_CTCSS_TAIL
@@ -110,6 +118,7 @@ void OpMode_FM::disable()
     sqlOpen   = false;
     enterRx   = false;
     fmMicLevelDb = -90;
+    fmRxToneDetected = -1;
 }
 
 void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
@@ -137,6 +146,7 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         // Local flags for current RF and tone squelch status
         bool rfSql   = ((status->rxToneEn == 0) && (rfSqlOpen == true));
         bool toneSql = ((status->rxToneEn == 1) && radio_checkRxDigitalSquelch());
+        fmRxToneDetected = (status->rxToneEn == 1) ? (toneSql ? 1 : 0) : -1;
 
         #ifdef CONFIG_CTCSS_TAIL
         // Squelch tail elimination: the transmitting station shifts the

@@ -97,6 +97,27 @@ public:
     }
 
     /**
+     * Channel bit errors of the last stream frame: coded bits that differ
+     * from the re-encoded payload, out of streamBits().
+     *
+     * @return number of bit errors.
+     */
+    uint16_t streamBitErrors() const
+    {
+        return streamErrors;
+    }
+
+    /**
+     * Number of coded bits checked for streamBitErrors().
+     *
+     * @return number of coded stream bits in a frame.
+     */
+    static constexpr uint16_t streamBits()
+    {
+        return STREAM_BITS;
+    }
+
+    /**
      * Get the latest packet data frame decoded.
      *
      * @return a reference to the latest packet data frame decoded.
@@ -176,6 +197,7 @@ private:
     LinkSetupFrame lsfFromLich; ///< LSF assembled from LICH segments.
     StreamFrame streamFrame;    ///< Latest stream dat frame received.
     bool streamValid;           ///< Last stream frame payload accepted.
+    uint16_t streamErrors = 0;  ///< Bit errors of the last stream frame.
     PacketFrame packetFrame;    ///< Latest packet data frame received.
     SoftViterbi viterbi;        ///< Soft-decision Viterbi decoder.
 };

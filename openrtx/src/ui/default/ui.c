@@ -358,10 +358,23 @@ const char *test_page_items[] =
     "RSSI",
     "S-Meter",
     "Squelch",
+    "CTCSS",
+#ifdef CONFIG_M17
+    "M17 Sync",
+    "M17 BER",
+    "M17 Frames",
+#endif
 #ifdef CONFIG_RSSI_MEASURE
     "RSSI raw",
     "Noise raw",
+    "PLL",
 #endif
+    "Battery",
+#ifdef CONFIG_MCU_TEMP
+    "MCU Temp.",
+#endif
+    "Volume",
+    "Uptime",
 };
 
 const char *authors[] =
