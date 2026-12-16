@@ -116,6 +116,7 @@ static bool ScreenContainsReadOnlyEntries(int menuScreen)
     case MENU_CHANNEL:
     case MENU_CONTACTS:
     case MENU_INFO:
+    case MENU_TEST_PAGE:
         return true;
     }
     return false;
@@ -843,17 +844,12 @@ int _ui_getInfoValueName(char *buf, uint8_t max_len, uint8_t index)
     const hwInfo_t* hwinfo = platform_getHwInfo();
     if(index >= info_num) return -1;
 
-    #ifdef CONFIG_RSSI_MEASURE
-    // Last two entries: raw RSSI and noise of the radio, for calibration
-    if(index >= info_num - 2)
+    // Last entry: the Test Page submenu, no value
+    if(index == info_num - 1)
     {
-        uint8_t rssi;
-        uint8_t noise;
-        radio_getRssiNoiseRaw(&rssi, &noise);
-        sniprintf(buf, max_len, "%d", (index == info_num - 2) ? rssi : noise);
+        buf[0] = '\0';
         return 0;
     }
-    #endif
     switch(index)
     {
         case 0: // Git Version
@@ -1242,6 +1238,60 @@ void _ui_drawMenuInfo(ui_state_t* ui_state)
     // Print menu entries
     _ui_drawMenuListValue(ui_state, ui_state->menu_selected, _ui_getInfoEntryName,
                            _ui_getInfoValueName);
+}
+
+int _ui_getTestPageEntryName(char *buf, uint8_t max_len, uint8_t index)
+{
+    if(index >= test_page_num) return -1;
+    sniprintf(buf, max_len, "%s", test_page_items[index]);
+    return 0;
+}
+
+int _ui_getTestPageValueName(char *buf, uint8_t max_len, uint8_t index)
+{
+    if(index >= test_page_num) return -1;
+    rssi_t rssi = last_state.rssi;
+
+    switch(index)
+    {
+        case 0: // RSSI in dBm
+            sniprintf(buf, max_len, "%"PRIi32"dBm", rssi);
+            break;
+        case 1: // S-meter reading, VHF/UHF scale
+        {
+            uint16_t s = rssiToSmeter(rssi) / SMETER_STEPS;
+            if(rssi > SMETER_S9_DBM)
+                sniprintf(buf, max_len, "S9+%"PRIi32, rssi - SMETER_S9_DBM);
+            else
+                sniprintf(buf, max_len, "S%d", s);
+        }
+            break;
+        case 2: // Squelch state
+            sniprintf(buf, max_len, "%s", rtx_rxSquelchOpen() ? "Open"
+                                                               : "Closed");
+            break;
+        #ifdef CONFIG_RSSI_MEASURE
+        case 3: // Raw RSSI and noise of the radio, for calibration
+        case 4:
+        {
+            uint8_t raw;
+            uint8_t noise;
+            radio_getRssiNoiseRaw(&raw, &noise);
+            sniprintf(buf, max_len, "%d", (index == 3) ? raw : noise);
+        }
+            break;
+        #endif
+    }
+    return 0;
+}
+
+void _ui_drawMenuTestPage(ui_state_t* ui_state)
+{
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "Test Page");
+    _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
+                          _ui_getTestPageEntryName, _ui_getTestPageValueName);
 }
 
 #include "ui/about_custom.h" /* DB2OE fork: custom About screen */

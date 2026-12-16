@@ -106,6 +106,7 @@ extern void _ui_drawMenuBackupRestore(ui_state_t* ui_state);
 extern void _ui_drawMenuBackup(ui_state_t* ui_state);
 extern void _ui_drawMenuRestore(ui_state_t* ui_state);
 extern void _ui_drawMenuInfo(ui_state_t* ui_state);
+extern void _ui_drawMenuTestPage(ui_state_t* ui_state);
 extern void _ui_drawMenuAbout(ui_state_t* ui_state);
 #ifdef CONFIG_RTC
 extern void _ui_drawSettingsTimeDate();
@@ -348,6 +349,15 @@ const char *info_items[] =
     "Radio",
     "Radio FW",
 #endif
+    "Test Page",      // Always the last entry
+};
+
+// Info > Test Page: live receiver status
+const char *test_page_items[] =
+{
+    "RSSI",
+    "S-Meter",
+    "Squelch",
 #ifdef CONFIG_RSSI_MEASURE
     "RSSI raw",
     "Noise raw",
@@ -420,6 +430,7 @@ const uint8_t settings_audio_spk_num = sizeof(settings_audio_spk_items) / sizeof
 const uint8_t settings_accessibility_num = sizeof(settings_accessibility_items)/sizeof(settings_accessibility_items[0]);
 const uint8_t backup_restore_num = sizeof(backup_restore_items)/sizeof(backup_restore_items[0]);
 const uint8_t info_num = sizeof(info_items)/sizeof(info_items[0]);
+const uint8_t test_page_num = sizeof(test_page_items)/sizeof(test_page_items[0]);
 const uint8_t author_num = sizeof(authors)/sizeof(authors[0]);
 
 const color_t color_black = {0, 0, 0, 255};
@@ -3559,9 +3570,9 @@ const char *_ui_getTxTimeoutName(uint8_t value)
  *
  * The menu is kept when transmitting would not be possible anyway (rx-only
  * channel, transmit time limit reached), and on the flash backup and restore
- * screens, where the PTT starts the transfer. With CONFIG_RSSI_MEASURE it is
- * also kept on the Info screen, used with a signal generator connected to the
- * antenna socket. A value being edited is
+ * screens, where the PTT starts the transfer, and on the Info > Test Page
+ * screen, used with a signal generator connected to the antenna socket. A
+ * value being edited is
  * discarded as with the back key; changes to a Device Memory channel already
  * made in Channel Setup are saved as on leaving it with the back key.
  */
@@ -3588,12 +3599,10 @@ static void _ui_pttLeaveMenu(bool txOngoing, bool *sync_rtx)
     if(state.channel.rx_only || state.txTimeout)
         return;
 
-#ifdef CONFIG_RSSI_MEASURE
-    // The Info screen shows the raw RSSI for a calibration with a signal
-    // generator on the antenna socket: never transmit from there.
-    if(screen == MENU_INFO)
+    // The test page is used with a signal generator on the antenna socket,
+    // e.g. to calibrate the RSSI: never transmit from there.
+    if(screen == MENU_TEST_PAGE)
         return;
-#endif
 
 #ifdef CONFIG_MESSAGES
     if(screen == MESSAGES_COMPOSE)
@@ -4468,8 +4477,26 @@ void ui_updateFSM(bool *sync_rtx)
                     _ui_menuUp(info_num);
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                     _ui_menuDown(info_num);
+                else if((msg.keys & KEY_ENTER)
+                        && (ui_state.menu_selected == info_num - 1))
+                {
+                    state.ui_screen        = MENU_TEST_PAGE;
+                    ui_state.menu_selected = 0;
+                }
                 else if(msg.keys & KEY_ESC)
                     _ui_menuBack(MENU_TOP);
+                break;
+            // Info > Test Page, back to its entry in Info
+            case MENU_TEST_PAGE:
+                if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
+                    _ui_menuUp(test_page_num);
+                else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
+                    _ui_menuDown(test_page_num);
+                else if(msg.keys & KEY_ESC)
+                {
+                    state.ui_screen        = MENU_INFO;
+                    ui_state.menu_selected = info_num - 1;
+                }
                 break;
             // About screen, scroll without rollover
             case MENU_ABOUT:
@@ -5153,6 +5180,10 @@ bool ui_updateGUI()
         // Info menu screen
         case MENU_INFO:
             _ui_drawMenuInfo(&ui_state);
+            break;
+        // Info > Test Page
+        case MENU_TEST_PAGE:
+            _ui_drawMenuTestPage(&ui_state);
             break;
         // About menu screen
         case MENU_ABOUT:

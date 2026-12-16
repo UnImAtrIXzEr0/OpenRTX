@@ -70,6 +70,7 @@ enum uiScreen
     MESSAGES_COMPOSE,
     MESSAGES_TEMPLATES,
     MENU_DEVMEM_SAVE,
+    MENU_TEST_PAGE,
 };
 
 enum SetRxTx
@@ -430,6 +431,8 @@ extern const uint8_t settings_fm_num;
 extern const uint8_t settings_accessibility_num;
 extern const uint8_t backup_restore_num;
 extern const uint8_t info_num;
+extern const char *test_page_items[];
+extern const uint8_t test_page_num;
 extern const uint8_t author_num;
 extern const color_t color_black;
 extern const color_t color_grey;
