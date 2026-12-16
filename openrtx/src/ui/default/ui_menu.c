@@ -2056,8 +2056,7 @@ static void _ui_drawMacroTiles(ui_state_t *ui_state)
             sniprintf(v[3], sizeof(v[3]), "%s",
                       (last_state.channel.bandwidth == BW_12_5) ? "12.5"
                                                                 : "25");
-            sniprintf(v[4], sizeof(v[4]), "%s",
-                      (last_state.channel.bandwidth == BW_12_5) ? "NFM" : "FM");
+            sniprintf(v[4], sizeof(v[4]), "FM");
             break;
         }
 #ifdef CONFIG_M17
