@@ -203,8 +203,13 @@ static int devmem_rewriteSector(uint16_t sector)
     return devmem_eraseSector(DEVMEM_JOURNAL_ADDR);
 }
 
+#endif // CONFIG_DEVMEM
+
 int devmem_init(void)
 {
+#ifndef CONFIG_DEVMEM
+    return 0;
+#else
     struct devmemJournalHdr hdr;
 
     int ret = nvm_read(0, 0, DEVMEM_JOURNAL_ADDR + DEVMEM_JOURNAL_HDR, &hdr,
@@ -244,10 +249,16 @@ int devmem_init(void)
         return ret;
 
     return 1;
+#endif
 }
 
 int devmem_read(uint16_t slot, channel_t *channel)
 {
+#ifndef CONFIG_DEVMEM
+    (void)slot;
+    memset(channel, 0, sizeof(channel_t));
+    return -1;
+#else
     struct devmemRecord rec;
 
     if (slot >= DEVMEM_SLOTS)
@@ -267,10 +278,16 @@ int devmem_read(uint16_t slot, channel_t *channel)
     memcpy(channel, &rec.channel, sizeof(channel_t));
     channel->name[sizeof(channel->name) - 1] = '\0';
     return 0;
+#endif
 }
 
 int devmem_write(uint16_t slot, const channel_t *channel)
 {
+#ifndef CONFIG_DEVMEM
+    (void)slot;
+    (void)channel;
+    return -ENOTSUP;
+#else
     struct devmemRecord rec;
 
     if (slot >= DEVMEM_SLOTS)
@@ -312,27 +329,5 @@ int devmem_write(uint16_t slot, const channel_t *channel)
 
     memcpy(&sectorBuf[offset], &rec, sizeof(rec));
     return devmem_rewriteSector(sector);
-}
-
-#else
-
-int devmem_init(void)
-{
-    return 0;
-}
-
-int devmem_read(uint16_t slot, channel_t *channel)
-{
-    (void)slot;
-    memset(channel, 0, sizeof(channel_t));
-    return -1;
-}
-
-int devmem_write(uint16_t slot, const channel_t *channel)
-{
-    (void)slot;
-    (void)channel;
-    return -ENOTSUP;
-}
-
 #endif
+}
