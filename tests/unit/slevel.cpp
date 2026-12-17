@@ -60,7 +60,7 @@ TEST_CASE("RSSI bar uses a linear dBm scale", "[utils]")
     REQUIRE(rssiToBarPos(-93, 0) == 0);
 
     // The lowest squelch threshold is just inside the bar
-    REQUIRE(rssiToBarPos(-SQL_DBM_BOTTOM, w) == 4);
+    REQUIRE(rssiToBarPos(-SQL_DBM_BOTTOM, w) == 1);
 
     // The highest squelch level stays on the bar
     REQUIRE(rssiToBarPos(sLevelToRssi(SLEVEL_MAX), w) == w - 1);
@@ -136,7 +136,8 @@ TEST_CASE("Squelch settings in dBm", "[utils]")
     REQUIRE(sqlToRssi(15) == -53);
     REQUIRE(sqlToRssi(109) == -109);
     REQUIRE(sqlToRssi(SQL_DBM_TOP) == -55);
-    REQUIRE(sqlToRssi(SQL_DBM_BOTTOM) == -121);
+    REQUIRE(sqlToRssi(SQL_DBM_BOTTOM) == -124);
+    REQUIRE(sqlToRssi(121) == -121);
 
     // Up from off starts at the bottom, down from the bottom is off
     REQUIRE(sqlStep(0, +1) == SQL_DBM_BOTTOM);
@@ -151,7 +152,8 @@ TEST_CASE("Squelch settings in dBm", "[utils]")
     // Older S-levels move onto the grid at their threshold
     REQUIRE(sqlStep(3, +1) == 106);
     REQUIRE(sqlStep(3, -1) == 112);
-    REQUIRE(sqlStep(1, -1) == 0);
+    REQUIRE(sqlStep(1, -1) == SQL_DBM_BOTTOM);
+    REQUIRE(sqlStep(SQL_DBM_BOTTOM, +1) == 121);
     REQUIRE(sqlStep(11, -1) == 58);
     REQUIRE(sqlStep(15, +1) == SQL_DBM_TOP);
 
@@ -168,7 +170,7 @@ TEST_CASE("Squelch settings in dBm", "[utils]")
         REQUIRE(sqlToRssi(sql) == -(rssi_t)sql);
     }
     REQUIRE(sql == SQL_DBM_TOP);
-    REQUIRE(steps == 23);
+    REQUIRE(steps == 24);
     while (sql != 0) {
         sql = sqlStep(sql, -1);
         steps--;
@@ -178,6 +180,6 @@ TEST_CASE("Squelch settings in dBm", "[utils]")
     // Absolute knob
     REQUIRE(sqlFromIndex(0) == 0);
     REQUIRE(sqlFromIndex(1) == SQL_DBM_BOTTOM);
-    REQUIRE(sqlFromIndex(5) == 109);
+    REQUIRE(sqlFromIndex(6) == 109);
     REQUIRE(sqlFromIndex(200) == SQL_DBM_TOP);
 }

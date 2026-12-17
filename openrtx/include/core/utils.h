@@ -104,7 +104,7 @@ rssi_t sLevelToRssi(const uint8_t slevel);
  * The radio sets the dBm thresholds in SQL_DBM_STEP steps.
  */
 #define SQL_DBM_TOP 55
-#define SQL_DBM_BOTTOM 121
+#define SQL_DBM_BOTTOM 124
 #define SQL_DBM_STEP 3
 
 /**
@@ -173,8 +173,8 @@ uint16_t rssiToSmeter(const rssi_t rssi);
  * Bottom and top of the dBm scale of the RSSI bar on the main screen. The
  * bottom is the display floor (SMETER_FLOOR_DBM), so the bar starts right
  * where a value shows, the top is the highest squelch threshold of the
- * radio (-55 dBm). The lowest squelch threshold (-121 dBm) sits a few
- * pixels into the bar.
+ * radio (-55 dBm). The lowest squelch threshold (-124 dBm) sits about
+ * two pixels into the bar.
  */
 #define RSSI_BAR_MIN_DBM SMETER_FLOOR_DBM
 #define RSSI_BAR_MAX_DBM (-55)
