@@ -621,7 +621,11 @@ int _ui_getChannelSetupValueName(char *buf, uint8_t max_len, uint8_t index)
             break;
         }
         case CH_SQUELCH:
-            sniprintf(buf, max_len, "%d", ch->sqlLevel);
+            // Threshold in dBm, also for settings of older versions
+            if(ch->sqlLevel == 0)
+                sniprintf(buf, max_len, "OFF");
+            else
+                sniprintf(buf, max_len, "%d dBm", (int) sqlToRssi(ch->sqlLevel));
             break;
         case CH_OFFSET:
         {

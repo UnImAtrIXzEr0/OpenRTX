@@ -386,7 +386,8 @@ void vp_announceSquelch(const uint8_t squelch, const enum vpQueueFlags flags)
         vp_queuePrompt(PROMPT_SQUELCH);
     }
 
-    vp_queueInteger(squelch);
+    // Threshold in dB below 0 dBm, 0 = off
+    vp_queueInteger((squelch == 0) ? 0 : -(int)sqlToRssi(squelch));
     playIfNeeded(flags);
 }
 

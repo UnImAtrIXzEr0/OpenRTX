@@ -94,6 +94,57 @@ rssi_t sLevelToRssi(const uint8_t slevel)
     return -127 + (6 * (rssi_t)level);
 }
 
+rssi_t sqlToRssi(const uint8_t sql)
+{
+    if ((sql >= SQL_DBM_TOP) && (sql <= SQL_DBM_BOTTOM))
+        return -(rssi_t)sql;
+
+    // Off, S-levels of older versions and unknown values (as the highest
+    // S-level, like older versions did with levels above it)
+    return sLevelToRssi(sql);
+}
+
+uint8_t sqlStep(const uint8_t sql, const int dir)
+{
+    int32_t t;  // threshold, dB below 0 dBm
+
+    if (sql == 0)
+        t = SQL_DBM_BOTTOM + SQL_DBM_STEP;
+    else
+        t = -(int32_t)sqlToRssi(sql);
+
+    // Onto the grid, rounded towards the bottom
+    if (t < SQL_DBM_TOP)
+        t = SQL_DBM_TOP;
+    if (t > SQL_DBM_BOTTOM + SQL_DBM_STEP)
+        t = SQL_DBM_BOTTOM + SQL_DBM_STEP;
+    t = SQL_DBM_BOTTOM - (((SQL_DBM_BOTTOM - t) / SQL_DBM_STEP) * SQL_DBM_STEP);
+
+    if (dir > 0)
+        t -= SQL_DBM_STEP;
+    else if (dir < 0)
+        t += SQL_DBM_STEP;
+
+    if (t > SQL_DBM_BOTTOM)
+        return 0;
+    if (t < SQL_DBM_TOP)
+        t = SQL_DBM_TOP + ((SQL_DBM_BOTTOM - SQL_DBM_TOP) % SQL_DBM_STEP);
+
+    return (uint8_t)t;
+}
+
+uint8_t sqlFromIndex(const uint8_t index)
+{
+    if (index == 0)
+        return 0;
+
+    int32_t t = SQL_DBM_BOTTOM - ((int32_t)(index - 1) * SQL_DBM_STEP);
+    if (t < SQL_DBM_TOP)
+        t = SQL_DBM_TOP + ((SQL_DBM_BOTTOM - SQL_DBM_TOP) % SQL_DBM_STEP);
+
+    return (uint8_t)t;
+}
+
 uint16_t rssiToSmeter(const rssi_t rssi)
 {
     const int32_t s9 = 9 * SMETER_STEPS;

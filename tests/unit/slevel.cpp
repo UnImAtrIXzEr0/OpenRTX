@@ -115,3 +115,58 @@ TEST_CASE("RSSI display smoothing", "[utils]")
     }
     REQUIRE(changes <= 4);
 }
+
+TEST_CASE("Squelch settings in dBm", "[utils]")
+{
+    // Off, older S-levels, dBm thresholds
+    REQUIRE(sqlToRssi(0) == sLevelToRssi(0));
+    REQUIRE(sqlToRssi(3) == -109);
+    REQUIRE(sqlToRssi(11) == -53);
+    REQUIRE(sqlToRssi(15) == -53);
+    REQUIRE(sqlToRssi(109) == -109);
+    REQUIRE(sqlToRssi(SQL_DBM_TOP) == -55);
+    REQUIRE(sqlToRssi(SQL_DBM_BOTTOM) == -121);
+
+    // Up from off starts at the bottom, down from the bottom is off
+    REQUIRE(sqlStep(0, +1) == SQL_DBM_BOTTOM);
+    REQUIRE(sqlStep(0, -1) == 0);
+    REQUIRE(sqlStep(SQL_DBM_BOTTOM, -1) == 0);
+
+    // 3 dB steps, ends at the top
+    REQUIRE(sqlStep(109, +1) == 106);
+    REQUIRE(sqlStep(109, -1) == 112);
+    REQUIRE(sqlStep(SQL_DBM_TOP, +1) == SQL_DBM_TOP);
+
+    // Older S-levels move onto the grid at their threshold
+    REQUIRE(sqlStep(3, +1) == 106);
+    REQUIRE(sqlStep(3, -1) == 112);
+    REQUIRE(sqlStep(1, -1) == 0);
+    REQUIRE(sqlStep(11, -1) == 58);
+    REQUIRE(sqlStep(15, +1) == SQL_DBM_TOP);
+
+    // Walking up and down covers every step and stays on the grid
+    uint8_t sql = 0;
+    int steps = 0;
+    while (true) {
+        uint8_t next = sqlStep(sql, +1);
+        if (next == sql)
+            break;
+        sql = next;
+        steps++;
+        REQUIRE(((SQL_DBM_BOTTOM - sql) % SQL_DBM_STEP) == 0);
+        REQUIRE(sqlToRssi(sql) == -(rssi_t)sql);
+    }
+    REQUIRE(sql == SQL_DBM_TOP);
+    REQUIRE(steps == 23);
+    while (sql != 0) {
+        sql = sqlStep(sql, -1);
+        steps--;
+    }
+    REQUIRE(steps == 0);
+
+    // Absolute knob
+    REQUIRE(sqlFromIndex(0) == 0);
+    REQUIRE(sqlFromIndex(1) == SQL_DBM_BOTTOM);
+    REQUIRE(sqlFromIndex(5) == 109);
+    REQUIRE(sqlFromIndex(200) == SQL_DBM_TOP);
+}

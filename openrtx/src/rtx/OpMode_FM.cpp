@@ -133,9 +133,9 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
     // RX logic
     if(status->opStatus == RX)
     {
-        // RF squelch mechanism: the squelch level is the S-level opening
-        // it, S0 (open) to S9 + 20 dB, as on the S-meter
-        rssi_t squelch = sLevelToRssi(status->sqlLevel);
+        // RF squelch mechanism: threshold of the squelch setting, in dBm
+        // (older versions: S-level)
+        rssi_t squelch = sqlToRssi(status->sqlLevel);
         rssi_t rssi    = rtx_getRssi();
 
         // Provide a bit of hysteresis, only change state if the RSSI has

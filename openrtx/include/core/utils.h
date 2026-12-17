@@ -95,6 +95,48 @@ uint8_t rssiToSlevel(const rssi_t rssi);
 rssi_t sLevelToRssi(const uint8_t slevel);
 
 /**
+ * FM squelch setting of a channel (channel_t.sqlLevel), one byte:
+ *  - 0: off;
+ *  - 1 to 15: S-level of older versions, threshold sLevelToRssi() (capped
+ *    at SLEVEL_MAX);
+ *  - SQL_DBM_TOP to SQL_DBM_BOTTOM: threshold in dBm, as positive value
+ *    (109 = -109 dBm).
+ * The radio sets the dBm thresholds in SQL_DBM_STEP steps.
+ */
+#define SQL_DBM_TOP 55
+#define SQL_DBM_BOTTOM 121
+#define SQL_DBM_STEP 3
+
+/**
+ * Squelch threshold of a squelch setting.
+ *
+ * @param sql: squelch setting, see above.
+ * @return threshold in dBm; for 0 (off) the bottom of the S-level scale.
+ */
+rssi_t sqlToRssi(const uint8_t sql);
+
+/**
+ * Next squelch setting one step up (dir > 0, tighter) or down (dir < 0),
+ * on the dBm grid from -SQL_DBM_BOTTOM to -SQL_DBM_TOP dBm. Below the
+ * bottom the squelch is off. Settings of older versions are moved to the
+ * grid first.
+ *
+ * @param sql: current squelch setting.
+ * @param dir: direction of the step.
+ * @return new squelch setting.
+ */
+uint8_t sqlStep(const uint8_t sql, const int dir);
+
+/**
+ * Squelch setting of a knob position, for radios with an absolute knob:
+ * 0 is off, then one SQL_DBM_STEP per position from -SQL_DBM_BOTTOM dBm.
+ *
+ * @param index: knob position, from 0.
+ * @return squelch setting.
+ */
+uint8_t sqlFromIndex(const uint8_t index);
+
+/**
  * RSSI of S9 on the S-meter display: -93 dBm, the IARU Region 1 value for
  * VHF and UHF (S9 = -73 dBm is the HF value). The squelch thresholds of
  * sLevelToRssi() keep their own scale, so the squelch does not change.

@@ -2399,13 +2399,11 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
 #endif // PLATFORM_TTWRPLUS
     {
 #ifdef CONFIG_KNOB_ABSOLUTE // If the radio has an absolute position knob
-        state.channel.sqlLevel = platform_getChSelector() - 1;
-        if(state.channel.sqlLevel > SLEVEL_MAX)
-            state.channel.sqlLevel = SLEVEL_MAX;
+        state.channel.sqlLevel = sqlFromIndex(platform_getChSelector() - 1);
 #endif // CONFIG_KNOB_ABSOLUTE
         if(state.channel.sqlLevel > 0)
         {
-            state.channel.sqlLevel -= 1;
+            state.channel.sqlLevel = sqlStep(state.channel.sqlLevel, -1);
             *sync_rtx = true;
             vp_announceSquelch(state.channel.sqlLevel, queueFlags);
         }
@@ -2418,17 +2416,12 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
 #endif // PLATFORM_TTWRPLUS
     {
 #ifdef CONFIG_KNOB_ABSOLUTE
-        state.channel.sqlLevel = platform_getChSelector() - 1;
-        if(state.channel.sqlLevel > SLEVEL_MAX)
-            state.channel.sqlLevel = SLEVEL_MAX;
+        state.channel.sqlLevel = sqlFromIndex(platform_getChSelector() - 1);
 #endif
-        // Levels saved by older versions went up to 15
-        if(state.channel.sqlLevel > SLEVEL_MAX)
-            state.channel.sqlLevel = SLEVEL_MAX;
-
-        if(state.channel.sqlLevel < SLEVEL_MAX)
+        uint8_t sql = sqlStep(state.channel.sqlLevel, +1);
+        if(sql != state.channel.sqlLevel)
         {
-            state.channel.sqlLevel += 1;
+            state.channel.sqlLevel = sql;
             *sync_rtx = true;
             vp_announceSquelch(state.channel.sqlLevel, queueFlags);
         }
@@ -3411,13 +3404,9 @@ static void _ui_fsmChannelSetup(const kbd_msg_t msg, bool *sync_rtx,
                 vp_announcePower(state.channel.power, queueFlags);
                 break;
             case CH_SQUELCH:
-                // Levels saved by older versions went up to 15
-                if(state.channel.sqlLevel > SLEVEL_MAX)
-                    state.channel.sqlLevel = SLEVEL_MAX;
-                if((dir > 0) && (state.channel.sqlLevel < SLEVEL_MAX))
-                    state.channel.sqlLevel += 1;
-                else if((dir < 0) && (state.channel.sqlLevel > 0))
-                    state.channel.sqlLevel -= 1;
+                // Threshold in dBm steps, settings of older versions are
+                // moved to the dBm grid
+                state.channel.sqlLevel = sqlStep(state.channel.sqlLevel, dir);
                 vp_announceSquelch(state.channel.sqlLevel, queueFlags);
                 break;
             case CH_REVERSE:

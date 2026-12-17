@@ -879,11 +879,9 @@ void gfx_drawSmeter(point_t start, uint16_t width, uint16_t height, rssi_t rssi,
 
     // Squelch bar: ends where the squelch opens on the dBm scale
     uint16_t squelch_height = bar_height * 2 / bar_height_divider;
-    if (squelch > SLEVEL_MAX)
-        squelch = SLEVEL_MAX;
     uint16_t squelch_width = 0;
     if (squelch > 0)
-        squelch_width = rssiToBarPos(sLevelToRssi(squelch), bar_w);
+        squelch_width = rssiToBarPos(sqlToRssi(squelch), bar_w);
     point_t squelch_pos = { start.x, (uint8_t)(start.y + 2 + volume_height) };
     gfx_drawRect(squelch_pos, squelch_width, squelch_height, color, true);
 
