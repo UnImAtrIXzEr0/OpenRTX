@@ -65,3 +65,53 @@ TEST_CASE("RSSI bar uses a linear dBm scale", "[utils]")
     for (rssi_t rssi = -160; rssi < -20; rssi++)
         REQUIRE(rssiToBarPos(rssi + 1, 128) >= rssiToBarPos(rssi, 128));
 }
+
+TEST_CASE("RSSI display smoothing", "[utils]")
+{
+    rssiSmooth_t s;
+    rssiSmooth_reset(&s);
+
+    // First sample sets bar and value
+    rssiSmooth_update(&s, -100, 0);
+    REQUIRE(s.valid);
+    REQUIRE(s.bar == -100);
+    REQUIRE(s.value == -100);
+
+    // Calls within the sample period are ignored
+    rssiSmooth_update(&s, -60, 50);
+    REQUIRE(s.bar == -100);
+
+    // Jitter of +/-1 dB around -100 never changes the value
+    long long t = 0;
+    for (int i = 0; i < 50; i++) {
+        t += RSSI_SMOOTH_SAMPLE_MS;
+        rssiSmooth_update(&s, (i % 2) ? -99 : -101, t);
+        REQUIRE(s.value == -100);
+        REQUIRE(s.bar >= -101);
+        REQUIRE(s.bar <= -99);
+    }
+
+    // A station coming up: bar within 1 dB after 0.8 s, value after 1 s
+    for (int i = 0; i < 8; i++) {
+        t += RSSI_SMOOTH_SAMPLE_MS;
+        rssiSmooth_update(&s, -70, t);
+    }
+    REQUIRE(s.bar >= -71);
+    t += RSSI_SMOOTH_SAMPLE_MS;
+    rssiSmooth_update(&s, -70, t);
+    t += RSSI_SMOOTH_SAMPLE_MS;
+    rssiSmooth_update(&s, -70, t);
+    REQUIRE(s.value == -70);
+
+    // The value changes at most twice a second
+    long long changes = 0;
+    rssi_t last = s.value;
+    for (int i = 0; i < 20; i++) {
+        t += RSSI_SMOOTH_SAMPLE_MS;
+        rssiSmooth_update(&s, (rssi_t)(-110 + 5 * (i % 4)), t);
+        if (s.value != last)
+            changes++;
+        last = s.value;
+    }
+    REQUIRE(changes <= 4);
+}

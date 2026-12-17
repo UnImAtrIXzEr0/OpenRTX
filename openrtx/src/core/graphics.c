@@ -857,8 +857,8 @@ static void drawRssiScale(point_t start, uint16_t width, uint16_t bar_w,
  * -120      -100      -80       -60   dBm     <-- dBm scale (or S5 S7 S9 +20)
  */
 void gfx_drawSmeter(point_t start, uint16_t width, uint16_t height, rssi_t rssi,
-                    uint8_t squelch, uint8_t volume, bool drawVolume,
-                    color_t color)
+                    rssi_t value, uint8_t squelch, uint8_t volume,
+                    bool drawVolume, color_t color)
 {
     color_t white = { 255, 255, 255, 255 };
 
@@ -897,7 +897,7 @@ void gfx_drawSmeter(point_t start, uint16_t width, uint16_t height, rssi_t rssi,
     gfx_drawRect(rssi_pos, rssi_width, rssi_height, white, true);
 
     drawRssiScale(start, width, bar_w, start.y, start.y + height,
-                  rssi_pos.y + rssi_height, rssi);
+                  rssi_pos.y + rssi_height, value);
 }
 
 /*
@@ -913,8 +913,8 @@ void gfx_drawSmeter(point_t start, uint16_t width, uint16_t height, rssi_t rssi,
  * -120      -100      -80       -60   dBm     <-- dBm scale (or S5 S7 S9 +20)
  */
 void gfx_drawSmeterLevel(point_t start, uint16_t width, uint16_t height,
-                         rssi_t rssi, uint8_t level, uint8_t volume,
-                         bool drawVolume)
+                         rssi_t rssi, rssi_t value, uint8_t level,
+                         uint8_t volume, bool drawVolume)
 {
     color_t green = { 0, 255, 0, 255 };
     color_t white = { 255, 255, 255, 255 };
@@ -957,7 +957,7 @@ void gfx_drawSmeterLevel(point_t start, uint16_t width, uint16_t height,
     gfx_drawRect(rssi_pos, rssi_width, rssi_height, white, true);
 
     drawRssiScale(start, width, bar_w, rssi_pos.y + rssi_height,
-                  start.y + height, rssi_pos.y + rssi_height, rssi);
+                  start.y + height, rssi_pos.y + rssi_height, value);
 }
 
 /*

@@ -9,6 +9,7 @@
 
 #include "core/datatypes.h"
 #include <stdint.h>
+#include <stdbool.h>
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -149,6 +150,50 @@ uint16_t rssiToSmeter(const rssi_t rssi);
  * (RSSI_BAR_MAX_DBM or above).
  */
 uint16_t rssiToBarPos(const rssi_t rssi, const uint16_t width);
+
+/**
+ * Display smoothing of the RSSI on the main screen. Only for the display:
+ * the squelch keeps using the RSSI of the RTX, which is only lightly
+ * filtered (about 45 ms) and read at about 30 Hz.
+ *
+ * The bar follows an average with a time constant of about 150 ms (half
+ * of the difference per 100 ms sample), so it moves smoothly but still
+ * shows a station coming up within a few tenths of a second. The value
+ * is the mean of the samples of the last 500 ms, changes twice a second at
+ * most and only by 2 dB or more (one step of the AT1846S RSSI is about
+ * 1.1-1.2 dB, so 1 dB changes are mostly the last digit toggling).
+ */
+#define RSSI_SMOOTH_SAMPLE_MS 100
+#define RSSI_SMOOTH_VALUE_MS 500
+#define RSSI_SMOOTH_VALUE_HYST 2
+
+typedef struct {
+    long long lastSample; ///< Time of the last sample, ms
+    long long lastValue;  ///< Time of the last value update, ms
+    int32_t bar16;        ///< Bar RSSI, dBm x16
+    int32_t sum;          ///< Sum of the samples since the last value
+    uint8_t count;        ///< Number of samples in sum
+    bool valid;           ///< Bar and value hold data
+    rssi_t bar;           ///< Smoothed RSSI for the bar, dBm
+    rssi_t value;         ///< RSSI value to print, dBm
+} rssiSmooth_t;
+
+/**
+ * Restart the display smoothing, e.g. after transmitting.
+ *
+ * @param s: smoothing state.
+ */
+void rssiSmooth_reset(rssiSmooth_t *s);
+
+/**
+ * Feed the RSSI into the display smoothing. Can be called as often as the
+ * screen is drawn: a sample is taken every RSSI_SMOOTH_SAMPLE_MS.
+ *
+ * @param s: smoothing state.
+ * @param rssi: current RSSI in dBm.
+ * @param now: current time in ms.
+ */
+void rssiSmooth_update(rssiSmooth_t *s, const rssi_t rssi, const long long now);
 
 /**
  * Retrieve the CTCSS tone index given its frequency in tenths of Hz.

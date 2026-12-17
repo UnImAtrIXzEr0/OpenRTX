@@ -1052,9 +1052,11 @@ void _ui_drawVFOMiddleInput(ui_state_t* ui_state)
 void _ui_drawMainBottom()
 {
     // Squelch bar
+    // Smoothed for the display only, the squelch uses the RTX value. Below
+    // SMETER_FLOOR_DBM the meter keeps the bar empty and shows no value: the
+    // receiver only measures its own noise there.
+    static rssiSmooth_t rssiDisp;
     rssi_t   rssi = last_state.rssi;
-    // Below SMETER_FLOOR_DBM the meter keeps the bar empty and shows no
-    // value: the receiver only measures its own noise there.
     uint8_t  squelch = last_state.channel.sqlLevel;
     uint8_t  volume = last_state.volume;
     uint16_t meter_width = CONFIG_SCREEN_WIDTH - 2 * layout.horizontal_pad;
@@ -1065,6 +1067,13 @@ void _ui_drawMainBottom()
     // below full scale over the top 40 dB (full bar = clipping). FM uses the
     // level measured by the radio, M17 the one of the voice encoder.
     bool    tx     = (rtx_getStatus()->opStatus == TX);
+    if(tx)
+        rssiSmooth_reset(&rssiDisp);
+    else
+        rssiSmooth_update(&rssiDisp, rssi, getTick());
+    rssi_t  rssi_val = rssiDisp.valid ? rssiDisp.value : rssi;
+    if(rssiDisp.valid)
+        rssi = rssiDisp.bar;
     int8_t  mic_db = -90;
     if(tx && (last_state.channel.mode == OPMODE_FM))
     {
@@ -1091,6 +1100,7 @@ void _ui_drawMainBottom()
                                     meter_width,
                                     meter_height,
                                     rssi,
+                                    rssi_val,
                                     mic_level,
                                     volume,
                                     true);
@@ -1101,6 +1111,7 @@ void _ui_drawMainBottom()
                            meter_width,
                            meter_height,
                            rssi,
+                           rssi_val,
                            squelch,
                            volume,
                            true,
@@ -1111,6 +1122,7 @@ void _ui_drawMainBottom()
                                 meter_width,
                                 meter_height,
                                 rssi,
+                                rssi_val,
                                 mic_level,
                                 volume,
                                 true);
@@ -1121,6 +1133,7 @@ void _ui_drawMainBottom()
                                 meter_width,
                                 meter_height,
                                 rssi,
+                                rssi_val,
                                 mic_level,
                                 volume,
                                 true);

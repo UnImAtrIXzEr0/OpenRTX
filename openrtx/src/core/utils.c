@@ -125,6 +125,54 @@ uint16_t rssiToBarPos(const rssi_t rssi, const uint16_t width)
                       / (RSSI_BAR_MAX_DBM - RSSI_BAR_MIN_DBM));
 }
 
+void rssiSmooth_reset(rssiSmooth_t *s)
+{
+    memset(s, 0, sizeof(rssiSmooth_t));
+}
+
+void rssiSmooth_update(rssiSmooth_t *s, const rssi_t rssi,
+                       const long long now)
+{
+    if (s->valid && ((now - s->lastSample) < RSSI_SMOOTH_SAMPLE_MS))
+        return;
+
+    s->lastSample = now;
+
+    // First sample: start bar and value at it
+    if (s->valid == false) {
+        s->valid = true;
+        s->bar16 = (int32_t)rssi * 16;
+        s->bar = rssi;
+        s->value = rssi;
+        s->lastValue = now;
+        s->sum = 0;
+        s->count = 0;
+        return;
+    }
+
+    // Bar: half of the difference per sample
+    s->bar16 += (((int32_t)rssi * 16) - s->bar16) / 2;
+    s->bar = (rssi_t)((s->bar16 >= 0) ? ((s->bar16 + 8) / 16)
+                                       : -((-s->bar16 + 8) / 16));
+
+    s->sum += rssi;
+    s->count++;
+
+    if ((now - s->lastValue) < RSSI_SMOOTH_VALUE_MS)
+        return;
+
+    // Value: mean of the last samples, rounded, with hysteresis
+    int32_t mean = (s->sum >= 0) ? ((s->sum + s->count / 2) / s->count)
+                                 : -((-s->sum + s->count / 2) / s->count);
+    int32_t diff = mean - s->value;
+    if ((diff >= RSSI_SMOOTH_VALUE_HYST) || (diff <= -RSSI_SMOOTH_VALUE_HYST))
+        s->value = (rssi_t)mean;
+
+    s->lastValue = now;
+    s->sum = 0;
+    s->count = 0;
+}
+
 uint8_t ctcssFreqToIndex(const uint16_t freq)
 {
     for(uint8_t idx = 0; idx < CTCSS_FREQ_NUM; idx += 1)
