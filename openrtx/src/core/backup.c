@@ -1011,15 +1011,22 @@ static bool bootloaderBusy()
 
 /*
  * Battery report for host tools, which check the charge before long flash
- * operations. Uses the same filtered voltage and charge as the battery icon.
- * The radio cannot tell whether a charger is connected, so the reply has no
- * charger field.
+ * operations. mv and pct are the filtered voltage and charge of the battery
+ * icon (held while transmitting). raw is a fresh reading, the mean of 16 ADC
+ * samples without the filter, for calibration against a multimeter and for
+ * logging a discharge curve. The radio cannot tell whether a charger is
+ * connected, so the reply has no charger field.
  */
 static void usbSendBattery()
 {
+    uint32_t raw = 0;
+    for(int i = 0; i < 16; i++)
+        raw += platform_getVbat();
+    raw = (raw + 8) / 16;
+
     char line[48];
-    snprintf(line, sizeof(line), "BATT mv=%u pct=%u",
-             (unsigned) state.v_bat, (unsigned) state.charge);
+    snprintf(line, sizeof(line), "BATT mv=%u pct=%u raw=%u",
+             (unsigned) state.v_bat, (unsigned) state.charge, (unsigned) raw);
     usbReply(line);
 }
 
