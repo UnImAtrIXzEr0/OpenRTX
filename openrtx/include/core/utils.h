@@ -144,12 +144,14 @@ uint8_t sqlFromIndex(const uint8_t index);
 #define SMETER_S9_DBM (-93)
 
 /**
- * Lowest RSSI shown by the RSSI bar on the main screen and lowest squelch
- * threshold. Below about -121 dBm the RSSI of the MD-UV3x0 only follows the
- * receiver noise (readings of about -122 to -138 dBm without a signal): the
- * bar stays empty and no value is shown.
+ * Lowest RSSI shown by the RSSI bar on the main screen. Without a signal
+ * (antenna removed) the MD-UV3x0 reads -137 to -135 dBm (raw 13-15, test
+ * 2026-12-17), about 10 dB below the thermal floor of the receiver (about
+ * -126 dBm with 7 dB noise figure in 12.5 kHz): the calibration of PR 48
+ * flattens below -110 dBm. Below -125 dBm the bar stays empty and no value
+ * is shown; readings from there to about -110 dBm are only indicative.
  */
-#define SMETER_FLOOR_DBM (-121)
+#define SMETER_FLOOR_DBM (-125)
 
 /**
  * Number of steps of one S-unit returned by rssiToSmeter().
@@ -169,9 +171,10 @@ uint16_t rssiToSmeter(const rssi_t rssi);
 
 /**
  * Bottom and top of the dBm scale of the RSSI bar on the main screen. The
- * bottom is the lowest RSSI the receiver can tell from its own noise
- * (SMETER_FLOOR_DBM), so the bar starts right where a signal shows, the
- * top is above the highest squelch threshold of the radio (-55 dBm).
+ * bottom is the display floor (SMETER_FLOOR_DBM), so the bar starts right
+ * where a value shows, the top is the highest squelch threshold of the
+ * radio (-55 dBm). The lowest squelch threshold (-121 dBm) sits a few
+ * pixels into the bar.
  */
 #define RSSI_BAR_MIN_DBM SMETER_FLOOR_DBM
 #define RSSI_BAR_MAX_DBM (-55)
