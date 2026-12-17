@@ -354,6 +354,10 @@ const char *test_page_items[] =
 {
     "Test Signal",
     "RSSI",
+#ifdef CONFIG_RSSI_MEASURE
+    "RSSI raw",
+    "Noise raw",
+#endif
     "S-Meter",
     "Squelch",
     "CTCSS",
@@ -364,8 +368,6 @@ const char *test_page_items[] =
     "BERT",
 #endif
 #ifdef CONFIG_RSSI_MEASURE
-    "RSSI raw",
-    "Noise raw",
     "PLL",
 #endif
     "Battery",

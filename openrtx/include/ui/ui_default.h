@@ -438,6 +438,10 @@ enum testPageItems
 {
     TP_TEST_SIGNAL = 0,
     TP_RSSI,
+#ifdef CONFIG_RSSI_MEASURE
+    TP_RSSI_RAW,        // Right under the RSSI: the values that jitter
+    TP_NOISE_RAW,
+#endif
     TP_SMETER,
     TP_SQUELCH,
     TP_CTCSS,
@@ -448,8 +452,6 @@ enum testPageItems
     TP_M17_BERT,
 #endif
 #ifdef CONFIG_RSSI_MEASURE
-    TP_RSSI_RAW,
-    TP_NOISE_RAW,
     TP_PLL,
 #endif
     TP_BATTERY,
