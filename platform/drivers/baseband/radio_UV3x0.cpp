@@ -717,17 +717,22 @@ static volatile bool     lastPllLock   = false;
 /**
  * Convert the raw AT1846S RSSI byte (register 0x1B, upper byte) to dBm.
  *
- * The upstream driver used a fixed offset (raw - 137) for both bands. A
- * measurement on an RT3S with a level-calibrated tinySA Ultra (unmodulated
- * carrier, -110 to -40 dBm at 145.500 and 435.000 MHz, 2026-12-16) gave a
- * per-band slope below 1 dB per step and a different offset per band:
+ * The upstream driver used a fixed offset (raw - 137) for both bands.
+ * Measured on an RT3S with a level-calibrated tinySA Ultra (unmodulated
+ * carrier at 145.500 and 435.000 MHz), in two segments that meet at about
+ * -112 dBm:
  *
- *   VHF: raw = 0.815 * dBm + 125.3  (residual rms 2.2 dB)
- *   UHF: raw = 0.911 * dBm + 137.9  (residual rms 1.0 dB)
+ *   -110 to -40 dBm (2026-12-16):
+ *     VHF: raw = 0.815 * dBm + 125.3  (residual rms 2.2 dB)
+ *     UHF: raw = 0.911 * dBm + 137.9  (residual rms 1.0 dB)
+ *   -105 to -128 dBm (2026-12-17, 20 dB attenuator after the tinySA):
+ *     VHF: raw = 1.073 * dBm + 154.1  (residual within +/-0.9 dB)
+ *     UHF: raw = 1.055 * dBm + 154.1  (residual within +/-0.4 dB)
  *
- * The inverse is applied here in per-mille fixed point. Below about
- * -110 dBm the raw value flattens towards the noise floor, so readings
- * there are only indicative.
+ * Below -112 dBm the raw value does not flatten: it gets steeper (about one
+ * step per dB), so the single upper line read up to 5 dB too low there.
+ * Without a signal the raw value is 12-13 (about -132 dBm). The inverse of
+ * each line is applied here in per-mille fixed point.
  */
 static rssi_t rssiFromRaw(const uint8_t raw)
 {
@@ -736,13 +741,29 @@ static rssi_t rssiFromRaw(const uint8_t raw)
 
     if(currRxBand == BND_VHF)
     {
-        slope  = 1226;
-        offset = -153600;
+        if(raw >= 34)
+        {
+            slope  = 1226;
+            offset = -153600;
+        }
+        else
+        {
+            slope  = 932;
+            offset = -143573;
+        }
     }
     else
     {
-        slope  = 1098;
-        offset = -151400;
+        if(raw >= 36)
+        {
+            slope  = 1098;
+            offset = -151400;
+        }
+        else
+        {
+            slope  = 948;
+            offset = -146044;
+        }
     }
 
     int32_t mdbm = (static_cast< int32_t >(raw) * slope) + offset;
