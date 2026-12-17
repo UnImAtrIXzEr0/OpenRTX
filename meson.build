@@ -63,6 +63,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/position.c',
                'openrtx/src/core/dtmf.c',
                'openrtx/src/core/devmem.c',
+               'openrtx/src/core/nvm_ab.c',
                'openrtx/src/core/m17stations.c',
                'openrtx/src/core/msgtemplates.c',
                'openrtx/src/core/settings.c',
@@ -1389,6 +1390,18 @@ messages_test = executable('messages_test',
                              'c_args'   : linux_c_args + messages_test_defs,
                              'cpp_args' : linux_cpp_args + messages_test_defs})
 
+# Device memory and the two-copy store on a simulated SPI flash: the test
+# provides nvm_read(), nvm_write() and nvm_erase()
+devmem_test_defs = ['-DCONFIG_DEVMEM', '-DCONFIG_DEVMEM_ADDR=0xFA0000']
+devmem_test = executable('devmem_test',
+                         sources : ['openrtx/src/core/devmem.c',
+                                    'openrtx/src/core/nvm_ab.c',
+                                    'openrtx/src/core/crc.c',
+                                    'tests/unit/devmem.cpp'],
+                         kwargs  : unit_test_opts + {
+                           'c_args'   : linux_c_args + devmem_test_defs,
+                           'cpp_args' : linux_cpp_args + devmem_test_defs})
+
 m17_sms_test = executable('m17_sms_test',
                           sources : ['openrtx/src/core/messages.c',
                                      'tests/unit/rtx_packet_stub.cpp',
@@ -1431,3 +1444,4 @@ test('Band Plan Repeater Shift Test', bandplan_test)
 test('Position Locator and Distance Test', position_test)
 test('M17 GNSS Meta Data Test', m17_gnss_test)
 test('DTMF Test', dtmf_test)
+test('Device Memory Power Loss Test', devmem_test)

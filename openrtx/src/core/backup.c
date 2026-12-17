@@ -175,7 +175,8 @@ static int getDataCallback(uint8_t *ptr, size_t size)
  * Write data to the flash, erasing each 4kB sector before writing its first
  * byte. Writes must proceed linearly from a sector-aligned address.
  *
- * @return 0 on success, -1 if the flash refused the erase or the write.
+ * @return 0 on success, -1 if the flash refused the erase or the write, or
+ * if the data read back differs.
  */
 static int writeLinear(uint32_t addr, const uint8_t *ptr, size_t size)
 {
@@ -191,6 +192,24 @@ static int writeLinear(uint32_t addr, const uint8_t *ptr, size_t size)
 
     if(nvm_devWrite(&eflash, addr, ptr, size) < 0)
         return -1;
+
+    // Read the data back: the SPI flash reports neither a refused program
+    // (e.g. a write protected area) nor a worn out cell, only a timeout.
+    // A difference ends the transfer, so the host does not report success.
+    uint8_t buf[128];
+    while(size > 0)
+    {
+        size_t chunk = (size > sizeof(buf)) ? sizeof(buf) : size;
+        if(nvm_devRead(&eflash, addr, buf, chunk) < 0)
+            return -1;
+
+        if(memcmp(buf, ptr, chunk) != 0)
+            return -1;
+
+        addr += chunk;
+        ptr  += chunk;
+        size -= chunk;
+    }
 
     return 0;
 }

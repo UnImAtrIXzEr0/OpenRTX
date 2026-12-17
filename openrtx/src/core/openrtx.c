@@ -12,6 +12,7 @@
 #include "core/voicePrompts.h"
 #include "core/graphics.h"
 #include "core/openrtx.h"
+#include "core/devmem.h"
 #include "core/threads.h"
 #include "core/state.h"
 #include "core/ui.h"
@@ -27,6 +28,7 @@ void openrtx_init()
 
     platform_init();    // Initialize low-level platform drivers
     state_init();       // Initialize radio state
+    devmem_init();      // Finish a device memory change cut by power loss
 
     gfx_init();         // Initialize display and graphics driver
     kbd_init();         // Initialize keyboard driver

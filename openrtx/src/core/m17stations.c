@@ -7,6 +7,7 @@
 #include "core/m17stations.h"
 #include "core/nvmem_access.h"
 #include "core/crc.h"
+#include "core/nvm_ab.h"
 #include "hwconfig.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -16,7 +17,9 @@
 /*
  * The whole list is one record: a magic word, a CRC and the callsigns. Erased
  * flash, or a record whose magic word or CRC does not match, is an empty list.
- * Saving rewrites the sector, which only happens on an explicit user action.
+ * Saving only happens on an explicit user action. It goes to the other one
+ * of two copies (core/nvm_ab.h), so that a power loss while saving keeps the
+ * list saved before.
  */
 #define M17STATIONS_MAGIC 0x534D // "MS"
 
@@ -33,23 +36,45 @@ static bool loaded = false;
 #ifdef CONFIG_DEVMEM
 
 // One 4 kB sector after the three sectors of the device memory channels,
-// inside the area reserved for the device memory.
+// inside the area reserved for the device memory, and a second copy further
+// on in the same area.
 #define M17STATIONS_SECTOR 4096
 #define M17STATIONS_ADDR (CONFIG_DEVMEM_ADDR + 0x3000)
+#define M17STATIONS_ADDR_B (CONFIG_DEVMEM_ADDR + 0x9000)
 
-static uint16_t m17stations_crc()
+_Static_assert(sizeof(struct m17stationsRecord)
+                   <= (M17STATIONS_SECTOR - NVM_AB_TRAILER),
+               "M17 stations list does not fit its sector");
+
+static const struct nvmAb m17stationsAb = {
+    .addr = { M17STATIONS_ADDR, M17STATIONS_ADDR_B },
+    .size = M17STATIONS_SECTOR,
+};
+
+static uint16_t m17stations_crc(const struct m17stationsRecord *rec)
 {
-    return crc_ccitt(&list.count,
-                     sizeof(list) - offsetof(struct m17stationsRecord, count));
+    return crc_ccitt(&rec->count,
+                     sizeof(*rec) - offsetof(struct m17stationsRecord, count));
+}
+
+/**
+ * Read the list from a copy, true if it is valid.
+ */
+static bool m17stations_read(uint32_t addr, void *arg)
+{
+    struct m17stationsRecord *rec = (struct m17stationsRecord *)arg;
+
+    return (nvm_read(0, 0, addr, rec, sizeof(*rec)) == 0)
+        && (rec->magic == M17STATIONS_MAGIC) && (rec->count <= M17STATIONS_MAX)
+        && (rec->crc == m17stations_crc(rec));
 }
 
 static void m17stations_load()
 {
     loaded = true;
 
-    if ((nvm_read(0, 0, M17STATIONS_ADDR, &list, sizeof(list)) < 0)
-        || (list.magic != M17STATIONS_MAGIC) || (list.count > M17STATIONS_MAX)
-        || (list.crc != m17stations_crc())) {
+    uint32_t addr = nvmAb_current(&m17stationsAb, m17stations_read, &list);
+    if ((addr == 0) || (m17stations_read(addr, &list) == false)) {
         memset(&list, 0, sizeof(list));
         return;
     }
@@ -60,14 +85,13 @@ static void m17stations_load()
 
 static int m17stations_store()
 {
+    static struct m17stationsRecord scratch;
+
     list.magic = M17STATIONS_MAGIC;
-    list.crc = m17stations_crc();
+    list.crc = m17stations_crc(&list);
 
-    int ret = nvm_erase(0, 0, M17STATIONS_ADDR, M17STATIONS_SECTOR);
-    if (ret < 0)
-        return ret;
-
-    return nvm_write(0, 0, M17STATIONS_ADDR, &list, sizeof(list));
+    return nvmAb_write(&m17stationsAb, m17stations_read, &scratch, &list,
+                       sizeof(list));
 }
 
 #else

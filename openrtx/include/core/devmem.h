@@ -24,6 +24,16 @@ extern "C" {
 #define DEVMEM_BANK 0xFFFF ///< Value of state.bank for the device memory
 
 /**
+ * Finish a slot change that was interrupted by a power loss. To be called
+ * once at power on, before the device memory is used and before a host tool
+ * can write to it over USB.
+ *
+ * @return 0 if there was nothing to do, 1 if an interrupted change was
+ * completed, a negative error code otherwise.
+ */
+int devmem_init(void);
+
+/**
  * Read a device memory slot.
  *
  * @param slot: slot number, from 0 to DEVMEM_SLOTS - 1.
