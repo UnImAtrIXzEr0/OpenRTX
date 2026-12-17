@@ -222,6 +222,10 @@ rssi_t rtx_getRssi()
 
 bool rtx_rxSquelchOpen()
 {
+    // The UI may draw before rtx_init() has set the opMode handler
+    if (currMode == nullptr)
+        return false;
+
     return currMode->rxSquelchOpen();
 }
 
