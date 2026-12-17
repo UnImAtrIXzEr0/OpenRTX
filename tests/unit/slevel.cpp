@@ -49,14 +49,18 @@ TEST_CASE("S-meter display uses the VHF/UHF scale", "[utils]")
 
 TEST_CASE("RSSI bar uses a linear dBm scale", "[utils]")
 {
-    const uint16_t w = 71; // 70 dB over 70 pixel steps: 1 px per dB
+    const uint16_t w = 67; // 66 dB over 66 pixel steps: 1 px per dB
 
+    REQUIRE(RSSI_BAR_MIN_DBM == SMETER_FLOOR_DBM);
     REQUIRE(rssiToBarPos(RSSI_BAR_MIN_DBM, w) == 0);
     REQUIRE(rssiToBarPos(-160, w) == 0);
     REQUIRE(rssiToBarPos(RSSI_BAR_MAX_DBM, w) == w - 1);
     REQUIRE(rssiToBarPos(-20, w) == w - 1);
-    REQUIRE(rssiToBarPos(-100, w) == 25);
+    REQUIRE(rssiToBarPos(-100, w) == 21);
     REQUIRE(rssiToBarPos(-93, 0) == 0);
+
+    // The lowest squelch threshold is the start of the bar
+    REQUIRE(rssiToBarPos(-SQL_DBM_BOTTOM, w) == 0);
 
     // The highest squelch level stays on the bar
     REQUIRE(rssiToBarPos(sLevelToRssi(SLEVEL_MAX), w) == w - 1);
@@ -103,7 +107,14 @@ TEST_CASE("RSSI display smoothing", "[utils]")
     rssiSmooth_update(&s, -70, t);
     REQUIRE(s.value == -70);
 
-    // The value changes at most twice a second
+    // A steady 1 dB change shows after two value periods
+    for (int i = 0; i < 6; i++) {
+        t += RSSI_SMOOTH_SAMPLE_MS;
+        rssiSmooth_update(&s, -71, t);
+    }
+    REQUIRE(s.value == -71);
+
+    // The value changes at most about three times a second
     long long changes = 0;
     rssi_t last = s.value;
     for (int i = 0; i < 20; i++) {
@@ -113,7 +124,7 @@ TEST_CASE("RSSI display smoothing", "[utils]")
             changes++;
         last = s.value;
     }
-    REQUIRE(changes <= 4);
+    REQUIRE(changes <= 7);
 }
 
 TEST_CASE("Squelch settings in dBm", "[utils]")

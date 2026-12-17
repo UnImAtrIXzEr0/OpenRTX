@@ -688,10 +688,12 @@ bool radio_checkRxTail()
 
 #ifdef CONFIG_FM_MIC_LEVEL
 /*
- * AT1846S mic_db reading taken as full scale (0 dB). Estimate: the register
- * counts 0.5 dB steps up to 0xFF; to be checked against the deviation.
+ * AT1846S mic_db reading (register 0x1A, low byte, 0.5 dB steps) taken as
+ * full scale (0 dB). OpenGD77 reads the same register and shows speech
+ * from 50 to 100 dB, i.e. raw 100 to 200; the former guess 0xFF put normal
+ * speech 30 dB below full scale, under the 40 dB of the level bar.
  */
-static constexpr int16_t FM_MIC_FULL_SCALE = 0xFF;
+static constexpr int16_t FM_MIC_FULL_SCALE = 200;
 
 int8_t radio_getMicLevelDb()
 {

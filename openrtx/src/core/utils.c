@@ -198,6 +198,7 @@ void rssiSmooth_update(rssiSmooth_t *s, const rssi_t rssi,
         s->lastValue = now;
         s->sum = 0;
         s->count = 0;
+        s->pending = 0;
         return;
     }
 
@@ -216,8 +217,16 @@ void rssiSmooth_update(rssiSmooth_t *s, const rssi_t rssi,
     int32_t mean = (s->sum >= 0) ? ((s->sum + s->count / 2) / s->count)
                                  : -((-s->sum + s->count / 2) / s->count);
     int32_t diff = mean - s->value;
-    if ((diff >= RSSI_SMOOTH_VALUE_HYST) || (diff <= -RSSI_SMOOTH_VALUE_HYST))
+    if ((diff >= RSSI_SMOOTH_VALUE_HYST) || (diff <= -RSSI_SMOOTH_VALUE_HYST)) {
         s->value = (rssi_t)mean;
+        s->pending = 0;
+    } else if ((diff != 0) && (diff == s->pending)) {
+        // Second 1 dB step in the same direction: a real change
+        s->value = (rssi_t)mean;
+        s->pending = 0;
+    } else {
+        s->pending = (int8_t)diff;
+    }
 
     s->lastValue = now;
     s->sum = 0;

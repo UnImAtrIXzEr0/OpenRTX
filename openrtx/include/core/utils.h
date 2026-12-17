@@ -144,9 +144,10 @@ uint8_t sqlFromIndex(const uint8_t index);
 #define SMETER_S9_DBM (-93)
 
 /**
- * Lowest RSSI shown by the RSSI bar on the main screen. Below about
- * -121 dBm the RSSI only follows the receiver noise (about -122 to -138 dBm
- * on the MD-UV3x0): the bar stays empty and no value is shown.
+ * Lowest RSSI shown by the RSSI bar on the main screen and lowest squelch
+ * threshold. Below about -121 dBm the RSSI of the MD-UV3x0 only follows the
+ * receiver noise (readings of about -122 to -138 dBm without a signal): the
+ * bar stays empty and no value is shown.
  */
 #define SMETER_FLOOR_DBM (-121)
 
@@ -168,11 +169,11 @@ uint16_t rssiToSmeter(const rssi_t rssi);
 
 /**
  * Bottom and top of the dBm scale of the RSSI bar on the main screen. The
- * bottom sits just below the receiver noise floor (about -125 dBm with a
- * noise figure of 6-8 dB in 12.5 kHz), the top above the highest squelch
- * level (S9 + 20 dB of the squelch scale, -53 dBm, is clamped to the end).
+ * bottom is the lowest RSSI the receiver can tell from its own noise
+ * (SMETER_FLOOR_DBM), so the bar starts right where a signal shows, the
+ * top is above the highest squelch threshold of the radio (-55 dBm).
  */
-#define RSSI_BAR_MIN_DBM (-125)
+#define RSSI_BAR_MIN_DBM SMETER_FLOOR_DBM
 #define RSSI_BAR_MAX_DBM (-55)
 
 /**
@@ -201,12 +202,13 @@ uint16_t rssiToBarPos(const rssi_t rssi, const uint16_t width);
  * The bar follows an average with a time constant of about 150 ms (half
  * of the difference per 100 ms sample), so it moves smoothly but still
  * shows a station coming up within a few tenths of a second. The value
- * is the mean of the samples of the last 500 ms, changes twice a second at
- * most and only by 2 dB or more (one step of the AT1846S RSSI is about
- * 1.1-1.2 dB, so 1 dB changes are mostly the last digit toggling).
+ * is the mean of the samples of the last 300 ms and changes at most about
+ * three times a second: at once by 2 dB or more, by 1 dB only when two
+ * means in a row agree (one step of the AT1846S RSSI is about 1.1-1.2 dB,
+ * so a single 1 dB change is mostly the last digit toggling).
  */
 #define RSSI_SMOOTH_SAMPLE_MS 100
-#define RSSI_SMOOTH_VALUE_MS 500
+#define RSSI_SMOOTH_VALUE_MS 300
 #define RSSI_SMOOTH_VALUE_HYST 2
 
 typedef struct {
@@ -215,6 +217,7 @@ typedef struct {
     int32_t bar16;        ///< Bar RSSI, dBm x16
     int32_t sum;          ///< Sum of the samples since the last value
     uint8_t count;        ///< Number of samples in sum
+    int8_t pending;       ///< Last 1 dB change waiting to be confirmed
     bool valid;           ///< Bar and value hold data
     rssi_t bar;           ///< Smoothed RSSI for the bar, dBm
     rssi_t value;         ///< RSSI value to print, dBm
