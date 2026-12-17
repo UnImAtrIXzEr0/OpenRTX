@@ -27,8 +27,8 @@
  * during a transmission and for a short recovery time after it, so that the
  * battery charge does not drop at every PTT press.
  */
-#define VBAT_TX_HOLD_MS     5000
-#define VBAT_INIT_SAMPLES   8
+#define VBAT_TX_HOLD_MS 5000
+#define VBAT_INIT_SAMPLES 8
 
 struct debouncer {
     uint16_t timeout;
@@ -39,7 +39,7 @@ state_t state;
 pthread_mutex_t state_mutex;
 static long long int lastUpdate = 0;
 static long long int vbatHoldUntil = 0;
-static uint32_t vbatFilt = 0;   // Filtered battery voltage, mV in Q8.8
+static uint32_t vbatFilt = 0; // Filtered battery voltage, mV in Q8.8
 static struct debouncer settingsDb;
 static struct debouncer vfoDb;
 
@@ -184,7 +184,7 @@ void state_init()
     for (int i = 0; i < VBAT_INIT_SAMPLES; i++)
         vbatSum += platform_getVbat();
     state.v_bat = vbatSum / VBAT_INIT_SAMPLES;
-    vbatFilt = ((uint32_t) state.v_bat) << 8;
+    vbatFilt = ((uint32_t)state.v_bat) << 8;
     state.charge = battery_getCharge(state.v_bat);
     state.rssi = -127.0f;
     state.volume = platform_getVolumeLevel();
@@ -253,10 +253,10 @@ void state_task()
     if (getTick() >= vbatHoldUntil) {
         uint16_t vbat = platform_getVbat();
 #if defined(PLATFORM_GD77) || defined(PLATFORM_DM1801)
-        vbatFilt = ((uint32_t) vbat) << 8;
+        vbatFilt = ((uint32_t)vbat) << 8;
 #else
-        int32_t diff = (int32_t)(((uint32_t) vbat) << 8) - (int32_t) vbatFilt;
-        vbatFilt = (uint32_t)((int32_t) vbatFilt + (diff / 50));
+        int32_t diff = (int32_t)(((uint32_t)vbat) << 8) - (int32_t)vbatFilt;
+        vbatFilt = (uint32_t)((int32_t)vbatFilt + (diff / 50));
 #endif
         state.v_bat = (vbatFilt + 128) >> 8;
     }
