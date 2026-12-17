@@ -195,7 +195,7 @@ struct settings
              m17RxTreble     : 4;  ///< M17 RX treble shelf, dB + AUDIO_EQ_ZERO
     uint8_t  fmAgcLevel      : 3,  ///< FM mic AGC target, HR_C6000 0xC3 = 2 * (value + 1)
              ctcssTail       : 2,  ///< CTCSS tail elimination, see enum ctcssTail
-             batteryPercent  : 1,  ///< With showBatteryIcon: percentage next to the icon
+             batteryPercent  : 1,  ///< With showBatteryIcon: percentage inside the icon
              _reserved4      : 2;  ///< Reserved for future use, keep set to 0
 }
 __attribute__((packed));

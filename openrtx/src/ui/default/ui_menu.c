@@ -462,7 +462,7 @@ int _ui_getDisplayValueName(char *buf, uint8_t max_len, uint8_t index)
             if(!last_state.settings.showBatteryIcon)
                 sniprintf(buf, max_len, "Percent");
             else if(last_state.settings.batteryPercent)
-                sniprintf(buf, max_len, "Icon + %%");
+                sniprintf(buf, max_len, "Icon + No.");
             else
                 sniprintf(buf, max_len, "Icon");
             return 0;

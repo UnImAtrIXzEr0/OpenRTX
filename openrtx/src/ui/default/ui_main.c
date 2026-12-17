@@ -144,6 +144,46 @@ static point_t _ui_drawStateLabel(point_t pos);
 #endif
 
 #ifdef UI_MAIN_CALM
+#ifndef CONFIG_BAT_NONE
+/*
+ * Battery outline with the charge as a number inside, no fill bar: the top
+ * bar leaves only 8 pixels inside a filled icon, too little for readable
+ * digits on a coloured bar. Outline and number take the colour of the
+ * battery icon (green above 60 %, yellow, red below 30 %).
+ */
+#define BAT_NUMBER_WIDTH 28
+
+static void _ui_drawBatteryNumber(uint16_t right, uint8_t charge)
+{
+    uint16_t width  = BAT_NUMBER_WIDTH - 2;     // Body, the tip takes 2 px
+    uint16_t height = layout.top_h - (layout.status_v_pad * 2);
+    point_t  pos    = {right - BAT_NUMBER_WIDTH, layout.status_v_pad};
+
+#ifdef CONFIG_PIX_FMT_RGB565
+    color_t color = {250, 180, 19, 255};
+    if(charge < 30)
+        color = (color_t){255, 0, 0, 255};
+    else if(charge > 60)
+        color = (color_t){0, 255, 0, 255};
+#else
+    color_t color = color_white;
+#endif
+
+    gfx_drawRect(pos, width, height, color, false);
+    point_t tip = {pos.x + width, pos.y + 3};
+    gfx_drawRect(tip, 2, height - 6, color, true);
+
+    char num[4];
+    sniprintf(num, sizeof(num), "%d", charge);
+    uint16_t textWidth = gfx_getTextWidth(FONT_SIZE_6PT, num);
+    point_t  textPos   = {pos.x + ((width - textWidth) / 2) + 1,
+                          pos.y + height - 3};
+    gfx_print(textPos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, color, "%s", num);
+}
+#endif
+#endif
+
+#ifdef UI_MAIN_CALM
 /*
  * Top bar of the calm main screen, laid out from both ends so that nothing
  * overlaps: state, status icons and repeater shift from the left, battery
@@ -164,22 +204,14 @@ static void _ui_drawCalmTop(ui_state_t *ui_state)
               "%s", volt);
     right -= gfx_getTextWidth(layout.top_font, volt);
 #else
-    if(last_state.settings.showBatteryIcon)
+    if(last_state.settings.showBatteryIcon && last_state.settings.batteryPercent)
     {
-        // Icon and percentage: a smaller icon left of the number
-        bool withPct = last_state.settings.batteryPercent;
-        if(withPct)
-        {
-            char pct[8];
-            sniprintf(pct, sizeof(pct), "%d%%", last_state.charge);
-            point_t pct_pos = {layout.top_pos.x, layout.top_pos.y - 2};
-            gfx_print(pct_pos, FONT_SIZE_6PT, TEXT_ALIGN_RIGHT, color_white,
-                      "%s", pct);
-            right -= gfx_getTextWidth(FONT_SIZE_6PT, pct) + 3;
-        }
-
-        uint16_t bat_width  = withPct ? (CONFIG_SCREEN_WIDTH / 12)
-                                      : (CONFIG_SCREEN_WIDTH / 9);
+        _ui_drawBatteryNumber(right, last_state.charge);
+        right -= BAT_NUMBER_WIDTH;
+    }
+    else if(last_state.settings.showBatteryIcon)
+    {
+        uint16_t bat_width  = CONFIG_SCREEN_WIDTH / 9;
         uint16_t bat_height = layout.top_h - (layout.status_v_pad * 2);
         point_t  bat_pos    = {right - bat_width, layout.status_v_pad};
         gfx_drawBattery(bat_pos, bat_width, bat_height, last_state.charge);

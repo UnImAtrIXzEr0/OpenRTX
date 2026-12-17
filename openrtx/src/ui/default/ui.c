@@ -4685,7 +4685,7 @@ void ui_updateFSM(bool *sync_rtx)
                             state.settings.standbyLedOff = !state.settings.standbyLedOff;
                             break;
                         case D_BATTERY:
-                            // Icon -> icon and percentage -> percentage
+                            // Icon -> icon with number -> percentage
                             if(!state.settings.showBatteryIcon)
                             {
                                 state.settings.showBatteryIcon = 1;
