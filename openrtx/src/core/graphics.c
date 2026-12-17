@@ -885,6 +885,15 @@ void gfx_drawSmeter(point_t start, uint16_t width, uint16_t height, rssi_t rssi,
         uint16_t volume_width = (bar_w * volume) / 255;
         point_t volume_pos = { start.x, (uint8_t)(start.y + 2) };
         gfx_drawRect(volume_pos, volume_width, volume_height, white, true);
+
+        // Name of the volume bar in the value column, if there is one
+        if (bar_w != width) {
+            color_t grey = { 150, 150, 150, 255 };
+            point_t vol_pos = { (uint8_t)(CONFIG_SCREEN_WIDTH
+                                          - (start.x + width)),
+                                (uint8_t)(start.y + 2 + font_height) };
+            gfx_print(vol_pos, font, TEXT_ALIGN_RIGHT, grey, "VOL");
+        }
     }
 
     // Upper bar: mic level while transmitting (full bar = clipping), else

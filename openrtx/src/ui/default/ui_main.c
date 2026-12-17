@@ -8,7 +8,6 @@
 #include "interfaces/cps_io.h"
 #include "interfaces/delays.h"
 #include <stdio.h>
-#include <stdlib.h>
 #include <stdint.h>
 #include "ui/ui_default.h"
 #include "core/devmem.h"
@@ -1100,19 +1099,6 @@ void _ui_drawMainBottom()
         rssi     = SMETER_FLOOR_DBM - 60;
         rssi_val = SMETER_FLOOR_DBM - 60;
     }
-
-    // Volume bar only for 2 s after the volume knob moved: the knob reading
-    // jitters by a few counts, so only a change of more than 3 counts counts
-    static uint8_t   volShown = 0;
-    static long long volMoved = -10000;
-    long long now = getTick();
-    if(abs((int) volume - (int) volShown) > 3)
-    {
-        volShown = volume;
-        volMoved = now;
-    }
-    if((now - volMoved) > 2000)
-        volume = 0;
 
     gfx_drawSmeter(meter_pos, meter_width, meter_height, rssi, rssi_val,
                    squelch, tx, mic_level, volume, true);
