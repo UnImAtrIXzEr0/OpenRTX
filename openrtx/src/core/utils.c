@@ -113,6 +113,18 @@ uint16_t rssiToSmeter(const rssi_t rssi)
     return (uint16_t)pos;
 }
 
+uint16_t rssiToBarPos(const rssi_t rssi, const uint16_t width)
+{
+    if ((width == 0) || (rssi <= RSSI_BAR_MIN_DBM))
+        return 0;
+
+    if (rssi >= RSSI_BAR_MAX_DBM)
+        return width - 1;
+
+    return (uint16_t)(((int32_t)(rssi - RSSI_BAR_MIN_DBM) * (width - 1))
+                      / (RSSI_BAR_MAX_DBM - RSSI_BAR_MIN_DBM));
+}
+
 uint8_t ctcssFreqToIndex(const uint16_t freq)
 {
     for(uint8_t idx = 0; idx < CTCSS_FREQ_NUM; idx += 1)

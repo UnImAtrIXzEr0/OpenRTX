@@ -101,9 +101,9 @@ rssi_t sLevelToRssi(const uint8_t slevel);
 #define SMETER_S9_DBM (-93)
 
 /**
- * Lowest RSSI shown by the S-meter bar on the main screen. Below about
+ * Lowest RSSI shown by the RSSI bar on the main screen. Below about
  * -121 dBm the RSSI only follows the receiver noise (about -122 to -138 dBm
- * on the MD-UV3x0), which would otherwise fill the bar up to S3-S4.
+ * on the MD-UV3x0): the bar stays empty and no value is shown.
  */
 #define SMETER_FLOOR_DBM (-121)
 
@@ -122,6 +122,33 @@ rssi_t sLevelToRssi(const uint8_t slevel);
  * SLEVEL_MAX * SMETER_STEPS (S9 + 20 dB or above).
  */
 uint16_t rssiToSmeter(const rssi_t rssi);
+
+/**
+ * Bottom and top of the dBm scale of the RSSI bar on the main screen. The
+ * bottom sits just below the receiver noise floor (about -125 dBm with a
+ * noise figure of 6-8 dB in 12.5 kHz), the top above the highest squelch
+ * level (S9 + 20 dB of the squelch scale, -53 dBm, is clamped to the end).
+ */
+#define RSSI_BAR_MIN_DBM (-125)
+#define RSSI_BAR_MAX_DBM (-55)
+
+/**
+ * Labels of the RSSI bar: 1 for S-units of the IARU Region 1 VHF/UHF scale
+ * (S5, S7, S9, S9 + 20 dB) at their place on the dBm scale, 0 for dBm values.
+ */
+#ifndef RSSI_SCALE_S_MARKS
+#define RSSI_SCALE_S_MARKS 1
+#endif
+
+/**
+ * Position of an RSSI value on the linear dBm scale of the RSSI bar.
+ *
+ * @param rssi: RSSI in dBm.
+ * @param width: width of the bar in pixels.
+ * @return position from 0 (RSSI_BAR_MIN_DBM or below) to width - 1
+ * (RSSI_BAR_MAX_DBM or above).
+ */
+uint16_t rssiToBarPos(const rssi_t rssi, const uint16_t width);
 
 /**
  * Retrieve the CTCSS tone index given its frequency in tenths of Hz.

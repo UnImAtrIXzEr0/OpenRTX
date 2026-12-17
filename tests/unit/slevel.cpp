@@ -46,3 +46,22 @@ TEST_CASE("S-meter display uses the VHF/UHF scale", "[utils]")
     for (rssi_t rssi = -160; rssi < -20; rssi++)
         REQUIRE(rssiToSmeter(rssi + 1) >= rssiToSmeter(rssi));
 }
+
+TEST_CASE("RSSI bar uses a linear dBm scale", "[utils]")
+{
+    const uint16_t w = 71; // 70 dB over 70 pixel steps: 1 px per dB
+
+    REQUIRE(rssiToBarPos(RSSI_BAR_MIN_DBM, w) == 0);
+    REQUIRE(rssiToBarPos(-160, w) == 0);
+    REQUIRE(rssiToBarPos(RSSI_BAR_MAX_DBM, w) == w - 1);
+    REQUIRE(rssiToBarPos(-20, w) == w - 1);
+    REQUIRE(rssiToBarPos(-100, w) == 25);
+    REQUIRE(rssiToBarPos(-93, 0) == 0);
+
+    // The highest squelch level stays on the bar
+    REQUIRE(rssiToBarPos(sLevelToRssi(SLEVEL_MAX), w) == w - 1);
+
+    // Never decreasing with the signal
+    for (rssi_t rssi = -160; rssi < -20; rssi++)
+        REQUIRE(rssiToBarPos(rssi + 1, 128) >= rssiToBarPos(rssi, 128));
+}

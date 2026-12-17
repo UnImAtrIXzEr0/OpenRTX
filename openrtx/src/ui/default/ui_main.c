@@ -1053,10 +1053,8 @@ void _ui_drawMainBottom()
 {
     // Squelch bar
     rssi_t   rssi = last_state.rssi;
-    // The receiver cannot measure below its noise floor: keep the bar empty
-    // there instead of showing the noise at S3-S4 of the VHF/UHF scale.
-    if(rssi < SMETER_FLOOR_DBM)
-        rssi = SMETER_FLOOR_DBM - 60;
+    // Below SMETER_FLOOR_DBM the meter keeps the bar empty and shows no
+    // value: the receiver only measures its own noise there.
     uint8_t  squelch = last_state.channel.sqlLevel;
     uint8_t  volume = last_state.volume;
     uint16_t meter_width = CONFIG_SCREEN_WIDTH - 2 * layout.horizontal_pad;
