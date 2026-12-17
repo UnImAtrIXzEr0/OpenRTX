@@ -453,6 +453,10 @@ const color_t yellow_fab413 = {250, 180, 19, 255};
 layout_t layout;
 state_t last_state;
 bool macro_latched;
+// Keys of the previous keyboard event, to find newly pressed ones
+static keyboard_t kbdPrevKeys = 0;
+// A macro key was used or the latch released while MONI was held
+static bool moniHoldUsed = false;
 static ui_state_t ui_state;
 static bool macro_menu = false;
 static bool layout_ready = false;
@@ -2236,7 +2240,16 @@ static void _ui_m17CheckCommandDone(bool txOngoing, bool *sync_rtx)
 }
 #endif // CONFIG_M17
 
-static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
+/*
+ * Macro menu (function key held or latched). Numbers and arrow keys act only
+ * when they are newly pressed (newKeys): the keyboard reports the held keys
+ * again with every change of another key and with each long press, e.g. the
+ * function key passing its long-press time while key 5 is still held. Acting
+ * on those would repeat the function, toggling the mode back.
+ *
+ * Returns true if a key changed something.
+ */
+static bool _ui_fsm_menuMacro(kbd_msg_t msg, keyboard_t newKeys, bool *sync_rtx)
 {
     // If there is no keyboard left and right select the menu entry to edit
 #if defined(CONFIG_UI_NO_KEYBOARD)
@@ -2251,13 +2264,16 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
         ui_state.macro_menu_selected++;
         ui_state.macro_menu_selected %= 9;
     }
-    if ((msg.keys & KEY_ENTER) && !msg.long_press)
+    if (newKeys & KEY_ENTER)
         ui_state.input_number = ui_state.macro_menu_selected + 1;
     else
         ui_state.input_number = 0;
 #else // CONFIG_UI_NO_KEYBOARD
-    ui_state.input_number = input_getPressedNumber(msg);
+    kbd_msg_t newMsg = { .value = 0 };
+    newMsg.keys = newKeys;
+    ui_state.input_number = input_getPressedNumber(newMsg);
 #endif // CONFIG_UI_NO_KEYBOARD
+    bool acted = (ui_state.input_number != 0);
     // CTCSS Encode/Decode Selection
     enum vpQueueFlags queueFlags = vp_getVoiceLevelQueueFlags();
 
@@ -2392,12 +2408,14 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             break;
     }
 
+    // Knob steps are one-shot events, the other keys count when pressed
 #if defined(PLATFORM_TTWRPLUS)
-    if(msg.keys & KEY_VOLDOWN)
+    if(newKeys & KEY_VOLDOWN)
 #else
-    if(msg.keys & KEY_LEFT || msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT)
+    if((newKeys & (KEY_LEFT | KEY_DOWN)) || (msg.keys & KNOB_LEFT))
 #endif // PLATFORM_TTWRPLUS
     {
+        acted = true;
 #ifdef CONFIG_KNOB_ABSOLUTE // If the radio has an absolute position knob
         state.channel.sqlLevel = sqlFromIndex(platform_getChSelector() - 1);
 #endif // CONFIG_KNOB_ABSOLUTE
@@ -2410,11 +2428,12 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
     }
 
 #if defined(PLATFORM_TTWRPLUS)
-    else if(msg.keys & KEY_VOLUP)
+    else if(newKeys & KEY_VOLUP)
 #else
-    else if(msg.keys & KEY_RIGHT || msg.keys & KEY_UP || msg.keys & KNOB_RIGHT)
+    else if((newKeys & (KEY_RIGHT | KEY_UP)) || (msg.keys & KNOB_RIGHT))
 #endif // PLATFORM_TTWRPLUS
     {
+        acted = true;
 #ifdef CONFIG_KNOB_ABSOLUTE
         state.channel.sqlLevel = sqlFromIndex(platform_getChSelector() - 1);
 #endif
@@ -2426,6 +2445,8 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             vp_announceSquelch(state.channel.sqlLevel, queueFlags);
         }
     }
+
+    return acted;
 }
 
 static void _ui_menuUp(uint8_t menu_entries)
@@ -3762,6 +3783,10 @@ void ui_updateFSM(bool *sync_rtx)
         msg.value = event.payload;
         bool f1Handled = false;
 
+        // Keys pressed since the previous keyboard event (rising edges)
+        keyboard_t newKeys = msg.keys & ~kbdPrevKeys;
+        kbdPrevKeys = msg.keys;
+
         // Any key ends a scan, and does nothing else
         if(scan.active && (msg.keys != 0))
         {
@@ -3792,26 +3817,36 @@ void ui_updateFSM(bool *sync_rtx)
 #endif
         // If MONI is pressed, activate MACRO functions
         bool moniPressed = msg.keys & KEY_MONI;
+        bool moniDown    = newKeys & KEY_MONI;
+        if(moniDown)
+            moniHoldUsed = false;
+
         if(moniPressed || macro_latched)
         {
             macro_menu = true;
 
             if(state.settings.macroMenuLatch == 1)
             {
-                // long press moni on its own latches function.
-                if (moniPressed && msg.long_press && !macro_latched)
+                // A new press of MONI releases the latch. Holding MONI on its
+                // own latches the menu, unless a macro key was used or the
+                // latch was released during this press.
+                if (moniDown && macro_latched)
+                {
+                    macro_latched = false;
+                    moniHoldUsed  = true;
+                    vp_beep(BEEP_FUNCTION_LATCH_OFF, LONG_BEEP);
+                }
+                else if (moniPressed && msg.long_press && !macro_latched
+                         && !moniHoldUsed && ((msg.keys & ~KEY_MONI) == 0))
                 {
                     macro_latched = true;
                     vp_beep(BEEP_FUNCTION_LATCH_ON, LONG_BEEP);
                 }
-                else if (moniPressed && macro_latched)
-                {
-                    macro_latched = false;
-                    vp_beep(BEEP_FUNCTION_LATCH_OFF, LONG_BEEP);
-                }
             }
 
-            _ui_fsm_menuMacro(msg, sync_rtx);
+            if(_ui_fsm_menuMacro(msg, newKeys, sync_rtx) && moniPressed)
+                moniHoldUsed = true;
+
             return;
         }
         else
