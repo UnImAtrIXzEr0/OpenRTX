@@ -94,6 +94,8 @@ private:
     long long dtmfPollTime; ///< Time of the next DTMF decoder read.
     long long dtmfLastTime; ///< Time the last DTMF digit was seen.
     char      dtmfLastCode; ///< Last DTMF digit seen.
+    char      dtmfCandCode; ///< DTMF digit read once, to be confirmed.
+    long long dtmfCandTime; ///< Time of that read.
     #endif
 
     bool   rfSqlOpen;   ///< Flag for RF squelch status (analog squelch).

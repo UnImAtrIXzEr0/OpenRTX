@@ -48,6 +48,9 @@ static constexpr long long DTMF_POLL_MS   = 20;
 static constexpr long long DTMF_REPEAT_MS = 100;
 // A digit after this pause starts a new received sequence
 static constexpr long long DTMF_NEW_SEQ_MS = 5000;
+// A digit counts only if the decoder reports it again on the next read,
+// within this time: a single report is taken as a false detection on noise.
+static constexpr long long DTMF_CONFIRM_MS = 100;
 #endif
 
 #ifdef CONFIG_CTCSS_TAIL
@@ -86,6 +89,8 @@ OpMode_FM::OpMode_FM() : rfSqlOpen(false), sqlOpen(false), enterRx(true)
     dtmfPollTime = 0;
     dtmfLastTime = 0;
     dtmfLastCode = 0;
+    dtmfCandCode = 0;
+    dtmfCandTime = 0;
     #endif
 }
 
@@ -324,6 +329,18 @@ void OpMode_FM::readRxDtmf(rtxStatus_t *const status)
 
     char code = radio_readRxDtmf();
     if(code == 0)
+    {
+        dtmfCandCode = 0;
+        return;
+    }
+
+    // The decoder flags a digit for as long as the tone lasts (40 ms or
+    // more): take it only when two reads in a row agree.
+    bool confirmed = (code == dtmfCandCode)
+                  && ((now - dtmfCandTime) <= DTMF_CONFIRM_MS);
+    dtmfCandCode = code;
+    dtmfCandTime = now;
+    if(confirmed == false)
         return;
 
     bool repeat = (code == dtmfLastCode)
