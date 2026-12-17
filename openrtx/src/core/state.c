@@ -21,6 +21,15 @@
 #define STATE_UPDATE_TICK_MS 100
 #define NVM_WRITE_DEBOUNCE_MS 3000
 
+/*
+ * Battery voltage: the load of the RF power amplifier pulls the voltage down
+ * by some hundred millivolt while transmitting. The filtered value is held
+ * during a transmission and for a short recovery time after it, so that the
+ * battery charge does not drop at every PTT press.
+ */
+#define VBAT_TX_HOLD_MS     5000
+#define VBAT_INIT_SAMPLES   8
+
 struct debouncer {
     uint16_t timeout;
     uint16_t crc;
@@ -29,6 +38,8 @@ struct debouncer {
 state_t state;
 pthread_mutex_t state_mutex;
 static long long int lastUpdate = 0;
+static long long int vbatHoldUntil = 0;
+static uint32_t vbatFilt = 0;   // Filtered battery voltage, mV in Q8.8
 static struct debouncer settingsDb;
 static struct debouncer vfoDb;
 
@@ -169,7 +180,11 @@ void state_init()
 #ifdef CONFIG_RTC
     state.time = platform_getCurrentTime();
 #endif
-    state.v_bat = platform_getVbat();
+    uint32_t vbatSum = 0;
+    for (int i = 0; i < VBAT_INIT_SAMPLES; i++)
+        vbatSum += platform_getVbat();
+    state.v_bat = vbatSum / VBAT_INIT_SAMPLES;
+    vbatFilt = ((uint32_t) state.v_bat) << 8;
     state.charge = battery_getCharge(state.v_bat);
     state.rssi = -127.0f;
     state.volume = platform_getVolumeLevel();
@@ -195,7 +210,7 @@ void state_init()
         state.settings.brightness = 100;
     }
 
-    debouncer_init(&settingsDb, &state.settings, sizeof(settings_t));
+    debouncer_init(&settingsDb, &state.settings, sizeof(struct settings));
     debouncer_init(&vfoDb, &state.channel, sizeof(channel_t));
 }
 
@@ -222,21 +237,29 @@ void state_task()
     pthread_mutex_lock(&state_mutex);
 
     /*
-     * Low-pass filtering with a time constant of 10s when updated at 1Hz
-     * Original computation: state.v_bat = 0.02*vbat + 0.98*state.v_bat
-     * Peak error is 18mV when input voltage is 49mV.
+     * Low-pass filtering: state.v_bat += 0.02 * (vbat - state.v_bat) at every
+     * update (10 Hz), a time constant of about 5 s. The filter state keeps
+     * 8 fractional bits; without them the integer steps left the value up to
+     * 49 mV away from the input.
      *
      * NOTE: GD77 and DM-1801 already have an hardware low-pass filter on the
      * vbat pin. Adding also the digital one seems to cause more troubles than
      * benefits.
      */
-    uint16_t vbat = platform_getVbat();
+    bool txOn = (rtx_getStatus()->opStatus == TX) || platform_getPttStatus();
+    if (txOn)
+        vbatHoldUntil = getTick() + VBAT_TX_HOLD_MS;
+
+    if (getTick() >= vbatHoldUntil) {
+        uint16_t vbat = platform_getVbat();
 #if defined(PLATFORM_GD77) || defined(PLATFORM_DM1801)
-    state.v_bat = vbat;
+        vbatFilt = ((uint32_t) vbat) << 8;
 #else
-    state.v_bat -= (state.v_bat * 2) / 100;
-    state.v_bat += (vbat * 2) / 100;
+        int32_t diff = (int32_t)(((uint32_t) vbat) << 8) - (int32_t) vbatFilt;
+        vbatFilt = (uint32_t)((int32_t) vbatFilt + (diff / 50));
 #endif
+        state.v_bat = (vbatFilt + 128) >> 8;
+    }
 
     /*
      * Update volume level, as a 50% average between previous value and a new
