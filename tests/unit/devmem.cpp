@@ -178,7 +178,8 @@ static void checkSlots(uint16_t changed, const channel_t *newCh)
 
         bool wasEmpty = ((i % 7) == 6);
         channel_t old = makeChannel(i);
-        bool isOld = wasEmpty ? (ret == 1) : ((ret == 0) && sameChannel(ch, old));
+        bool isOld = wasEmpty ? (ret == 1) :
+                                ((ret == 0) && sameChannel(ch, old));
 
         if (i != changed) {
             INFO("slot " << i);
@@ -186,8 +187,9 @@ static void checkSlots(uint16_t changed, const channel_t *newCh)
             continue;
         }
 
-        bool isNew = (newCh == nullptr) ? (ret == 1)
-                                        : ((ret == 0) && sameChannel(ch, *newCh));
+        bool isNew = (newCh == nullptr) ?
+                         (ret == 1) :
+                         ((ret == 0) && sameChannel(ch, *newCh));
         INFO("changed slot " << i);
         REQUIRE((isOld || isNew));
     }
@@ -238,7 +240,7 @@ static void powerCutTest(uint16_t slot, const channel_t *newCh)
     const unsigned int total = opsDone;
     REQUIRE(total > 0);
 
-    const size_t cuts[] = {0, 1, 2048, 4095};
+    const size_t cuts[] = { 0, 1, 2048, 4095 };
     for (unsigned int op = 0; op <= total; op++) {
         for (size_t cut : cuts) {
             INFO("cut at operation " << op << " after " << cut << " bytes");

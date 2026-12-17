@@ -54,7 +54,7 @@ struct devmemJournalHdr {
 } __attribute__((packed));
 
 #define DEVMEM_SLOTS_PER_SECTOR (DEVMEM_SECTOR / sizeof(struct devmemRecord))
-#define DEVMEM_SECTORS                                                    \
+#define DEVMEM_SECTORS \
     ((DEVMEM_SLOTS + DEVMEM_SLOTS_PER_SECTOR - 1) / DEVMEM_SLOTS_PER_SECTOR)
 #define DEVMEM_DATA_LEN (DEVMEM_SLOTS_PER_SECTOR * sizeof(struct devmemRecord))
 #define DEVMEM_JOURNAL_ADDR (CONFIG_DEVMEM_ADDR + 0xF000)
