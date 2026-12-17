@@ -782,8 +782,8 @@ static uint16_t rssiBarWidth(const uint16_t width)
  * IARU Region 1 VHF/UHF scale at their place on the dBm scale.
  */
 static void drawRssiScale(point_t start, uint16_t width, uint16_t bar_w,
-                          uint8_t y_marks, uint8_t y_labels, uint8_t y_value,
-                          rssi_t rssi)
+                          bool tx, uint8_t y_marks, uint8_t y_labels,
+                          uint8_t y_value, rssi_t rssi)
 {
     color_t white = { 255, 255, 255, 255 };
     color_t grey = { 150, 150, 150, 255 };
@@ -791,11 +791,17 @@ static void drawRssiScale(point_t start, uint16_t width, uint16_t bar_w,
     color_t red = { 255, 0, 0, 255 };
     fontSize_t font = FONT_SIZE_5PT;
 
-    // A mark every 10 dB, at round values
+    // While transmitting: mic level marks, every 10 dB of the level bar
+    for (int i = 0; tx && (i <= 4); i++) {
+        point_t mark = { (uint8_t)(start.x + i * (bar_w - 1) / 4), y_marks };
+        gfx_setPixel(mark, white);
+    }
+
+    // Otherwise a mark every 10 dB of the RSSI scale, at round values
     rssi_t first = RSSI_BAR_MIN_DBM - (RSSI_BAR_MIN_DBM % 10);
     if (first < RSSI_BAR_MIN_DBM)
         first += 10;
-    for (rssi_t dbm = first; dbm <= RSSI_BAR_MAX_DBM; dbm += 10) {
+    for (rssi_t dbm = first; !tx && (dbm <= RSSI_BAR_MAX_DBM); dbm += 10) {
         point_t mark = { (uint8_t)(start.x + rssiToBarPos(dbm, bar_w)),
                          y_marks };
         gfx_setPixel(mark, (dbm % 20 == 0) ? white : grey);
@@ -847,20 +853,24 @@ static void drawRssiScale(point_t start, uint16_t width, uint16_t bar_w,
 }
 
 /*
- * Function to draw RSSI-meter of arbitrary size
- * starting coordinates are relative to the top left point.
+ * Function to draw the RSSI meter of arbitrary size, same layout in every
+ * mode. Starting coordinates are relative to the top left point.
  *
- * .    .    .    .    .    .    .    .
- * ***********                 <-- Volume (optional)
- * ***************             <-- Squelch
+ * .    .    .    .    .    .    .    .        <-- 10 dB marks (RX) or
+ * ***********                 <-- Volume          mic level marks (TX)
+ * ***************             <-- Squelch (FM RX, yellow) or
+ * ***************                 mic level (TX, green)
  * ******************************      -87     <-- RSSI bar and value
- * -120      -100      -80       -60   dBm     <-- dBm scale (or S5 S7 S9 +20)
+ * ******************************
+ *  S5    S7     S9          +20       dBm     <-- labels (or dBm values)
  */
 void gfx_drawSmeter(point_t start, uint16_t width, uint16_t height, rssi_t rssi,
-                    rssi_t value, uint8_t squelch, uint8_t volume,
-                    bool drawVolume, color_t color)
+                    rssi_t value, uint8_t squelch, bool tx, uint8_t level,
+                    uint8_t volume, bool drawVolume)
 {
     color_t white = { 255, 255, 255, 255 };
+    color_t green = { 0, 255, 0, 255 };
+    color_t yellow = { 250, 180, 19, 255 };
 
     fontSize_t font = FONT_SIZE_5PT;
     uint8_t font_height = gfx_getFontHeight(font);
@@ -877,85 +887,29 @@ void gfx_drawSmeter(point_t start, uint16_t width, uint16_t height, rssi_t rssi,
         gfx_drawRect(volume_pos, volume_width, volume_height, white, true);
     }
 
-    // Squelch bar: ends where the squelch opens on the dBm scale
-    uint16_t squelch_height = bar_height * 2 / bar_height_divider;
-    uint16_t squelch_width = 0;
-    if (squelch > 0)
-        squelch_width = rssiToBarPos(sqlToRssi(squelch), bar_w);
-    point_t squelch_pos = { start.x, (uint8_t)(start.y + 2 + volume_height) };
-    gfx_drawRect(squelch_pos, squelch_width, squelch_height, color, true);
+    // Upper bar: mic level while transmitting (full bar = clipping), else
+    // the squelch threshold on the dBm scale (0 = none, e.g. in M17)
+    uint16_t upper_height = bar_height * 2 / bar_height_divider;
+    point_t upper_pos = { start.x, (uint8_t)(start.y + 2 + volume_height) };
+    if (tx) {
+        uint16_t level_width = (bar_w * level) / 255;
+        gfx_drawRect(upper_pos, level_width, upper_height, green, true);
+    } else if (squelch > 0) {
+        uint16_t squelch_width = rssiToBarPos(sqlToRssi(squelch), bar_w);
+        gfx_drawRect(upper_pos, squelch_width, upper_height, yellow, true);
+    }
 
     // RSSI bar
     uint16_t rssi_height = bar_height * 4 / bar_height_divider;
     uint16_t rssi_width = 0;
     if (rssi >= SMETER_FLOOR_DBM)
         rssi_width = rssiToBarPos(rssi, bar_w);
-    point_t rssi_pos = { start.x, (uint8_t)(start.y + 2 + squelch_height
+    point_t rssi_pos = { start.x, (uint8_t)(start.y + 2 + upper_height
                                             + volume_height) };
     gfx_drawRect(rssi_pos, rssi_width, rssi_height, white, true);
 
-    drawRssiScale(start, width, bar_w, start.y, start.y + height,
+    drawRssiScale(start, width, bar_w, tx, start.y, start.y + height,
                   rssi_pos.y + rssi_height, value);
-}
-
-/*
- * Function to draw RSSI-meter with level-meter of arbitrary size
- * Version without squelch bar for digital protocols
- * starting coordinates are relative to the top left point.
- *
- * ***********                 <-- Volume (optional)
- * *         *         *         *        *
- * *******************         <-- Level (mic while transmitting)
- * *         *         *         *        *
- * ******************************      -87     <-- RSSI bar and value
- * -120      -100      -80       -60   dBm     <-- dBm scale (or S5 S7 S9 +20)
- */
-void gfx_drawSmeterLevel(point_t start, uint16_t width, uint16_t height,
-                         rssi_t rssi, rssi_t value, uint8_t level,
-                         uint8_t volume, bool drawVolume)
-{
-    color_t green = { 0, 255, 0, 255 };
-    color_t white = { 255, 255, 255, 255 };
-
-    fontSize_t font = FONT_SIZE_5PT;
-    uint8_t font_height = gfx_getFontHeight(font);
-    uint16_t bar_height = (height - 6 - font_height);
-    uint16_t bar_height_divider = drawVolume ? 7 : 6;
-    uint16_t bar_w = rssiBarWidth(width);
-
-    uint16_t volume_height = drawVolume ? bar_height / bar_height_divider : 0;
-    if (drawVolume) {
-        // Speaker Volume Bar
-        uint16_t volume_width = (bar_w * volume) / 255;
-        point_t volume_pos = start;
-        gfx_drawRect(volume_pos, volume_width, volume_height, white, true);
-    }
-
-    // Level meter marks
-    for (int i = 0; i <= 4; i++) {
-        point_t pixel_pos = { start.x, (uint8_t)(start.y + volume_height) };
-        pixel_pos.x += i * (bar_w - 1) / 4;
-        gfx_setPixel(pixel_pos, white);
-        pixel_pos.y += ((bar_height / bar_height_divider * 3) + 3);
-        gfx_setPixel(pixel_pos, white);
-    }
-    // Level bar
-    uint16_t level_height = bar_height * 3 / bar_height_divider;
-    uint16_t level_width = (bar_w * level) / 255;
-    point_t level_pos = { start.x, (uint8_t)(start.y + 2 + volume_height) };
-    gfx_drawRect(level_pos, level_width, level_height, green, true);
-
-    // RSSI bar
-    uint16_t rssi_height = bar_height * 3 / bar_height_divider;
-    uint16_t rssi_width = 0;
-    if (rssi >= SMETER_FLOOR_DBM)
-        rssi_width = rssiToBarPos(rssi, bar_w);
-    point_t rssi_pos = { start.x, (uint8_t)(start.y + 5 + level_height
-                                            + volume_height) };
-    gfx_drawRect(rssi_pos, rssi_width, rssi_height, white, true);
-
-    drawRssiScale(start, width, bar_w, rssi_pos.y + rssi_height,
-                  start.y + height, rssi_pos.y + rssi_height, value);
 }
 
 /*

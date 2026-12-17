@@ -1090,56 +1090,18 @@ void _ui_drawMainBottom()
     if(mic_db > -40)
         mic_level = (uint8_t)(((int) mic_db + 40) * 255 / 40);
 
-    switch(last_state.channel.mode)
+    // Same layout in every mode: the squelch bar only in FM receive. While
+    // transmitting the RSSI is not measured: empty bar, no value.
+    if((last_state.channel.mode != OPMODE_FM) || tx)
+        squelch = 0;
+    if(tx)
     {
-        case OPMODE_FM:
-            #ifdef CONFIG_FM_MIC_LEVEL
-            if(tx)
-            {
-                gfx_drawSmeterLevel(meter_pos,
-                                    meter_width,
-                                    meter_height,
-                                    rssi,
-                                    rssi_val,
-                                    mic_level,
-                                    volume,
-                                    true);
-                break;
-            }
-            #endif
-            gfx_drawSmeter(meter_pos,
-                           meter_width,
-                           meter_height,
-                           rssi,
-                           rssi_val,
-                           squelch,
-                           volume,
-                           true,
-                           yellow_fab413);
-            break;
-        case OPMODE_DMR:
-            gfx_drawSmeterLevel(meter_pos,
-                                meter_width,
-                                meter_height,
-                                rssi,
-                                rssi_val,
-                                mic_level,
-                                volume,
-                                true);
-            break;
-        #ifdef CONFIG_M17
-        case OPMODE_M17:
-            gfx_drawSmeterLevel(meter_pos,
-                                meter_width,
-                                meter_height,
-                                rssi,
-                                rssi_val,
-                                mic_level,
-                                volume,
-                                true);
-            break;
-        #endif
+        rssi     = SMETER_FLOOR_DBM - 60;
+        rssi_val = SMETER_FLOOR_DBM - 60;
     }
+
+    gfx_drawSmeter(meter_pos, meter_width, meter_height, rssi, rssi_val,
+                   squelch, tx, mic_level, volume, true);
 }
 
 #ifdef UI_MAIN_CALM
