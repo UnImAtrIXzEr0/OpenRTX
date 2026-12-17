@@ -459,11 +459,13 @@ int _ui_getDisplayValueName(char *buf, uint8_t max_len, uint8_t index)
                      currentLanguage->on);
             return 0;
         case D_BATTERY:
-            sniprintf(buf, max_len, "%s",
-                     (last_state.settings.showBatteryIcon) ?
-                     currentLanguage->on :
-                     currentLanguage->off);
-	    return 0;
+            if(!last_state.settings.showBatteryIcon)
+                sniprintf(buf, max_len, "Percent");
+            else if(last_state.settings.batteryPercent)
+                sniprintf(buf, max_len, "Icon + %%");
+            else
+                sniprintf(buf, max_len, "Icon");
+            return 0;
     }
     sniprintf(buf, max_len, "%d", value);
     return 0;

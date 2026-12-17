@@ -195,7 +195,8 @@ struct settings
              m17RxTreble     : 4;  ///< M17 RX treble shelf, dB + AUDIO_EQ_ZERO
     uint8_t  fmAgcLevel      : 3,  ///< FM mic AGC target, HR_C6000 0xC3 = 2 * (value + 1)
              ctcssTail       : 2,  ///< CTCSS tail elimination, see enum ctcssTail
-             _reserved4      : 3;  ///< Reserved for future use, keep set to 0
+             batteryPercent  : 1,  ///< With showBatteryIcon: percentage next to the icon
+             _reserved4      : 2;  ///< Reserved for future use, keep set to 0
 }
 __attribute__((packed));
 
@@ -251,6 +252,7 @@ static const struct settings default_settings =
     AUDIO_EQ_ZERO,                // M17 RX treble 0 dB
     3,                            // FM mic AGC target: HR_C6000 default 0x08
     CTCSS_TAIL_OFF,               // No CTCSS tail elimination
+    0,                            // Battery: no percentage next to the icon
     0,                            // not used
 };
 

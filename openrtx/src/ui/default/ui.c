@@ -219,7 +219,7 @@ const char *display_items[] =
 #endif
     "Standby Timer",
     "Standby LED",
-    "Battery Icon"
+    "Battery"
 };
 
 #ifdef CONFIG_GPS
@@ -4685,7 +4685,21 @@ void ui_updateFSM(bool *sync_rtx)
                             state.settings.standbyLedOff = !state.settings.standbyLedOff;
                             break;
                         case D_BATTERY:
-                            state.settings.showBatteryIcon = !state.settings.showBatteryIcon;
+                            // Icon -> icon and percentage -> percentage
+                            if(!state.settings.showBatteryIcon)
+                            {
+                                state.settings.showBatteryIcon = 1;
+                                state.settings.batteryPercent  = 0;
+                            }
+                            else if(!state.settings.batteryPercent)
+                            {
+                                state.settings.batteryPercent = 1;
+                            }
+                            else
+                            {
+                                state.settings.showBatteryIcon = 0;
+                                state.settings.batteryPercent  = 0;
+                            }
                             break;
                         default:
                             state.ui_screen = SETTINGS_DISPLAY;

@@ -166,7 +166,20 @@ static void _ui_drawCalmTop(ui_state_t *ui_state)
 #else
     if(last_state.settings.showBatteryIcon)
     {
-        uint16_t bat_width  = CONFIG_SCREEN_WIDTH / 9;
+        // Icon and percentage: a smaller icon left of the number
+        bool withPct = last_state.settings.batteryPercent;
+        if(withPct)
+        {
+            char pct[8];
+            sniprintf(pct, sizeof(pct), "%d%%", last_state.charge);
+            point_t pct_pos = {layout.top_pos.x, layout.top_pos.y - 2};
+            gfx_print(pct_pos, FONT_SIZE_6PT, TEXT_ALIGN_RIGHT, color_white,
+                      "%s", pct);
+            right -= gfx_getTextWidth(FONT_SIZE_6PT, pct) + 3;
+        }
+
+        uint16_t bat_width  = withPct ? (CONFIG_SCREEN_WIDTH / 12)
+                                      : (CONFIG_SCREEN_WIDTH / 9);
         uint16_t bat_height = layout.top_h - (layout.status_v_pad * 2);
         point_t  bat_pos    = {right - bat_width, layout.status_v_pad};
         gfx_drawBattery(bat_pos, bat_width, bat_height, last_state.charge);
