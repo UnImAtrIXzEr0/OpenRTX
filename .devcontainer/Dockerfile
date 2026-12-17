@@ -49,15 +49,18 @@ RUN apt-get update -y && apt-get install -y --no-install-recommends \
 # before (see issue #469), bump the SHA deliberately.
 ARG MIOSIX_KERNEL_SHA=361e8c35b09ad73c15ded5332dff21ce8c9a711d
 # ftpmirror.gnu.org redirects to a random mirror; on 2026-12-16 it sent the
-# build to a mirror with a broken TLS certificate. Use the GNU main server.
-ARG GNU_MIRROR=https://ftp.gnu.org/gnu
+# build to a mirror with a broken TLS certificate, and on 2026-12-17
+# ftp.gnu.org itself timed out. Try a fixed list of mirrors in turn.
+ARG GNU_MIRRORS="https://ftp.gnu.org/gnu https://mirrors.kernel.org/gnu https://ftp.fau.de/gnu https://mirror.netcologne.de/gnu"
+COPY .devcontainer/gnu-fetch.sh /usr/local/bin/gnu-fetch.sh
 RUN git init miosix-kernel \
   && cd miosix-kernel \
   && git remote add origin https://github.com/fedetft/miosix-kernel.git \
   && git fetch --depth 1 origin ${MIOSIX_KERNEL_SHA} \
   && git checkout FETCH_HEAD \
   && cd tools/compiler/gcc-9.2.0-mp3.2 \
-  && sed -i "s#https://ftpmirror.gnu.org/#${GNU_MIRROR}/#" download.sh \
+  && sed -i "s#^\$WGET https://ftpmirror.gnu.org/#GNU_MIRRORS=\"${GNU_MIRRORS}\" sh /usr/local/bin/gnu-fetch.sh #" download.sh \
+  && grep -q gnu-fetch download.sh \
   && sh download.sh \
   && bash install-script.sh -j`nproc`
 
