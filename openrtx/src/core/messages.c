@@ -14,6 +14,7 @@
 #include "interfaces/delays.h"
 #include "core/nvmem_access.h"
 #include "core/crc.h"
+#include "core/nvm_ab.h"
 #endif
 
 /* Maximum number of entries held in the inbox. */
@@ -374,8 +375,13 @@ static void markDirty(void)
  * and never while a message is being sent.
  *
  * Layout: header, then one record per entry, oldest first, each followed by
- * its body (bodyLen bytes, no terminator).
+ * its body (bodyLen bytes, no terminator). Saved in turn to two copies
+ * (core/nvm_ab.h), so that a power loss while saving keeps the inbox saved
+ * before.
  */
+#ifndef CONFIG_MESSAGES_STORE_ADDR_B
+#error "CONFIG_MESSAGES_STORE_ADDR_B: second copy of the inbox needed"
+#endif
 #ifndef CONFIG_MESSAGES_STORE_SIZE
 #define CONFIG_MESSAGES_STORE_SIZE 0x2000
 #endif
@@ -405,9 +411,49 @@ struct storeRecord {
 _Static_assert(sizeof(struct storeHeader)
                        + (CONFIG_MESSAGES_MAX_ENTRIES
                           * sizeof(struct storeRecord))
-                       + CONFIG_MESSAGES_POOL_BYTES
+                       + CONFIG_MESSAGES_POOL_BYTES + NVM_AB_TRAILER
                    <= CONFIG_MESSAGES_STORE_SIZE,
                "the saved inbox must fit its flash area");
+
+static const struct nvmAb storeAb = {
+    .addr = { CONFIG_MESSAGES_STORE_ADDR, CONFIG_MESSAGES_STORE_ADDR_B },
+    .size = CONFIG_MESSAGES_STORE_SIZE,
+};
+
+/**
+ * Read the header of a copy and check its data, true if it is valid. The
+ * header is returned in arg.
+ */
+static bool storeValid(uint32_t addr, void *arg)
+{
+    struct storeHeader *hdr = (struct storeHeader *)arg;
+
+    if (nvm_read(0, 0, addr, hdr, sizeof(*hdr)) < 0)
+        return false;
+
+    if ((hdr->magic != STORE_MAGIC)
+        || (hdr->count > CONFIG_MESSAGES_MAX_ENTRIES)
+        || (hdr->length
+            > (CONFIG_MESSAGES_STORE_SIZE - sizeof(*hdr) - NVM_AB_TRAILER)))
+        return false;
+
+    // CRC of the data, read in small pieces
+    uint8_t buf[64];
+    uint16_t crc = 0;
+    uint32_t pos = addr + sizeof(*hdr);
+    size_t left = hdr->length;
+    while (left > 0) {
+        size_t chunk = (left > sizeof(buf)) ? sizeof(buf) : left;
+        if (nvm_read(0, 0, pos, buf, chunk) < 0)
+            return false;
+
+        crc = crc_ccitt_update(crc, buf, chunk);
+        pos += chunk;
+        left -= chunk;
+    }
+
+    return crc == hdr->crc;
+}
 
 static void storeSave(struct messageCtx *ctx)
 {
@@ -451,9 +497,8 @@ static void storeSave(struct messageCtx *ctx)
     hdr.crc = crc_ccitt(buf + sizeof(hdr), len);
     memcpy(buf, &hdr, sizeof(hdr));
 
-    if (nvm_erase(0, 0, CONFIG_MESSAGES_STORE_ADDR, CONFIG_MESSAGES_STORE_SIZE)
-        == 0)
-        nvm_write(0, 0, CONFIG_MESSAGES_STORE_ADDR, buf, sizeof(hdr) + len);
+    struct storeHeader scratch;
+    nvmAb_write(&storeAb, storeValid, &scratch, buf, sizeof(hdr) + len);
 
     free(buf);
 }
@@ -462,20 +507,15 @@ static void storeLoad(struct messageCtx *ctx)
 {
     struct storeHeader hdr;
 
-    if (nvm_read(0, 0, CONFIG_MESSAGES_STORE_ADDR, &hdr, sizeof(hdr)) < 0)
-        return;
-
-    if ((hdr.magic != STORE_MAGIC) || (hdr.count > CONFIG_MESSAGES_MAX_ENTRIES)
-        || (hdr.length > (CONFIG_MESSAGES_STORE_SIZE - sizeof(hdr))))
+    const uint32_t addr = nvmAb_current(&storeAb, storeValid, &hdr);
+    if ((addr == 0) || (storeValid(addr, &hdr) == false))
         return;
 
     uint8_t *buf = malloc(hdr.length + 1);
     if (buf == NULL)
         return;
 
-    if ((nvm_read(0, 0, CONFIG_MESSAGES_STORE_ADDR + sizeof(hdr), buf,
-                  hdr.length)
-         < 0)
+    if ((nvm_read(0, 0, addr + sizeof(hdr), buf, hdr.length) < 0)
         || (crc_ccitt(buf, hdr.length) != hdr.crc)) {
         free(buf);
         return;

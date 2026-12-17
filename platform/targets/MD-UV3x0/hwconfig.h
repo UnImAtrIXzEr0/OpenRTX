@@ -117,6 +117,10 @@ extern const struct Adc adc1;
  * templates at +0x4000, M17 stations at +0x3000 */
 #define CONFIG_MESSAGES_STORE_ADDR (CONFIG_DEVMEM_ADDR + 0x5000)
 #define CONFIG_MESSAGES_STORE_SIZE 0x2000
+/* Second copies, written in turn with the first ones (core/nvm_ab.h):
+ * inbox +0x7000 (8 kB), M17 stations +0x9000. +0xF000 is the device memory
+ * journal sector (core/devmem.c). */
+#define CONFIG_MESSAGES_STORE_ADDR_B (CONFIG_DEVMEM_ADDR + 0x7000)
 #define CONFIG_MSG_TEMPLATES_ADDR (CONFIG_DEVMEM_ADDR + 0x4000)
 
 #endif /* HWCONFIG_H */
