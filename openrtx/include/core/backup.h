@@ -61,6 +61,17 @@ void eflash_restore();
  *                 battery voltage and the charge the radio shows in its
  *                 battery icon (capability "BATT"). Read only. Host tools
  *                 use it to check the charge before flashing.
+ *  "ORTX-STAT"    reply one line "STAT key=value ...", the live values of the
+ *                 test page (capability "STAT"). Read only, also allowed
+ *                 while transmitting. Keys: up (seconds), mode (fm, nfm, m17,
+ *                 dmr, none), tx, ptt, rx, txf (Hz), rssi (dBm), sql, ctcss
+ *                 (-1 no tone set, 0, 1), mic (dB below full scale, only
+ *                 while transmitting), m17sync, ber (per mille, -1 none),
+ *                 frames, bad, bert_bits, bert_err, clip (M17 mic clipped
+ *                 frames), rssi_raw, noise_raw, pll, mv, pct, temp (degrees
+ *                 C, MCU), vol. Keys a radio cannot measure are left out;
+ *                 host tools ignore unknown keys. Poll at most a few times a
+ *                 second: the radio waits for the host to read each reply.
  *  "ORTX-WRITE"   start a flash restore (XMODEM receive), like the menu entry.
  *  "ORTX-GET"     list the radio settings, one "key=value" line each, then
  *                 "END" (capability "SET").

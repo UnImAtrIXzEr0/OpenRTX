@@ -12,6 +12,7 @@
 #include "core/audio_codec.h"
 #include "rtx/rtx.h"
 #include "interfaces/platform.h"
+#include "interfaces/radio.h"
 #include "drivers/usb_vcom.h"
 #include <string.h>
 #include <stdbool.h>
@@ -445,6 +446,7 @@ void eflash_restore()
  *  BOOT "ORTX-BOOTLOADER" switches to the TYT bootloader after a
  *       confirmation on the radio
  *  BATT "ORTX-BATT" reports the battery voltage and charge
+ *  STAT "ORTX-STAT" reports the live values of the test page in one line
  */
 #if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_DM1701)
 #define USB_CAP_RTXC " RTXC"
@@ -466,10 +468,10 @@ void eflash_restore()
 
 #if SECREG_NUM > 0
 #define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW " SET RANGE" \
-                         USB_CAP_BOOT " BATT"
+                         USB_CAP_BOOT " BATT STAT"
 #else
 #define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET RANGE" USB_CAP_BOOT \
-                         " BATT"
+                         " BATT STAT"
 #endif
 
 #define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1" \
@@ -1049,6 +1051,102 @@ static void usbSendBattery()
     usbReply(line);
 }
 
+/*
+ * Live values for host tools ("ORTX-STAT"), the same as on the test page, in
+ * one line of key=value pairs. Allowed while transmitting. Only values that
+ * other threads have already measured are read here: this runs in the main
+ * thread, which must not talk to the radio chip (the RTX thread owns the I2C
+ * bus to the AT1846S). The MCU temperature is one ADC sample, as for the
+ * battery. Keys that the radio cannot measure are left out, so host tools
+ * must ignore unknown keys and accept missing ones.
+ */
+static void usbSendStatus()
+{
+    pthread_mutex_lock(&state_mutex);
+    uint32_t upSec  = (uint32_t)(getTick() / 1000);
+    rssi_t   rssi   = state.rssi;
+    uint16_t mv     = state.v_bat;
+    uint8_t  pct    = state.charge;
+    uint8_t  volume = state.volume;
+    pthread_mutex_unlock(&state_mutex);
+
+    const rtxStatus_t *rtx = rtx_getStatus();
+    uint8_t opMode = rtx->opMode;
+    bool    tx     = (rtx->opStatus == TX);
+
+    const char *mode = "none";
+    if(opMode == OPMODE_FM)
+        mode = (rtx->bandwidth == BW_25) ? "fm" : "nfm";
+    else if(opMode == OPMODE_M17)
+        mode = "m17";
+    else if(opMode == OPMODE_DMR)
+        mode = "dmr";
+
+    char   line[320];
+    size_t len = 0;
+    #define STAT_ADD(...) \
+        do { \
+            if(len < sizeof(line)) \
+                len += snprintf(line + len, sizeof(line) - len, __VA_ARGS__); \
+        } while(0)
+
+    STAT_ADD("STAT up=%lu mode=%s tx=%d ptt=%d rx=%lu txf=%lu",
+             (unsigned long) upSec, mode, tx ? 1 : 0,
+             platform_getPttStatus() ? 1 : 0,
+             (unsigned long) rtx->rxFrequency,
+             (unsigned long) rtx->txFrequency);
+    STAT_ADD(" rssi=%ld sql=%d ctcss=%d", (long) rssi,
+             rtx_rxSquelchOpen() ? 1 : 0, (int) rtx_fmRxToneDetected());
+
+    // Mic level only while transmitting, as on the level bar: FM from the
+    // radio (read by the RTX thread), M17 from the voice encoder
+    if(tx)
+    {
+        int8_t micDb = -90;
+        if(opMode == OPMODE_FM)
+        {
+            #ifdef CONFIG_FM_MIC_LEVEL
+            micDb = rtx_fmMicLevelDb();
+            #endif
+        }
+        else
+        {
+            micDb = codec_micLevelDb();
+        }
+        STAT_ADD(" mic=%d", (int) micDb);
+    }
+
+    #ifdef CONFIG_M17
+    struct m17RxQuality q;
+    rtx_m17RxQuality(&q);
+    STAT_ADD(" m17sync=%d ber=%d frames=%u bad=%u bert_bits=%lu bert_err=%lu"
+             " clip=%lu",
+             q.locked ? 1 : 0, (int) q.berPermille, (unsigned) q.frames,
+             (unsigned) q.badFrames, (unsigned long) q.bertBits,
+             (unsigned long) q.bertErrors,
+             (unsigned long) codec_clippedFrames());
+    #endif
+
+    #ifdef CONFIG_RSSI_MEASURE
+    uint8_t raw;
+    uint8_t noise;
+    radio_getRssiNoiseRaw(&raw, &noise);
+    STAT_ADD(" rssi_raw=%u noise_raw=%u pll=%d", (unsigned) raw,
+             (unsigned) noise, radio_pllLocked() ? 1 : 0);
+    #endif
+
+    STAT_ADD(" mv=%u pct=%u", (unsigned) mv, (unsigned) pct);
+
+    #ifdef CONFIG_MCU_TEMP
+    STAT_ADD(" temp=%d", (int) platform_getMcuTemp());
+    #endif
+
+    STAT_ADD(" vol=%u", (unsigned) volume);
+    #undef STAT_ADD
+
+    usbReply(line);
+}
+
 static void usbHandleCommand(const char *cmd)
 {
     if(strcmp(cmd, "ORTX?") == 0)
@@ -1072,6 +1170,12 @@ static void usbHandleCommand(const char *cmd)
     if(strcmp(cmd, "ORTX-BATT") == 0)
     {
         usbSendBattery();
+        return;
+    }
+
+    if(strcmp(cmd, "ORTX-STAT") == 0)
+    {
+        usbSendStatus();
         return;
     }
 
