@@ -448,6 +448,8 @@ void eflash_restore()
  *  BATT "ORTX-BATT" reports the battery voltage and charge
  *  STAT "ORTX-STAT" reports the live values of the test page in one line
  *  NOTX "ORTX-NOTX <seconds>" blocks the PTT while a host tool is connected
+ *  HEARD the M17 Last Heard log is kept in the flash at CONFIG_LASTHEARD_ADDR
+ *       (core/lastheard.h), readable with RANGE
  */
 #if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_DM1701)
 #define USB_CAP_RTXC " RTXC"
@@ -467,12 +469,18 @@ void eflash_restore()
 #define USB_CAP_BOOT ""
 #endif
 
+#if defined(CONFIG_LASTHEARD_ADDR)
+#define USB_CAP_HEARD " HEARD"
+#else
+#define USB_CAP_HEARD ""
+#endif
+
 #if SECREG_NUM > 0
 #define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW " SET RANGE" \
-                         USB_CAP_BOOT " BATT STAT NOTX"
+                         USB_CAP_BOOT " BATT STAT NOTX" USB_CAP_HEARD
 #else
 #define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET RANGE" USB_CAP_BOOT \
-                         " BATT STAT NOTX"
+                         " BATT STAT NOTX" USB_CAP_HEARD
 #endif
 
 #define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1" \

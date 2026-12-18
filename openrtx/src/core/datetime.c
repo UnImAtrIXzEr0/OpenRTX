@@ -149,3 +149,56 @@ void realignTimeInfo(datetime_t *time)
         }
     }
 }
+
+#define SECONDS_PER_DAY 86400UL
+
+static uint16_t daysInMonth(uint8_t month, uint8_t year)
+{
+    if ((month == 2) && (daysInYear(year) == 366))
+        return 29;
+
+    return DAYS_IN_MONTH[month - 1];
+}
+
+uint32_t datetime_toSeconds(datetime_t t)
+{
+    uint32_t days = 0;
+
+    for (uint8_t y = 0; y < t.year; y++)
+        days += daysInYear(y);
+
+    for (uint8_t m = 1; m < t.month; m++)
+        days += daysInMonth(m, t.year);
+
+    days += t.date - 1;
+
+    return (days * SECONDS_PER_DAY) + (t.hour * 3600UL) + (t.minute * 60UL)
+         + t.second;
+}
+
+datetime_t datetime_fromSeconds(uint32_t s)
+{
+    datetime_t t;
+    uint32_t days = s / SECONDS_PER_DAY;
+    uint32_t rest = s % SECONDS_PER_DAY;
+
+    t.hour = rest / 3600;
+    t.minute = (rest % 3600) / 60;
+    t.second = rest % 60;
+    t.day = ((days + 5) % 7) + 1; // 2000-01-01 was a Saturday
+
+    t.year = 0;
+    while (days >= daysInYear(t.year)) {
+        days -= daysInYear(t.year);
+        t.year++;
+    }
+
+    t.month = 1;
+    while (days >= daysInMonth(t.month, t.year)) {
+        days -= daysInMonth(t.month, t.year);
+        t.month++;
+    }
+
+    t.date = days + 1;
+    return t;
+}

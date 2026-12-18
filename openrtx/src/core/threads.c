@@ -22,6 +22,7 @@
 #include "core/gps.h"
 #include "core/voicePrompts.h"
 #include "core/messages.h"
+#include "core/lastheard.h"
 #include "protocols/M17/MessageSource.h"
 #include "core/beeps.h"
 #include "core/dtmf.h"
@@ -154,6 +155,10 @@ void *ui_threadFunc(void *arg)
 
     ui_terminate();
     gfx_terminate();
+
+    #if defined(CONFIG_M17)
+    lastheard_terminate();
+    #endif
 
     #if defined(CONFIG_MESSAGES)
     messages_terminate();
