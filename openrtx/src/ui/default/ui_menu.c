@@ -26,6 +26,8 @@
 #ifdef CONFIG_DEVMEM
 #include "core/devmem.h"
 #endif
+#include "core/lastheard.h"
+#include "core/datetime.h"
 
 #ifdef PLATFORM_TTWRPLUS
 #include "drivers/baseband/SA8x8.h"
@@ -2296,149 +2298,229 @@ bool _ui_drawMacroMenu(ui_state_t* ui_state)
 
 #ifdef CONFIG_M17
 /*
- * Recently heard M17 stations, newest first. A station heard again moves to
- * the top, the oldest one is dropped when the list is full.
+ * Recently heard M17 stations, newest first, from the Last Heard log
+ * (core/lastheard.h). '#' shows the last transmission of the selected
+ * station.
  */
-#define LAST_HEARD_NUM 10
-
-struct lastHeard
-{
-    char      call[10];
-    long long tick;           // Last time heard
-    int32_t   lat;            // Position, micro degrees
-    int32_t   lon;
-    bool      gnssValid;
-};
-
-static struct lastHeard lastHeard[LAST_HEARD_NUM];
-static uint8_t          lastHeardNum = 0;
+bool lastHeardDetail = false;
 
 extern bool _ui_m17OwnPosition(int32_t *lat, int32_t *lon, bool *approx);
 
+static bool _ui_timeValid()
+{
+#ifdef CONFIG_RTC
+    return state.timeValid;
+#else
+    return false;
+#endif
+}
+
 void _ui_lastHeardUpdate()
 {
-    rtxStatus_t status = *rtx_getStatus();
+    const rtxStatus_t *status = rtx_getStatus();
+    struct lastheardRx rx = {
+        .receiving = (status->opMode == OPMODE_M17) && status->lsfOk
+                  && (platform_getPttStatus() == false),
+        .src = status->M17_src,
+        .dst = status->M17_dst,
+        .refl = status->M17_refl,
+        .link = status->M17_link,
+        .rssi = state.rssi,
+        .posValid = status->M17_gnssValid,
+        .lat = status->M17_lat,
+        .lon = status->M17_lon,
+    };
 
-    if((status.opMode != OPMODE_M17) || (status.lsfOk == false)
-       || platform_getPttStatus())
-        return;
-
-    char call[10];
-    memcpy(call, status.M17_src, sizeof(call));
-    call[9] = '\0';
-    if(call[0] == '\0')
-        return;
-
-    uint8_t pos;
-    for(pos = 0; pos < lastHeardNum; pos++)
-    {
-        if(strcmp(lastHeard[pos].call, call) == 0)
-            break;
-    }
-
-    struct lastHeard entry;
-    if(pos < lastHeardNum)
-    {
-        entry = lastHeard[pos];
-    }
-    else
-    {
-        memset(&entry, 0, sizeof(entry));
-        strcpy(entry.call, call);
-        if(lastHeardNum < LAST_HEARD_NUM)
-            lastHeardNum++;
-        pos = lastHeardNum - 1;
-    }
-
-    // Move the station to the top of the list
-    memmove(&lastHeard[1], &lastHeard[0], pos * sizeof(lastHeard[0]));
-
-    entry.tick = getTick();
-    if(status.M17_gnssValid)
-    {
-        entry.lat       = status.M17_lat;
-        entry.lon       = status.M17_lon;
-        entry.gnssValid = true;
-    }
-
-    lastHeard[0] = entry;
+    lastheard_update(&rx, getTick(), state.time, _ui_timeValid());
 }
 
 uint8_t _ui_lastHeardCount()
 {
-    return lastHeardNum;
+    return lastheard_stationCount();
 }
 
 const char *_ui_lastHeardCallsign(uint8_t index)
 {
-    if(index >= lastHeardNum)
+    static struct lastheardEntry entry;
+
+    if (lastheard_station(index, &entry, NULL, NULL) < 0)
         return NULL;
 
-    return lastHeard[index].call;
+    return entry.src;
 }
 
 static int _ui_getLastHeardName(char *buf, uint8_t max_len, uint8_t index)
 {
-    if(index >= lastHeardNum)
+    struct lastheardEntry entry;
+
+    if (lastheard_station(index, &entry, NULL, NULL) < 0)
         return -1;
 
-    sniprintf(buf, max_len, "%s", lastHeard[index].call);
+    sniprintf(buf, max_len, "%s", entry.src);
     return 0;
+}
+
+// Age as "45s", "12m", "3h", "5d"
+static void _ui_formatAge(char *buf, size_t max_len, uint32_t age)
+{
+    if (age < 60)
+        sniprintf(buf, max_len, "%us", (unsigned int)age);
+    else if (age < 3600)
+        sniprintf(buf, max_len, "%um", (unsigned int)(age / 60));
+    else if (age < 86400)
+        sniprintf(buf, max_len, "%uh", (unsigned int)(age / 3600));
+    else
+        sniprintf(buf, max_len, "%ud", (unsigned int)(age / 86400));
+}
+
+/*
+ * When the station was heard: its age if known, else the local date of the
+ * transmission, else "--" (heard before the last power on, without time).
+ */
+static void _ui_lastHeardWhen(char *buf, size_t max_len, uint8_t index,
+                              const struct lastheardEntry *entry)
+{
+    uint32_t age;
+
+    if (lastheard_age(index, getTick(), state.time, _ui_timeValid(), &age)
+        == 0) {
+        _ui_formatAge(buf, max_len, age);
+    } else if (entry->flags & LASTHEARD_TIME_VALID) {
+        datetime_t t = utcToLocalTime(datetime_fromSeconds(entry->time),
+                                      state.settings.utc_timezone);
+        sniprintf(buf, max_len, "%02d.%02d.", t.date, t.month);
+    } else {
+        sniprintf(buf, max_len, "--");
+    }
+}
+
+// Distance to the station, false if a position is missing
+static bool _ui_lastHeardDistance(char *buf, size_t max_len,
+                                  const struct lastheardEntry *entry)
+{
+    int32_t lat;
+    int32_t lon;
+    bool approx;
+
+    if (((entry->flags & LASTHEARD_POS_VALID) == 0)
+        || (_ui_m17OwnPosition(&lat, &lon, &approx) == false))
+        return false;
+
+    uint32_t dist = position_distance(lat, lon, entry->lat, entry->lon);
+    if (dist < 10000)
+        sniprintf(buf, max_len, "%u.%ukm", (unsigned int)(dist / 1000),
+                  (unsigned int)((dist % 1000) / 100));
+    else
+        sniprintf(buf, max_len, "%ukm", (unsigned int)((dist + 500) / 1000));
+
+    return true;
 }
 
 // Time since the station was heard and its distance, e.g. "5m 23km"
 static int _ui_getLastHeardValue(char *buf, uint8_t max_len, uint8_t index)
 {
-    if(index >= lastHeardNum)
+    struct lastheardEntry entry;
+    char when[12];
+    char dist[12];
+
+    if (lastheard_station(index, &entry, NULL, NULL) < 0)
         return -1;
 
-    const struct lastHeard *entry = &lastHeard[index];
-    uint32_t age = (getTick() - entry->tick) / 1000;
-    char     ageStr[12];
-
-    if(age < 60)
-        sniprintf(ageStr, sizeof(ageStr), "%us", (unsigned int) age);
-    else if(age < 3600)
-        sniprintf(ageStr, sizeof(ageStr), "%um", (unsigned int) (age / 60));
+    _ui_lastHeardWhen(when, sizeof(when), index, &entry);
+    if (_ui_lastHeardDistance(dist, sizeof(dist), &entry))
+        sniprintf(buf, max_len, "%s %s", when, dist);
     else
-        sniprintf(ageStr, sizeof(ageStr), "%uh", (unsigned int) (age / 3600));
-
-    int32_t lat;
-    int32_t lon;
-    bool    approx;
-    if(entry->gnssValid && _ui_m17OwnPosition(&lat, &lon, &approx))
-    {
-        uint32_t dist = position_distance(lat, lon, entry->lat, entry->lon);
-        if(dist < 10000)
-            sniprintf(buf, max_len, "%s %u.%ukm", ageStr,
-                      (unsigned int) (dist / 1000),
-                      (unsigned int) ((dist % 1000) / 100));
-        else
-            sniprintf(buf, max_len, "%s %ukm", ageStr,
-                      (unsigned int) ((dist + 500) / 1000));
-    }
-    else
-    {
-        sniprintf(buf, max_len, "%s", ageStr);
-    }
+        sniprintf(buf, max_len, "%s", when);
 
     return 0;
+}
+
+/*
+ * Last transmission of the selected station: time, duration and level,
+ * destination, reflector or relaying station, distance, transmissions in the
+ * log.
+ */
+static void _ui_drawLastHeardDetail(ui_state_t *ui_state)
+{
+    struct lastheardEntry e;
+    uint16_t count;
+    bool live;
+    char line[6][32];
+
+    if (lastheard_station(ui_state->menu_selected, &e, &count, &live) < 0) {
+        lastHeardDetail = false;
+        return;
+    }
+
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER, color_white,
+              e.src);
+
+    if (live) {
+        sniprintf(line[0], sizeof(line[0]), "Receiving now");
+    } else if ((e.flags & LASTHEARD_TIME_VALID) != 0) {
+        datetime_t t = utcToLocalTime(datetime_fromSeconds(e.time),
+                                      state.settings.utc_timezone);
+        sniprintf(line[0], sizeof(line[0]), "%02d.%02d. %02d:%02d:%02d",
+                  t.date, t.month, t.hour, t.minute, t.second);
+    } else {
+        char when[12];
+        _ui_lastHeardWhen(when, sizeof(when), ui_state->menu_selected, &e);
+        if (strcmp(when, "--") == 0)
+            sniprintf(line[0], sizeof(line[0]), "Time unknown");
+        else
+            sniprintf(line[0], sizeof(line[0]), "%s ago", when);
+    }
+
+    sniprintf(line[1], sizeof(line[1]), "%u.%us  %ddBm",
+              (unsigned int)(e.duration / 10), (unsigned int)(e.duration % 10),
+              e.rssi);
+    sniprintf(line[2], sizeof(line[2]), "To %s", e.dst);
+
+    if (e.refl[0] != '\0')
+        sniprintf(line[3], sizeof(line[3]), "Via %s", e.refl);
+    else if (e.link[0] != '\0')
+        sniprintf(line[3], sizeof(line[3]), "Via %s", e.link);
+    else
+        sniprintf(line[3], sizeof(line[3]), "Direct");
+
+    char dist[12];
+    if (_ui_lastHeardDistance(dist, sizeof(dist), &e))
+        sniprintf(line[4], sizeof(line[4]), "Distance %s", dist);
+    else
+        sniprintf(line[4], sizeof(line[4]), "No position");
+
+    sniprintf(line[5], sizeof(line[5]), "Heard %ux", (unsigned int)count);
+
+    for (uint8_t i = 0; i < 6; i++)
+        gfx_printLine(i + 1, 6, layout.top_h,
+                      CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                      layout.horizontal_pad, layout.menu_font,
+                      TEXT_ALIGN_LEFT, color_white, line[i]);
 }
 
 void _ui_drawMenuLastHeard(ui_state_t* ui_state)
 {
     gfx_clearScreen();
-    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-              color_white, "Last Heard");
 
-    if(lastHeardNum == 0)
-    {
+    if (lastheard_stationCount() == 0) {
+        gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+                  color_white, "Last Heard");
         gfx_printLine(2, 4, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
                       layout.horizontal_pad, layout.menu_font,
                       TEXT_ALIGN_CENTER, color_white, "No station heard");
         return;
     }
 
+    if (lastHeardDetail) {
+        _ui_drawLastHeardDetail(ui_state);
+        if (lastHeardDetail) {
+            _ui_drawDestNotice();
+            return;
+        }
+    }
+
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "Last Heard");
     _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
                           _ui_getLastHeardName, _ui_getLastHeardValue);
     _ui_drawDestNotice();

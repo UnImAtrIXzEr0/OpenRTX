@@ -1753,6 +1753,7 @@ static int16_t  m17StatCount = 0;
 static uint8_t  destTab      = DEST_TAB_REFLECTORS;
 static bool     destHashHeld = false;   // '#' pressed, tab not changed yet
 static bool     lastHeardEnterHeld = false;
+extern bool     lastHeardDetail;    // Last Heard: details of a station
 
 // Short notice shown on the Destinations and Last Heard screens
 static char      destNotice[32] = "";
@@ -2110,6 +2111,7 @@ static void _ui_fsmDestinations(kbd_msg_t msg, bool *sync_rtx)
  * Last Heard menu: the green key sets the station as destination, holding it
  * saves the station to the Stations tab of the Destinations menu. The
  * destination is set when the key is released, so that holding it only saves.
+ * '#' shows or hides the details of the last transmission of the station.
  */
 static void _ui_fsmLastHeard(kbd_msg_t msg, bool *sync_rtx)
 {
@@ -2157,10 +2159,19 @@ static void _ui_fsmLastHeard(kbd_msg_t msg, bool *sync_rtx)
         else
             _ui_m17SetNotice(call, "not saved");
     }
+    else if(msg.keys & KEY_HASH)
+    {
+        lastHeardEnterHeld = false;
+        if(_ui_lastHeardCount() > 0)
+            lastHeardDetail = !lastHeardDetail;
+    }
     else if(msg.keys & KEY_ESC)
     {
         lastHeardEnterHeld = false;
-        _ui_menuBack(MENU_TOP);
+        if(lastHeardDetail)
+            lastHeardDetail = false;
+        else
+            _ui_menuBack(MENU_TOP);
     }
     else if((msg.keys == 0) && lastHeardEnterHeld)
     {
@@ -4312,6 +4323,7 @@ void ui_updateFSM(bool *sync_rtx)
 #ifdef CONFIG_M17
                         case M_LAST_HEARD:
                             state.ui_screen = MENU_LAST_HEARD;
+                            lastHeardDetail = false;
                             break;
 #endif
                         case M_BANK:
@@ -4642,6 +4654,7 @@ void ui_updateFSM(bool *sync_rtx)
                                                          state.settings.utc_timezone);
                     platform_setTime(utc_time);
                     state.time = utc_time;
+                    state.timeValid = true;
                     vp_announceSettingsTimeDate();
                     state.ui_screen = SETTINGS_TIMEDATE;
                 }
