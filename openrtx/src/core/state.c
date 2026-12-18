@@ -196,7 +196,6 @@ void state_init()
     state.pttDisable = false;
     state.step_index = 4; // Default frequency step 12.5kHz
     state.txTimeout = false;
-    state.usbTxLock = false;
     state.reverse = false;
     state.testSignal = TEST_OFF;
 

@@ -54,7 +54,6 @@ typedef struct {
     bool pttDisable;
     uint8_t step_index;
     bool txTimeout; ///< Transmit time limit reached, TX blocked until PTT release
-    bool usbTxLock; ///< A host tool blocks the PTT over USB ("ORTX-NOTX")
     bool reverse; ///< RX and TX frequencies swapped (repeater input listening)
     uint8_t testSignal; ///< Test signal sent instead of the mic, never saved
 } state_t;

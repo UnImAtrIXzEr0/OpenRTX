@@ -1,4 +1,3 @@
-#include <atomic>
 /*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  *
@@ -219,18 +218,6 @@ void rtx_task()
 rssi_t rtx_getRssi()
 {
     return rssi;
-}
-
-static std::atomic<bool> hostTxLock(false);
-
-void rtx_setHostTxLock(bool lock)
-{
-    hostTxLock.store(lock, std::memory_order_relaxed);
-}
-
-bool rtx_hostTxLock()
-{
-    return hostTxLock.load(std::memory_order_relaxed);
 }
 
 bool rtx_rxSquelchOpen()

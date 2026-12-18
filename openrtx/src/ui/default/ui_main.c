@@ -912,14 +912,6 @@ void _ui_drawModeInfo(ui_state_t* ui_state)
         return;
     }
 
-    // A host tool on USB blocks the PTT (qRTX, ORTX-NOTX)
-    if(last_state.usbTxLock)
-    {
-        gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
-                  yellow_fab413, "PC: TX locked");
-        return;
-    }
-
     switch(last_state.channel.mode)
     {
         case OPMODE_FM:
@@ -1211,14 +1203,6 @@ static void _ui_drawCalmModeInfo(ui_state_t *ui_state)
         point_t pos = {layout.horizontal_pad, CALM_INFO_Y};
         gfx_print(pos, layout.line1_font, TEXT_ALIGN_CENTER, yellow_fab413,
                   "TX Timeout");
-        return;
-    }
-
-    if(last_state.usbTxLock)
-    {
-        point_t pos = {layout.horizontal_pad, CALM_INFO_Y};
-        gfx_print(pos, layout.line1_font, TEXT_ALIGN_CENTER, yellow_fab413,
-                  "PC: TX locked");
         return;
     }
 

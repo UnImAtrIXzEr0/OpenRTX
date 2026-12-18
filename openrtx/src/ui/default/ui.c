@@ -3755,15 +3755,6 @@ void ui_updateFSM(bool *sync_rtx)
     }
 
     _ui_checkTxTimeout(txOngoing, sync_rtx);
-
-    // USB TX lock of a host tool: the RTX thread reads it directly
-    // (rtx_hostTxLock), here only the "PC: TX locked" line is redrawn
-    static bool usbTxLockShown = false;
-    if(state.usbTxLock != usbTxLockShown)
-    {
-        usbTxLockShown = state.usbTxLock;
-        redraw_needed  = true;
-    }
     _ui_pttLeaveMenu(txOngoing, sync_rtx);
 
 #ifdef CONFIG_M17

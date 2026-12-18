@@ -447,7 +447,6 @@ void eflash_restore()
  *       confirmation on the radio
  *  BATT "ORTX-BATT" reports the battery voltage and charge
  *  STAT "ORTX-STAT" reports the live values of the test page in one line
- *  NOTX "ORTX-NOTX <seconds>" blocks the PTT while a host tool is connected
  */
 #if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_DM1701)
 #define USB_CAP_RTXC " RTXC"
@@ -469,10 +468,10 @@ void eflash_restore()
 
 #if SECREG_NUM > 0
 #define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW " SET RANGE" \
-                         USB_CAP_BOOT " BATT STAT NOTX"
+                         USB_CAP_BOOT " BATT STAT"
 #else
 #define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET RANGE" USB_CAP_BOOT \
-                         " BATT STAT NOTX"
+                         " BATT STAT"
 #endif
 
 #define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1" \
@@ -1150,69 +1149,10 @@ static void usbSendStatus()
     STAT_ADD(" temp=%d", (int) platform_getMcuTemp());
     #endif
 
-    STAT_ADD(" vol=%u txlock=%d", (unsigned) volume, state.usbTxLock ? 1 : 0);
+    STAT_ADD(" vol=%u", (unsigned) volume);
     #undef STAT_ADD
 
     usbReply(line);
-}
-
-/*
- * USB TX lock ("ORTX-NOTX <seconds>"): a host tool keeps the radio from
- * starting a transmission while it talks to it, as RF picked up by the USB
- * cable can reset the link. The RTX thread checks the lock only when a
- * transmission would start (PTT press, M17 message): one in progress is not
- * cut and the radio is not reconfigured. An M17 message sent while locked is
- * marked failed and can be sent again later. It never
- * outlives the host: it ends after the given time (at most NOTX_MAX_S, the
- * host renews it, qRTX every 5 s), when the USB link is
- * suspended or lost, with "ORTX-NOTX 0" and at every restart.
- */
-#define NOTX_MAX_S 15
-
-static long long txLockEnd     = 0;
-static uint32_t  txLockSuspend = 0;
-
-static void usbTxLockSet(bool lock)
-{
-    rtx_setHostTxLock(lock);
-    pthread_mutex_lock(&state_mutex);
-    state.usbTxLock = lock;
-    pthread_mutex_unlock(&state_mutex);
-}
-
-static void usbTxLock(const char *arg)
-{
-    char *end;
-    long sec = strtol(arg, &end, 10);
-    if((end == arg) || (*end != '\0') || (sec < 0) || (sec > NOTX_MAX_S))
-    {
-        usbReply("ERR VALUE");
-        return;
-    }
-
-    if(sec == 0)
-    {
-        usbTxLockSet(false);
-        usbReply("OK NOTX 0");
-        return;
-    }
-
-    txLockEnd     = getTick() + (sec * 1000);
-    txLockSuspend = vcom_suspendCount();
-    usbTxLockSet(true);
-
-    char line[24];
-    snprintf(line, sizeof(line), "OK NOTX %ld", sec);
-    usbReply(line);
-}
-
-void eflash_txLockTask()
-{
-    if(state.usbTxLock == false)
-        return;
-
-    if((getTick() >= txLockEnd) || (vcom_suspendCount() != txLockSuspend))
-        usbTxLockSet(false);
 }
 
 static void usbHandleCommand(const char *cmd)
@@ -1244,12 +1184,6 @@ static void usbHandleCommand(const char *cmd)
     if(strcmp(cmd, "ORTX-STAT") == 0)
     {
         usbSendStatus();
-        return;
-    }
-
-    if(strncmp(cmd, "ORTX-NOTX ", 10) == 0)
-    {
-        usbTxLock(cmd + 10);
         return;
     }
 

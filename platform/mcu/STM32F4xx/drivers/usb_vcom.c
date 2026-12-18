@@ -205,13 +205,6 @@ int vcom_init()
     return 0;
 }
 
-extern volatile uint32_t usbd_suspendCount;
-
-uint32_t vcom_suspendCount()
-{
-    return usbd_suspendCount;
-}
-
 ssize_t vcom_writeBlock(const void* buf, size_t len)
 {
     txDone = false;
