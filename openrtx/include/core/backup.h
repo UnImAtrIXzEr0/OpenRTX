@@ -68,8 +68,9 @@ void eflash_restore();
  *                 (-1 no tone set, 0, 1), mic (dB below full scale, only
  *                 while transmitting), m17sync, ber (per mille, -1 none),
  *                 frames, bad, bert_bits, bert_err, clip (M17 mic clipped
- *                 frames), rssi_raw, noise_raw, pll, mv, pct, temp (degrees
- *                 C, MCU), vol. Keys a radio cannot measure are left out;
+ *                 frames), rssi_raw, noise_raw, pll, mv, pct, mv_raw
+ *                 (unfiltered, as raw in ORTX-BATT), temp (degrees C, MCU),
+ *                 vol. Keys a radio cannot measure are left out;
  *                 host tools ignore unknown keys. Poll at most a few times a
  *                 second: the radio waits for the host to read each reply.
  *  "ORTX-WRITE"   start a flash restore (XMODEM receive), like the menu entry.

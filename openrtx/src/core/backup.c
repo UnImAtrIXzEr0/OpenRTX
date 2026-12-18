@@ -1056,9 +1056,10 @@ static void usbSendBattery()
  * one line of key=value pairs. Allowed while transmitting. Only values that
  * other threads have already measured are read here: this runs in the main
  * thread, which must not talk to the radio chip (the RTX thread owns the I2C
- * bus to the AT1846S). The MCU temperature is one ADC sample, as for the
- * battery. Keys that the radio cannot measure are left out, so host tools
- * must ignore unknown keys and accept missing ones.
+ * bus to the AT1846S). Fresh readings are only taken from the ADC (MCU
+ * temperature, raw battery voltage), as "ORTX-BATT" does. Keys that the
+ * radio cannot measure are left out, so host tools must ignore unknown keys
+ * and accept missing ones.
  */
 static void usbSendStatus()
 {
@@ -1135,7 +1136,14 @@ static void usbSendStatus()
              (unsigned) noise, radio_pllLocked() ? 1 : 0);
     #endif
 
-    STAT_ADD(" mv=%u pct=%u", (unsigned) mv, (unsigned) pct);
+    // Battery as in "ORTX-BATT": filtered value of the icon and a fresh mean
+    // of 16 ADC samples, so a log of these lines can replace battlog
+    uint32_t vraw = 0;
+    for(int i = 0; i < 16; i++)
+        vraw += platform_getVbat();
+    vraw = (vraw + 8) / 16;
+    STAT_ADD(" mv=%u pct=%u mv_raw=%lu", (unsigned) mv, (unsigned) pct,
+             (unsigned long) vraw);
 
     #ifdef CONFIG_MCU_TEMP
     STAT_ADD(" temp=%d", (int) platform_getMcuTemp());
