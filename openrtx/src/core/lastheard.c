@@ -50,48 +50,45 @@ static bool sectorValid[LASTHEARD_SECTORS]; // Header has the magic word
 static const char alphabet[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/.";
 #define M17_CALL_MAX 262144000000000ULL // 40^9
 
-#ifdef CONFIG_LASTHEARD_ADDR
-
-static int store_read(uint32_t offset, void *data, size_t len)
-{
-    return nvm_read(0, 0, CONFIG_LASTHEARD_ADDR + offset, data, len);
-}
-
-static int store_write(uint32_t offset, const void *data, size_t len)
-{
-    return nvm_write(0, 0, CONFIG_LASTHEARD_ADDR + offset, data, len);
-}
-
-static int store_erase(uint32_t offset)
-{
-    return nvm_erase(0, 0, CONFIG_LASTHEARD_ADDR + offset,
-                     LASTHEARD_SECTOR_SIZE);
-}
-
-#else
-
+#ifndef CONFIG_LASTHEARD_ADDR
 // Radios without a flash area for the log keep a short one in RAM
 static uint8_t ram[LASTHEARD_SECTORS * LASTHEARD_SECTOR_SIZE];
+#endif
 
+/*
+ * Storage of the log. The implementation is chosen inside each function, so
+ * that each function is defined once (coverage tools need that).
+ */
 static int store_read(uint32_t offset, void *data, size_t len)
 {
+#ifdef CONFIG_LASTHEARD_ADDR
+    return nvm_read(0, 0, CONFIG_LASTHEARD_ADDR + offset, data, len);
+#else
     memcpy(data, &ram[offset], len);
     return 0;
+#endif
 }
 
 static int store_write(uint32_t offset, const void *data, size_t len)
 {
+#ifdef CONFIG_LASTHEARD_ADDR
+    return nvm_write(0, 0, CONFIG_LASTHEARD_ADDR + offset, data, len);
+#else
     memcpy(&ram[offset], data, len);
     return 0;
+#endif
 }
 
 static int store_erase(uint32_t offset)
 {
+#ifdef CONFIG_LASTHEARD_ADDR
+    return nvm_erase(0, 0, CONFIG_LASTHEARD_ADDR + offset,
+                     LASTHEARD_SECTOR_SIZE);
+#else
     memset(&ram[offset], 0xFF, LASTHEARD_SECTOR_SIZE);
     return 0;
-}
-
 #endif
+}
 
 void lastheard_encodeCall(const char *call, uint8_t *out)
 {
