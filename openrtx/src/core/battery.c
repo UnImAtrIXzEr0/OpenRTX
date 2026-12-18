@@ -29,6 +29,10 @@
  * battery contacts (multimeter), see platform_getVbat() of MD-UV3x0 for the
  * ADC correction. One pack at room temperature: cold or aged packs sit lower.
  *
+ * The top is compressed: 100 % from 4.13 V per cell (measured 95 %), so that
+ * a freshly charged pack shows 100 % also when its voltage at the radio is a
+ * few 10 mV lower than the measured one (a second pack read 45 mV lower).
+ *
  * The 0 % point is where the low battery screen comes up (ui.c), keep it
  * above the voltage at which the radio switches off.
  */
@@ -52,8 +56,8 @@ cellCurve[] =
     { 3845,  70 },
     { 3945,  80 },
     { 4055,  90 },
-    { 4130,  95 },
-    { 4200, 100 },
+    { 4090,  95 },
+    { 4130, 100 },
 };
 
 #define CURVE_POINTS (sizeof(cellCurve) / sizeof(cellCurve[0]))
