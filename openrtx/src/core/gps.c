@@ -29,6 +29,7 @@ static void syncRtc(datetime_t timestamp)
         return;
 
     platform_setTime(timestamp);
+    state.timeValid = true;
     rtcSyncDone = true;
 }
 #endif

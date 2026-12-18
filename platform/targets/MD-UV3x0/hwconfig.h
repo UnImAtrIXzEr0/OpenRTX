@@ -123,4 +123,7 @@ extern const struct Adc adc1;
 #define CONFIG_MESSAGES_STORE_ADDR_B (CONFIG_DEVMEM_ADDR + 0x7000)
 #define CONFIG_MSG_TEMPLATES_ADDR (CONFIG_DEVMEM_ADDR + 0x4000)
 
+/* M17 Last Heard log: 4 sectors from +0xA000 (core/lastheard.h) */
+#define CONFIG_LASTHEARD_ADDR (CONFIG_DEVMEM_ADDR + 0xA000)
+
 #endif /* HWCONFIG_H */
