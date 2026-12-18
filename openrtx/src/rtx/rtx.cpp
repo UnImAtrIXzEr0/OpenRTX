@@ -221,7 +221,7 @@ rssi_t rtx_getRssi()
     return rssi;
 }
 
-static std::atomic< bool > hostTxLock(false);
+static std::atomic<bool> hostTxLock(false);
 
 void rtx_setHostTxLock(bool lock)
 {
