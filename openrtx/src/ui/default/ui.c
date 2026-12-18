@@ -3514,6 +3514,48 @@ static void _ui_fsmChannelSetup(const kbd_msg_t msg, bool *sync_rtx,
     }
 }
 
+/*
+ * A long press reaches the menus as a second event with the same keys. Only
+ * keys with a long press function of their own get it there: the function
+ * key, green in Last Heard (save the station) and '#' in Destinations and
+ * Save Channel (delete). Any other one would act as a second press: holding
+ * green would open and close an entry, or store an empty input.
+ */
+static bool _ui_menuDropLongPress(const kbd_msg_t msg)
+{
+#if defined(CONFIG_UI_NO_KEYBOARD)
+    // Long green advances the digit of the offset input
+    (void) msg;
+    return false;
+#else
+    keyboard_t own = KEY_F1;
+
+    switch(state.ui_screen)
+    {
+        case MAIN_VFO:
+        case MAIN_VFO_INPUT:
+        case MAIN_MEM:
+            return false;
+#ifdef CONFIG_M17
+        case MENU_LAST_HEARD:
+            own |= KEY_ENTER;
+            break;
+#endif
+        case MENU_CONTACTS:
+#ifdef CONFIG_DEVMEM
+        case MENU_DEVMEM_SAVE:
+#endif
+            if(ui_state.edit_mode == false)
+                own |= KEY_HASH;
+            break;
+        default:
+            break;
+    }
+
+    return (msg.keys & own) == 0;
+#endif
+}
+
 // Transmit time limits of enum txTimeout, in seconds
 static const uint16_t txTimeoutSec[] = { 0, 30, 60, 120, 180, 300, 600, 900 };
 static const char *txTimeoutNames[] =
@@ -3949,6 +3991,11 @@ void ui_updateFSM(bool *sync_rtx)
             f1ToneActive       = false;
             *sync_rtx = true;
         }
+
+        // Holding a key sends it once more as a long press. In the menus
+        // that must not count as a second press of the key
+        if(msg.long_press && _ui_menuDropLongPress(msg))
+            return;
 
         int priorUIScreen = state.ui_screen;
         switch(state.ui_screen)
