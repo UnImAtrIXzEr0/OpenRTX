@@ -17,14 +17,17 @@
 #if defined(CONFIG_BAT_LIION)
 /*
  * Li-ion cells: the voltage is not linear in the charge. It falls quickly
- * from full charge, stays almost flat between 3.9 V and 3.7 V and drops
- * steeply below 3.65 V. A straight line between empty and full shows about
- * 50 % when only 15 to 20 % are left, so the charge is read from this table
- * of cell voltage (mV, under the light load of a radio in receive) against
- * charge, with linear interpolation between the points.
+ * from full charge, stays almost flat between 3.66 V and 3.54 V per cell and
+ * drops steeply below 3.45 V. A straight line between empty and full shows
+ * far too little in the middle, so the charge is read from this table of
+ * cell voltage (mV, under the load of a radio in receive) against charge,
+ * with linear interpolation between the points.
  *
- * PROVISIONAL: typical Li-ion values. To be replaced by the discharge curve
- * measured on the MD-UV3x0 with its original 2S battery pack.
+ * Measured 2026-12-17/18 on an MD-UV380 (RT3S) with its original 2S pack:
+ * full charge to 3.33 V per cell in receive took 23.25 h at a constant load,
+ * so the charge is the fraction of that time left. Voltages are at the
+ * battery contacts (multimeter), see platform_getVbat() of MD-UV3x0 for the
+ * ADC correction. One pack at room temperature: cold or aged packs sit lower.
  *
  * The 0 % point is where the low battery screen comes up (ui.c), keep it
  * above the voltage at which the radio switches off.
@@ -36,19 +39,21 @@ static const struct
 }
 cellCurve[] =
 {
-    { 3300,   0 },
-    { 3500,   2 },
-    { 3620,   6 },
-    { 3690,  12 },
-    { 3730,  20 },
-    { 3760,  30 },
-    { 3790,  40 },
-    { 3830,  50 },
-    { 3870,  60 },
-    { 3920,  70 },
-    { 3980,  80 },
-    { 4060,  90 },
-    { 4150, 100 },
+    { 3330,   0 },
+    { 3400,   3 },
+    { 3430,   6 },
+    { 3470,  10 },
+    { 3510,  15 },
+    { 3540,  20 },
+    { 3585,  30 },
+    { 3615,  40 },
+    { 3660,  50 },
+    { 3740,  60 },
+    { 3845,  70 },
+    { 3945,  80 },
+    { 4055,  90 },
+    { 4130,  95 },
+    { 4200, 100 },
 };
 
 #define CURVE_POINTS (sizeof(cellCurve) / sizeof(cellCurve[0]))

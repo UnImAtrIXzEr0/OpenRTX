@@ -79,7 +79,18 @@ uint16_t platform_getVbat()
      * adc1_getMeasurement returns a value in uV.
      */
     uint32_t vbat = adc_getVoltage(&adc1, ADC_VBAT_CH) * 3;
-    return vbat / 1000;
+    vbat /= 1000;
+
+    /*
+     * The nominal 1:3 divider reads low: 8.10 V and 6.50 V at the battery
+     * contacts showed as 7.85 V and 6.31 V. Correction from a full discharge
+     * of an MD-UV380 (RT3S) in receive, 20 points against a multimeter from
+     * 8.4 V to 6.7 V, residuals within 3 mV:
+     *   V_battery = 1.0405 * V_adc - 62 mV
+     * Measured on one radio; other units may differ by about 1 %.
+     */
+    vbat = ((vbat * 10405) + 5000) / 10000;
+    return (vbat > 62) ? (uint16_t)(vbat - 62) : 0;
 }
 
 #ifdef CONFIG_MCU_TEMP
