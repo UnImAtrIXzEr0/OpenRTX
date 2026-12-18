@@ -203,7 +203,8 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
 
     // TX logic
     if(platform_getPttStatus() && (status->opStatus != TX) &&
-                                  (status->pttDisable == 0))
+                                  (status->pttDisable == 0) &&
+                                  (rtx_hostTxLock() == false))
     {
         audioPath_release(rxAudioPath);
         radio_disableRtx();

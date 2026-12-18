@@ -125,12 +125,9 @@ void *ui_threadFunc(void *arg)
             // Hard channel TX lockout: rx-only channels and a reached
             // transmit time limit block all transmission, ending one in
             // progress.
-            // PTT gate: additionally blocked when the UI is outside VFO/MEM
-            // screens and while a host tool holds the USB TX lock. The gate
-            // only keeps a new transmission from starting.
+            // PTT gate: additionally blocked when the UI is outside VFO/MEM screens.
             rtx_cfg.txDisable  = state.channel.rx_only || state.txTimeout;
-            rtx_cfg.pttDisable = rtx_cfg.txDisable || state.pttDisable
-                              || state.usbTxLock;
+            rtx_cfg.pttDisable = rtx_cfg.txDisable || state.pttDisable;
 
             // Copy new M17 CAN, source and destination addresses
             rtx_cfg.m17_can = state.channel.m17_can;

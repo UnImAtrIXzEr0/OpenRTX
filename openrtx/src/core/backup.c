@@ -1159,8 +1159,10 @@ static void usbSendStatus()
 /*
  * USB TX lock ("ORTX-NOTX <seconds>"): a host tool keeps the radio from
  * starting a transmission while it talks to it, as RF picked up by the USB
- * cable can reset the link. The lock is only a PTT gate: a transmission in
- * progress is not cut, the lock applies from the next PTT press. It never
+ * cable can reset the link. The RTX thread checks the lock only when a
+ * transmission would start (PTT press, M17 message): one in progress is not
+ * cut and the radio is not reconfigured. An M17 message sent while locked is
+ * marked failed and can be sent again later. It never
  * outlives the host: it ends after the given time (at most NOTX_MAX_S, the
  * host renews it, qRTX every 5 s), when the USB link is
  * suspended or lost, with "ORTX-NOTX 0" and at every restart.
@@ -1172,6 +1174,7 @@ static uint32_t  txLockSuspend = 0;
 
 static void usbTxLockSet(bool lock)
 {
+    rtx_setHostTxLock(lock);
     pthread_mutex_lock(&state_mutex);
     state.usbTxLock = lock;
     pthread_mutex_unlock(&state_mutex);

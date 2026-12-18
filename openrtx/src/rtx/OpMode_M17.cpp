@@ -305,7 +305,8 @@ void OpMode_M17::offState(rtxStatus_t *const status)
         return;
     }
 
-    if (platform_getPttStatus() && (status->pttDisable == 0)) {
+    if (platform_getPttStatus() && (status->pttDisable == 0)
+        && (rtx_hostTxLock() == false)) {
         startTx = true;
         status->opStatus = TX;
         return;
@@ -313,8 +314,9 @@ void OpMode_M17::offState(rtxStatus_t *const status)
 
     if (currTxPkt != nullptr) {
         // Packet TX bypasses pttDisable (caller authorization via addPacketTx()
-        // is sufficient), but the hard RF lockout must still be respected.
-        if (status->txDisable) {
+        // is sufficient), but the hard RF lockout and the TX lock of a host
+        // tool on USB must still be respected: the message is marked failed.
+        if (status->txDisable || rtx_hostTxLock()) {
             struct pktDesc *pkt = currTxPkt.load(std::memory_order_acquire);
             setPktError(pkt, -EPERM);
             currTxPkt.store(nullptr, std::memory_order_release);
@@ -543,7 +545,8 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
     // Leave RX to transmit: on PTT, unless it is blocked, or for a packet
     // once the channel is free
-    bool pttTx = platform_getPttStatus() && (status->pttDisable == 0);
+    bool pttTx = platform_getPttStatus() && (status->pttDisable == 0)
+              && (rtx_hostTxLock() == false);
     bool pktTx = false;
     if ((pttTx == false) && (currTxPkt != nullptr)) {
         pktTx = pktChannelAccess(lock);

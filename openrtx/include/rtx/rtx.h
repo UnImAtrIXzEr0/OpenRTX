@@ -211,6 +211,21 @@ struct m17RxQuality {
 void rtx_m17RxQuality(struct m17RxQuality *quality);
 
 /**
+ * Block or allow the start of a transmission on request of a host tool over
+ * USB ("ORTX-NOTX"). Read by the RTX thread only when a transmission would
+ * start (PTT press, M17 packet), so a transmission in progress is never cut
+ * and the radio is not reconfigured. Thread-safe.
+ *
+ * @param lock: true to block.
+ */
+void rtx_setHostTxLock(bool lock);
+
+/**
+ * @return true while a host tool blocks the start of a transmission.
+ */
+bool rtx_hostTxLock();
+
+/**
  * Get current status of the RX squelch. This function is thread-safe and can
  * be called also from threads other than the one running the RTX task.
  * @return true if RX squelch is open.
