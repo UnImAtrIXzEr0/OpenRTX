@@ -53,6 +53,12 @@ extern const struct Adc adc1;
 /* Device supports M17 mode */
 #define CONFIG_M17
 
+/*
+ * Channel knob but no left/right keys: in settings lists the knob changes
+ * the value of the selected entry, up/down move the cursor.
+ */
+#define CONFIG_UI_KNOB_VALUE
+
 /* TX power can be set below 1W (APC set point extrapolated below the 1W cal) */
 #define CONFIG_TX_PWR_SUB_1W
 

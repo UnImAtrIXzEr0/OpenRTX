@@ -247,6 +247,36 @@ static fontSize_t _ui_fitMenuValue(const char *entry, char *value, size_t len,
     return font;
 }
 
+#ifdef CONFIG_UI_KNOB_VALUE
+/*
+ * Entries of the settings lists whose value the knob changes (see
+ * _ui_menuValueStep in ui.c). Text inputs and lists without values are not.
+ */
+static bool _ui_knobChangesValue(uint8_t index)
+{
+    switch(last_state.ui_screen)
+    {
+        case MENU_CHANNEL_SETUP:
+            return index != CH_OFFSET;
+        case SETTINGS_DISPLAY:
+        case SETTINGS_GPS:
+        case SETTINGS_RADIO:
+        case SETTINGS_AUDIO_MIC:
+        case SETTINGS_AUDIO_SPK:
+        case SETTINGS_ACCESSIBILITY:
+            return true;
+#ifdef CONFIG_M17
+        case SETTINGS_M17:
+            return (index == M17_SEND_LOCATOR) || (index == M17_CAN_RX);
+#endif
+        case MENU_TEST_PAGE:
+            return index == TP_TEST_SIGNAL;
+        default:
+            return false;
+    }
+}
+#endif
+
 /*
  * Draw a menu list with values. Entries for which isDisabled returns true are
  * drawn in grey; isDisabled may be NULL.
@@ -307,6 +337,17 @@ static void _ui_drawMenuListGreyed(ui_state_t* ui_state, uint8_t selected,
                 }
             }
             bool editing = (item + scroll == selected) && ui_state->edit_mode;
+#ifdef CONFIG_UI_KNOB_VALUE
+            // The selected value turns with the knob: "<value>"
+            if((item + scroll == selected) && !editing && !disabled
+               && (value_buf[0] != '\0') && _ui_knobChangesValue(selected))
+            {
+                char knob_buf[MAX_ENTRY_LEN];
+                sniprintf(knob_buf, sizeof(knob_buf), "<%.*s>",
+                          (int) (sizeof(knob_buf) - 3), value_buf);
+                sniprintf(value_buf, sizeof(value_buf), "%s", knob_buf);
+            }
+#endif
             fontSize_t value_font = _ui_fitMenuValue(entry_buf, value_buf,
                                                      sizeof(value_buf),
                                                      editing);
@@ -1440,16 +1481,22 @@ void _ui_drawSettingsTimeDate()
               color_white, "%02d:%02d:%02d",
               local_time.hour, local_time.minute, local_time.second);
 
-    // Time zone, set with up and down on this screen. Half hour units, shown
-    // as hours and minutes: "UTC+5:30"
+    // Time zone, set on this screen with the knob (CONFIG_UI_KNOB_VALUE,
+    // shown as "<UTC+1:00>") or with up and down. Half hour units, shown as
+    // hours and minutes: "UTC+5:30"
     int8_t tz   = last_state.settings.utc_timezone;
     char   sign = (tz < 0) ? '-' : '+';
 
     if(tz < 0)
         tz = -tz;
 
+#ifdef CONFIG_UI_KNOB_VALUE
+    gfx_print(layout.line1_pos, layout.menu_font, TEXT_ALIGN_CENTER,
+              color_white, "<UTC%c%d:%02d>", sign, tz / 2, (tz % 2) * 30);
+#else
     gfx_print(layout.line1_pos, layout.menu_font, TEXT_ALIGN_CENTER,
               color_white, "UTC%c%d:%02d", sign, tz / 2, (tz % 2) * 30);
+#endif
 }
 
 void _ui_drawSettingsTimeDateSet(ui_state_t* ui_state)

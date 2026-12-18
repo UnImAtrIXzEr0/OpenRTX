@@ -47,6 +47,12 @@ extern const struct Adc adc1;
 /* Device supports M17 mode */
 #define CONFIG_M17
 
+/*
+ * Channel knob but no left/right keys: in settings lists the knob changes
+ * the value of the selected entry, up/down move the cursor.
+ */
+#define CONFIG_UI_KNOB_VALUE
+
 /* Microphone audio input */
 #define CONFIG_MIC_GAIN 32
 #define CONFIG_MIC_OVERSAMPLE 8
