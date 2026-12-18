@@ -2483,11 +2483,18 @@ static void _ui_drawLastHeardDetail(ui_state_t *ui_state)
     else
         sniprintf(line[3], sizeof(line[3]), "Direct");
 
+    // Locator of the station, and its distance if the own position is known
     char dist[12];
-    if (_ui_lastHeardDistance(dist, sizeof(dist), &e))
-        sniprintf(line[4], sizeof(line[4]), "Distance %s", dist);
-    else
+    char loc[8];
+    if ((e.flags & LASTHEARD_POS_VALID) == 0) {
         sniprintf(line[4], sizeof(line[4]), "No position");
+    } else {
+        position_toLocator(e.lat, e.lon, loc, sizeof(loc));
+        if (_ui_lastHeardDistance(dist, sizeof(dist), &e))
+            sniprintf(line[4], sizeof(line[4]), "%s %s", loc, dist);
+        else
+            sniprintf(line[4], sizeof(line[4]), "%s", loc);
+    }
 
     sniprintf(line[5], sizeof(line[5]), "Heard %ux", (unsigned int)count);
 
