@@ -57,6 +57,23 @@ datetime_t localTimeToUtc(const datetime_t local_time, const int8_t timezone);
  */
 void realignTimeInfo(datetime_t *time);
 
+/**
+ * Seconds since 2000-01-01 00:00 of a date and time.
+ *
+ * @param t: date and time, year 0-99.
+ * @return seconds since 2000-01-01 00:00.
+ */
+uint32_t datetime_toSeconds(datetime_t t);
+
+/**
+ * Date and time from seconds since 2000-01-01 00:00, day of the week
+ * included (1 = Monday).
+ *
+ * @param s: seconds since 2000-01-01 00:00.
+ * @return date and time.
+ */
+datetime_t datetime_fromSeconds(uint32_t s);
+
 #ifdef __cplusplus
 }
 #endif
