@@ -299,9 +299,13 @@ jobs:
             --notes "Automatic build of ${GITHUB_REPOSITORY}@${GITHUB_SHA} (branch ${GITHUB_REF_NAME}). Test firmware, not a stable release. Build log: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
       - name: Prune old test releases
         if: env.SKIP != '1'
+        # Sort by tag name, not created_at: GitHub sets created_at to the date
+        # of the tagged commit, and all tags in the releases repository point to
+        # the same commit, so created_at does not tell the newest release.
+        # Tags are test-YYYYMMDD-HHMM-<sha>, which sort by time as text.
         run: |
           gh api "repos/$GH_REPO/releases?per_page=100" \
-            --jq '[.[] | select(.tag_name | startswith("test-"))] | sort_by(.created_at) | reverse | .['"$KEEP_TEST_RELEASES"':][] | .tag_name' |
+            --jq '[.[] | select(.tag_name | startswith("test-"))] | sort_by(.tag_name) | reverse | .['"$KEEP_TEST_RELEASES"':][] | .tag_name' |
           while read -r tag; do
             gh release delete "$tag" --cleanup-tag --yes
           done
