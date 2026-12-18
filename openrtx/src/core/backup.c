@@ -1162,10 +1162,10 @@ static void usbSendStatus()
  * cable can reset the link. The lock is only a PTT gate: a transmission in
  * progress is not cut, the lock applies from the next PTT press. It never
  * outlives the host: it ends after the given time (at most NOTX_MAX_S, the
- * host renews it with every command it sends), when the USB link is
+ * host renews it, qRTX every 5 s), when the USB link is
  * suspended or lost, with "ORTX-NOTX 0" and at every restart.
  */
-#define NOTX_MAX_S 120
+#define NOTX_MAX_S 15
 
 static long long txLockEnd     = 0;
 static uint32_t  txLockSuspend = 0;

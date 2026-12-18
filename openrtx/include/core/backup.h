@@ -73,11 +73,13 @@ void eflash_restore();
  *                 vol, txlock. Keys a radio cannot measure are left out;
  *                 host tools ignore unknown keys. Poll at most a few times a
  *                 second: the radio waits for the host to read each reply.
- *  "ORTX-NOTX <seconds>" block the PTT for 1 to 120 seconds while a host
+ *  "ORTX-NOTX <seconds>" block the PTT for 1 to 15 seconds while a host
  *                 tool is connected, 0 ends the block (capability "NOTX").
  *                 Reply "OK NOTX <seconds>" or "ERR VALUE". The host renews
- *                 it while connected. A transmission in progress is not cut,
- *                 the block applies from the next PTT press. It ends after
+ *                 it (qRTX every 5 s) while connected, so the block ends at
+ *                 most 15 s after the host stopped or crashed. A
+ *                 transmission in progress is not cut, the block applies
+ *                 from the next PTT press. It ends after
  *                 the time, when the USB link is suspended or lost and at
  *                 restart. The display shows "PC: TX locked".
  *  "ORTX-WRITE"   start a flash restore (XMODEM receive), like the menu entry.
