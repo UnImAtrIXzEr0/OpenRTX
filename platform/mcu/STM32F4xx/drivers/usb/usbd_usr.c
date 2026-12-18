@@ -53,25 +53,13 @@ void USBD_USR_DeviceReset(uint8_t speed )
 
 void USBD_USR_DeviceConfigured (void) { }
 
-/*
- * Counts bus suspends and disconnects, e.g. when the cable is pulled. Read by
- * vcom_suspendCount(), so a lock set by a host tool can end with the link.
- */
-volatile uint32_t usbd_suspendCount = 0;
-
-void USBD_USR_DeviceSuspended(void)
-{
-    usbd_suspendCount++;
-}
+void USBD_USR_DeviceSuspended(void) { }
 
 void USBD_USR_DeviceResumed(void) { }
 
 void USBD_USR_DeviceConnected (void) { }
 
-void USBD_USR_DeviceDisconnected (void)
-{
-    usbd_suspendCount++;
-}
+void USBD_USR_DeviceDisconnected (void) { }
 
 /**
 * @}

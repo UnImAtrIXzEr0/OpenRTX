@@ -70,18 +70,9 @@ void eflash_restore();
  *                 frames, bad, bert_bits, bert_err, clip (M17 mic clipped
  *                 frames), rssi_raw, noise_raw, pll, mv, pct, mv_raw
  *                 (unfiltered, as raw in ORTX-BATT), temp (degrees C, MCU),
- *                 vol, txlock. Keys a radio cannot measure are left out;
+ *                 vol. Keys a radio cannot measure are left out;
  *                 host tools ignore unknown keys. Poll at most a few times a
  *                 second: the radio waits for the host to read each reply.
- *  "ORTX-NOTX <seconds>" block the PTT for 1 to 15 seconds while a host
- *                 tool is connected, 0 ends the block (capability "NOTX").
- *                 Reply "OK NOTX <seconds>" or "ERR VALUE". The host renews
- *                 it (qRTX every 5 s) while connected, so the block ends at
- *                 most 15 s after the host stopped or crashed. A
- *                 transmission in progress is not cut, the block applies
- *                 from the next PTT press. It ends after
- *                 the time, when the USB link is suspended or lost and at
- *                 restart. The display shows "PC: TX locked".
  *  "ORTX-WRITE"   start a flash restore (XMODEM receive), like the menu entry.
  *  "ORTX-GET"     list the radio settings, one "key=value" line each, then
  *                 "END" (capability "SET").
@@ -143,12 +134,6 @@ void eflash_bootloaderAnswer(bool confirmed);
  */
 void eflash_bootloaderTask();
 #endif
-
-/**
- * Ends the USB TX lock ("ORTX-NOTX") once its time is over or the USB link
- * was suspended or lost. Called periodically by the device thread.
- */
-void eflash_txLockTask();
 
 #ifdef __cplusplus
 }

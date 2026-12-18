@@ -209,9 +209,6 @@ void *main_thread(void *arg)
         if((state.backup_eflash == false) && (state.restore_eflash == false))
             eflash_pollUsbCommand();
 
-        // End a USB TX lock whose host went silent or away
-        eflash_txLockTask();
-
         #if defined(BOOTLOADER_ENTRY)
         // Switch to the TYT bootloader once confirmed on the radio
         eflash_bootloaderTask();
