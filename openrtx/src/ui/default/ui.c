@@ -3755,6 +3755,17 @@ void ui_updateFSM(bool *sync_rtx)
     }
 
     _ui_checkTxTimeout(txOngoing, sync_rtx);
+
+    // USB TX lock of a host tool (set by the main thread): passed to the RTX
+    // thread only while not transmitting, so a transmission in progress is
+    // never reconfigured or cut; the lock takes effect at the next PTT press.
+    static bool usbTxLockSynced = false;
+    if((state.usbTxLock != usbTxLockSynced) && (txOngoing == false))
+    {
+        usbTxLockSynced = state.usbTxLock;
+        *sync_rtx       = true;
+        redraw_needed   = true;
+    }
     _ui_pttLeaveMenu(txOngoing, sync_rtx);
 
 #ifdef CONFIG_M17

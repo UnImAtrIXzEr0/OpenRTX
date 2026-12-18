@@ -36,6 +36,14 @@ int vcom_init();
 ssize_t vcom_writeBlock(const void *buf, size_t len);
 
 /**
+ * Number of USB bus suspends and disconnects since power on. It changes when
+ * the host goes away (cable pulled, host asleep or reset).
+ *
+ * @return counter value.
+ */
+uint32_t vcom_suspendCount();
+
+/**
 * Read a block of data, nonblocking function.
 * \param buffer buffer where read data will be stored.
 * \param size buffer size.

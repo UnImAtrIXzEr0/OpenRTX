@@ -125,9 +125,12 @@ void *ui_threadFunc(void *arg)
             // Hard channel TX lockout: rx-only channels and a reached
             // transmit time limit block all transmission, ending one in
             // progress.
-            // PTT gate: additionally blocked when the UI is outside VFO/MEM screens.
+            // PTT gate: additionally blocked when the UI is outside VFO/MEM
+            // screens and while a host tool holds the USB TX lock. The gate
+            // only keeps a new transmission from starting.
             rtx_cfg.txDisable  = state.channel.rx_only || state.txTimeout;
-            rtx_cfg.pttDisable = rtx_cfg.txDisable || state.pttDisable;
+            rtx_cfg.pttDisable = rtx_cfg.txDisable || state.pttDisable
+                              || state.usbTxLock;
 
             // Copy new M17 CAN, source and destination addresses
             rtx_cfg.m17_can = state.channel.m17_can;
@@ -203,6 +206,9 @@ void *main_thread(void *arg)
         // Backup or restore can also be started by a host tool over USB
         if((state.backup_eflash == false) && (state.restore_eflash == false))
             eflash_pollUsbCommand();
+
+        // End a USB TX lock whose host went silent or away
+        eflash_txLockTask();
 
         #if defined(BOOTLOADER_ENTRY)
         // Switch to the TYT bootloader once confirmed on the radio
