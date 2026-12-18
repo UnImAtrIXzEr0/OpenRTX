@@ -17,6 +17,7 @@
 #include "LinkSetupFrame.hpp"
 #include "StreamFrame.hpp"
 #include "PacketFrame.hpp"
+#include "Prbs9.hpp"
 
 namespace M17
 {
@@ -98,6 +99,26 @@ public:
      * @param output: destination buffer for the encoded data.
      */
     void encodePacketFrame(const PacketFrame& frame, frame_t& output);
+
+    /**
+     * Encode a BERT frame: the next BERT_BITS bits of the PRBS9 sequence,
+     * convolutionally encoded, punctured with P2, interleaved and
+     * decorrelated, prepended with the BERT sync word (M17 specification).
+     *
+     * @param prbs: PRBS9 generator, carried on from frame to frame.
+     * @param output: destination buffer for the encoded data.
+     */
+    void encodeBertFrame(Prbs9Generator& prbs, frame_t& output);
+
+    /**
+     * Encode and puncture a BERT payload, without interleaving and
+     * decorrelation: used by the decoder to count channel bit errors.
+     *
+     * @param bits: BERT_BITS payload bits, MSB first, rest zero.
+     * @param punctured: the 368 coded bits.
+     */
+    void encodeBertPayload(const std::array< uint8_t, BERT_PAYLOAD_BYTES >& bits,
+                           std::array< uint8_t, 46 >& punctured);
 
     /**
      * Get a copy of the LSF data belonging to the current transmission.

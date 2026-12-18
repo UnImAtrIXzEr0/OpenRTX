@@ -17,6 +17,7 @@
 #include "LinkSetupFrame.hpp"
 #include "Constants.hpp"
 #include "Viterbi.hpp"
+#include "Prbs9.hpp"
 #include "StreamFrame.hpp"
 #include "PacketFrame.hpp"
 
@@ -29,7 +30,8 @@ enum class FrameType : uint8_t {
     STREAM = 2,     ///< Frame is a stream data frame.
     PACKET = 3,     ///< Frame is a packet data frame.
     EOT = 4,        ///< Frame is an End Of Transmission frame.
-    UNKNOWN = 5     ///< Frame is unknown.
+    UNKNOWN = 5,    ///< Frame is unknown.
+    BERT = 6        ///< Frame is a BERT test frame.
 };
 
 /**
@@ -97,6 +99,58 @@ public:
     }
 
     /**
+     * Channel bit errors of the last stream frame: coded bits that differ
+     * from the re-encoded payload, out of streamBits().
+     *
+     * @return number of bit errors.
+     */
+    uint16_t streamBitErrors() const
+    {
+        return streamErrors;
+    }
+
+    /**
+     * Number of coded bits checked for streamBitErrors().
+     *
+     * @return number of coded stream bits in a frame.
+     */
+    static constexpr uint16_t streamBits()
+    {
+        return STREAM_BITS;
+    }
+
+    /**
+     * Channel bit errors of the last BERT frame, out of bertCodedBits().
+     *
+     * @return number of bit errors.
+     */
+    uint16_t bertBitErrors() const
+    {
+        return bertErrors;
+    }
+
+    /**
+     * Number of coded bits checked for bertBitErrors().
+     *
+     * @return number of coded BERT bits in a frame.
+     */
+    static constexpr uint16_t bertCodedBits()
+    {
+        return PAYLOAD_BITS;
+    }
+
+    /**
+     * PRBS9 check of the BERT payloads decoded since the last reset: bits
+     * still wrong after the error correction.
+     *
+     * @return the checker.
+     */
+    const Prbs9Checker &bertChecker() const
+    {
+        return prbs;
+    }
+
+    /**
      * Get the latest packet data frame decoded.
      *
      * @return a reference to the latest packet data frame decoded.
@@ -153,6 +207,14 @@ private:
     void decodePacket(const softFrame_t &soft);
 
     /**
+     * Decode a BERT frame, count its channel bit errors and check its
+     * payload against the PRBS9 sequence.
+     *
+     * @param soft: soft bits of the frame.
+     */
+    void decodeBert(const softFrame_t &soft);
+
+    /**
      * Decode a LICH block.
      *
      * @param segment: byte array where to store the decoded Link Setup Frame
@@ -176,6 +238,9 @@ private:
     LinkSetupFrame lsfFromLich; ///< LSF assembled from LICH segments.
     StreamFrame streamFrame;    ///< Latest stream dat frame received.
     bool streamValid;           ///< Last stream frame payload accepted.
+    uint16_t streamErrors = 0;  ///< Bit errors of the last stream frame.
+    uint16_t bertErrors = 0;    ///< Bit errors of the last BERT frame.
+    Prbs9Checker prbs;          ///< PRBS9 check of the BERT payload.
     PacketFrame packetFrame;    ///< Latest packet data frame received.
     SoftViterbi viterbi;        ///< Soft-decision Viterbi decoder.
 };

@@ -10,6 +10,12 @@
 #include "core/messages.h"
 #include "core/utils.h"
 #include "rtx/rtx.h"
+#ifdef CONFIG_MESSAGES_STORE_ADDR
+#include "interfaces/delays.h"
+#include "core/nvmem_access.h"
+#include "core/crc.h"
+#include "core/nvm_ab.h"
+#endif
 
 /* Maximum number of entries held in the inbox. */
 #ifndef CONFIG_MESSAGES_MAX_ENTRIES
@@ -76,6 +82,9 @@ struct messageCtx {
  * it works on. Only the public API, which owns this state, names it.
  */
 static const struct messageSrc *sources[CONFIG_MESSAGES_MAX_SOURCES];
+static datetime_t clockNow;
+static bool dirty;
+static long long dirtyTick;
 static size_t numSources;
 static struct messageCtx *ctx;
 static uint32_t nextSequence;
@@ -275,10 +284,16 @@ static void handleRx(const struct messageSrc **sources, size_t numSources,
 static void handleTx(struct messageCtx *ctx)
 {
     switch (ctx->txSlot.desc.status) {
-        case PKT_STATUS_DONE:
-            messages_setStatus(ctx->txSequence, MSG_STATUS_SENT);
+        case PKT_STATUS_DONE: {
+            // An echo can come back before the end of the transmission is
+            // seen here: keep the entry marked as echoed then
+            size_t idx = messages_findBySequence(ctx->txSequence);
+            const struct message *entry = messages_get(idx);
+            if ((entry == NULL) || (entry->status != MSG_STATUS_ECHOED))
+                messages_setStatus(ctx->txSequence, MSG_STATUS_SENT);
             ctx->txSlot.desc.status = PKT_STATUS_IDLE;
             break;
+        }
 
         case PKT_STATUS_ERROR:
             messages_setStatus(ctx->txSequence, MSG_STATUS_FAILED);
@@ -322,11 +337,256 @@ static int transmit(struct messageCtx *ctx, const struct messageSrc **sources,
     return rtx_addPacketTx(&ctx->txSlot.desc);
 }
 
+/*
+ * Time stamp of new entries: an all-zero datetime_t means unknown.
+ */
+static bool timeUnset(const datetime_t *t)
+{
+    return (t->month == 0) && (t->date == 0) && (t->hour == 0)
+        && (t->minute == 0) && (t->second == 0) && (t->year == 0);
+}
+
+/* Newest entries checked for a repeated arrival, and how old one may be. */
+#define MSG_DUP_DEPTH 4
+#define MSG_DUP_WINDOW_S 60
+
+/* Delay between the last change and saving the inbox, in ms. */
+#define STORE_DELAY_MS 3000
+
+/* Milliseconds since boot, only needed when the inbox is saved. */
+#ifdef CONFIG_MESSAGES_STORE_ADDR
+#define nowMs() getTick()
+#else
+#define nowMs() 0
+#endif
+
+static void markDirty(void)
+{
+    dirty = true;
+    dirtyTick = nowMs();
+}
+
+#ifdef CONFIG_MESSAGES_STORE_ADDR
+
+/*
+ * The inbox is kept in a small area of the external flash, so that it
+ * survives a change to a mode without messages and a power cycle. It is
+ * written a short while after the last change, when the storage is released
+ * and never while a message is being sent.
+ *
+ * Layout: header, then one record per entry, oldest first, each followed by
+ * its body (bodyLen bytes, no terminator). Saved in turn to two copies
+ * (core/nvm_ab.h), so that a power loss while saving keeps the inbox saved
+ * before.
+ */
+#ifndef CONFIG_MESSAGES_STORE_ADDR_B
+#error "CONFIG_MESSAGES_STORE_ADDR_B: second copy of the inbox needed"
+#endif
+#ifndef CONFIG_MESSAGES_STORE_SIZE
+#define CONFIG_MESSAGES_STORE_SIZE 0x2000
+#endif
+
+#define STORE_MAGIC 0x494D // "MI"
+
+struct storeHeader {
+    uint16_t magic;
+    uint16_t crc; // CRC-CCITT of everything after the header
+    uint16_t count;
+    uint16_t length;
+} __attribute__((packed));
+
+struct storeRecord {
+    uint16_t type;
+    uint8_t mode;
+    uint8_t direction;
+    uint8_t status;
+    uint8_t unread;
+    char sender[MSG_ADDR_MAX_LEN];
+    char recipient[MSG_ADDR_MAX_LEN];
+    char via[MSG_ADDR_MAX_LEN];
+    datetime_t time;
+    uint16_t bodyLen;
+} __attribute__((packed));
+
+_Static_assert(sizeof(struct storeHeader)
+                       + (CONFIG_MESSAGES_MAX_ENTRIES
+                          * sizeof(struct storeRecord))
+                       + CONFIG_MESSAGES_POOL_BYTES + NVM_AB_TRAILER
+                   <= CONFIG_MESSAGES_STORE_SIZE,
+               "the saved inbox must fit its flash area");
+
+static const struct nvmAb storeAb = {
+    .addr = { CONFIG_MESSAGES_STORE_ADDR, CONFIG_MESSAGES_STORE_ADDR_B },
+    .size = CONFIG_MESSAGES_STORE_SIZE,
+};
+
+/**
+ * Read the header of a copy and check its data, true if it is valid. The
+ * header is returned in arg.
+ */
+static bool storeValid(uint32_t addr, void *arg)
+{
+    struct storeHeader *hdr = (struct storeHeader *)arg;
+
+    if (nvm_read(0, 0, addr, hdr, sizeof(*hdr)) < 0)
+        return false;
+
+    if ((hdr->magic != STORE_MAGIC)
+        || (hdr->count > CONFIG_MESSAGES_MAX_ENTRIES)
+        || (hdr->length
+            > (CONFIG_MESSAGES_STORE_SIZE - sizeof(*hdr) - NVM_AB_TRAILER)))
+        return false;
+
+    // CRC of the data, read in small pieces
+    uint8_t buf[64];
+    uint16_t crc = 0;
+    uint32_t pos = addr + sizeof(*hdr);
+    size_t left = hdr->length;
+    while (left > 0) {
+        size_t chunk = (left > sizeof(buf)) ? sizeof(buf) : left;
+        if (nvm_read(0, 0, pos, buf, chunk) < 0)
+            return false;
+
+        crc = crc_ccitt_update(crc, buf, chunk);
+        pos += chunk;
+        left -= chunk;
+    }
+
+    return crc == hdr->crc;
+}
+
+static void storeSave(struct messageCtx *ctx)
+{
+    size_t len = 0;
+    for (size_t i = 0; i < ctx->numEntries; i++)
+        len += sizeof(struct storeRecord) + entryAt(ctx, i)->bodyLen;
+
+    uint8_t *buf = malloc(sizeof(struct storeHeader) + len);
+    if (buf == NULL)
+        return;
+
+    uint8_t *ptr = buf + sizeof(struct storeHeader);
+    for (size_t i = 0; i < ctx->numEntries; i++) {
+        const struct message *entry = entryAt(ctx, i);
+        struct storeRecord rec;
+
+        memset(&rec, 0, sizeof(rec));
+        rec.type = entry->type;
+        rec.mode = entry->mode;
+        rec.direction = entry->direction;
+        // A transmission cut short by a power cycle did not complete
+        rec.status = (entry->status == MSG_STATUS_SENDING) ? MSG_STATUS_FAILED :
+                                                             entry->status;
+        rec.unread = entry->unread;
+        memcpy(rec.sender, entry->sender, MSG_ADDR_MAX_LEN);
+        memcpy(rec.recipient, entry->recipient, MSG_ADDR_MAX_LEN);
+        memcpy(rec.via, entry->via, MSG_ADDR_MAX_LEN);
+        rec.time = entry->time;
+        rec.bodyLen = entry->bodyLen;
+
+        memcpy(ptr, &rec, sizeof(rec));
+        ptr += sizeof(rec);
+        memcpy(ptr, entry->body, entry->bodyLen);
+        ptr += entry->bodyLen;
+    }
+
+    struct storeHeader hdr;
+    hdr.magic = STORE_MAGIC;
+    hdr.count = ctx->numEntries;
+    hdr.length = len;
+    hdr.crc = crc_ccitt(buf + sizeof(hdr), len);
+    memcpy(buf, &hdr, sizeof(hdr));
+
+    struct storeHeader scratch;
+    nvmAb_write(&storeAb, storeValid, &scratch, buf, sizeof(hdr) + len);
+
+    free(buf);
+}
+
+static void storeLoad(struct messageCtx *ctx)
+{
+    struct storeHeader hdr;
+
+    const uint32_t addr = nvmAb_current(&storeAb, storeValid, &hdr);
+    if ((addr == 0) || (storeValid(addr, &hdr) == false))
+        return;
+
+    uint8_t *buf = malloc(hdr.length + 1);
+    if (buf == NULL)
+        return;
+
+    if ((nvm_read(0, 0, addr + sizeof(hdr), buf, hdr.length) < 0)
+        || (crc_ccitt(buf, hdr.length) != hdr.crc)) {
+        free(buf);
+        return;
+    }
+
+    const uint8_t *ptr = buf;
+    const uint8_t *end = buf + hdr.length;
+    for (uint16_t i = 0; i < hdr.count; i++) {
+        struct storeRecord rec;
+
+        if ((size_t)(end - ptr) < sizeof(rec))
+            break;
+
+        memcpy(&rec, ptr, sizeof(rec));
+        ptr += sizeof(rec);
+        if ((rec.bodyLen >= MSG_BODY_MAX_LEN)
+            || ((size_t)(end - ptr) < rec.bodyLen))
+            break;
+
+        struct message msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.body = (const char *)ptr;
+        msg.bodyLen = rec.bodyLen;
+        msg.type = rec.type;
+        msg.mode = rec.mode;
+        msg.direction = rec.direction;
+        msg.status = rec.status;
+        msg.unread = rec.unread;
+        memcpy(msg.sender, rec.sender, MSG_ADDR_MAX_LEN);
+        memcpy(msg.recipient, rec.recipient, MSG_ADDR_MAX_LEN);
+        memcpy(msg.via, rec.via, MSG_ADDR_MAX_LEN);
+        msg.sender[MSG_ADDR_MAX_LEN - 1] = '\0';
+        msg.recipient[MSG_ADDR_MAX_LEN - 1] = '\0';
+        msg.via[MSG_ADDR_MAX_LEN - 1] = '\0';
+        msg.time = rec.time;
+        ptr += rec.bodyLen;
+
+        // Restored, not new: does not count as an arrival
+        size_t arrivals = ctx->newArrivals;
+        messages_store(&msg);
+        ctx->newArrivals = arrivals;
+    }
+
+    free(buf);
+}
+
+#else
+
+static void storeSave(struct messageCtx *ctx)
+{
+    (void)ctx;
+}
+
+static void storeLoad(struct messageCtx *ctx)
+{
+    (void)ctx;
+}
+
+#endif
+
+void messages_setTime(datetime_t now)
+{
+    clockNow = now;
+}
+
 void messages_init(void)
 {
     memset(sources, 0, sizeof(sources));
     numSources = 0;
     nextSequence = 1;
+    dirty = false;
     free(ctx);
     ctx = NULL;
 }
@@ -335,6 +595,10 @@ void messages_terminate(void)
 {
     if ((ctx != NULL) && slotsBusy(ctx))
         return;
+
+    if ((ctx != NULL) && dirty)
+        storeSave(ctx);
+    dirty = false;
 
     free(ctx);
     ctx = NULL;
@@ -366,6 +630,9 @@ size_t messages_task(uint8_t mode)
         ctx = allocate();
         if (ctx == NULL)
             return 0;
+
+        storeLoad(ctx);
+        dirty = false;
     }
 
     for (size_t i = 0; i < ARRAY_SIZE(ctx->rxSlots); i++)
@@ -380,6 +647,12 @@ size_t messages_task(uint8_t mode)
     if (src == NULL) {
         messages_terminate();
         return 0;
+    }
+
+    if (dirty && ((nowMs() - dirtyTick) > STORE_DELAY_MS)
+        && (ctx->txSlot.desc.status != PKT_STATUS_SUBMITTED)) {
+        storeSave(ctx);
+        dirty = false;
     }
 
     size_t arrivals = ctx->newArrivals;
@@ -405,6 +678,51 @@ size_t messages_countUnread(void)
     }
 
     return unread;
+}
+
+/*
+ * Seconds since the start of the month, or -1 if the time is unknown.
+ */
+static int32_t monthSeconds(const datetime_t *t)
+{
+    if (timeUnset(t))
+        return -1;
+
+    return (((int32_t)t->date * 24 + t->hour) * 60 + t->minute) * 60
+         + t->second;
+}
+
+bool messages_isRecentDuplicate(const struct message *msg)
+{
+    if ((msg == NULL) || (ctx == NULL))
+        return false;
+
+    int32_t now = monthSeconds(&clockNow);
+    size_t depth = (ctx->numEntries < MSG_DUP_DEPTH) ? ctx->numEntries :
+                                                       MSG_DUP_DEPTH;
+
+    for (size_t i = 0; i < depth; i++) {
+        const struct message *entry = entryAt(ctx, ctx->numEntries - i - 1);
+
+        if ((entry->direction != MSG_DIR_RX) || (entry->mode != msg->mode)
+            || (entry->bodyLen != msg->bodyLen)
+            || (strncmp(entry->sender, msg->sender, MSG_ADDR_MAX_LEN) != 0)
+            || (strncmp(entry->recipient, msg->recipient, MSG_ADDR_MAX_LEN)
+                != 0)
+            || (memcmp(entry->body, msg->body, msg->bodyLen) != 0))
+            continue;
+
+        // Without a clock only the newest entry counts as a repeat
+        int32_t then = monthSeconds(&entry->time);
+        if ((now < 0) || (then < 0) || (entry->time.month != clockNow.month))
+            return (i == 0);
+
+        int32_t age = now - then;
+        if ((age >= 0) && (age <= MSG_DUP_WINDOW_S))
+            return true;
+    }
+
+    return false;
 }
 
 const struct message *messages_get(size_t idx)
@@ -451,6 +769,10 @@ int32_t messages_store(const struct message *msg)
     entry->sequence = nextSequence++;
     entry->sender[MSG_ADDR_MAX_LEN - 1] = '\0';
     entry->recipient[MSG_ADDR_MAX_LEN - 1] = '\0';
+    entry->via[MSG_ADDR_MAX_LEN - 1] = '\0';
+    if (timeUnset(&entry->time))
+        entry->time = clockNow;
+    markDirty();
 
     if ((entry->direction == MSG_DIR_RX) && (entry->unread != 0))
         ctx->newArrivals++;
@@ -465,6 +787,7 @@ int messages_setStatus(uint32_t sequence, enum messageStatus status)
         return -ENOENT;
 
     entryAt(ctx, ctx->numEntries - idx - 1)->status = status;
+    markDirty();
     return 0;
 }
 
@@ -473,7 +796,12 @@ int messages_markRead(size_t idx, bool read)
     if (idx >= messages_count())
         return -ENOENT;
 
-    entryAt(ctx, ctx->numEntries - idx - 1)->unread = read ? 0 : 1;
+    struct message *entry = entryAt(ctx, ctx->numEntries - idx - 1);
+    uint8_t unread = read ? 0 : 1;
+    if (entry->unread != unread) {
+        entry->unread = unread;
+        markDirty();
+    }
     return 0;
 }
 
@@ -483,6 +811,7 @@ int messages_delete(size_t idx)
         return -ENOENT;
 
     removeEntry(ctx, ctx->numEntries - idx - 1);
+    markDirty();
     return 0;
 }
 

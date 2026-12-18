@@ -9,6 +9,7 @@
 
 #include "core/datatypes.h"
 #include <stdint.h>
+#include <stdbool.h>
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -92,6 +93,155 @@ uint8_t rssiToSlevel(const rssi_t rssi);
  * @return RSSI in dBm; for S0, the bottom of the scale (-127 dBm).
  */
 rssi_t sLevelToRssi(const uint8_t slevel);
+
+/**
+ * FM squelch setting of a channel (channel_t.sqlLevel), one byte:
+ *  - 0: off;
+ *  - 1 to 15: S-level of older versions, threshold sLevelToRssi() (capped
+ *    at SLEVEL_MAX);
+ *  - SQL_DBM_TOP to SQL_DBM_BOTTOM: threshold in dBm, as positive value
+ *    (109 = -109 dBm).
+ * The radio sets the dBm thresholds in SQL_DBM_STEP steps.
+ */
+#define SQL_DBM_TOP 55
+#define SQL_DBM_BOTTOM 124
+#define SQL_DBM_STEP 3
+
+/**
+ * Squelch threshold of a squelch setting.
+ *
+ * @param sql: squelch setting, see above.
+ * @return threshold in dBm; for 0 (off) the bottom of the S-level scale.
+ */
+rssi_t sqlToRssi(const uint8_t sql);
+
+/**
+ * Next squelch setting one step up (dir > 0, tighter) or down (dir < 0),
+ * on the dBm grid from -SQL_DBM_BOTTOM to -SQL_DBM_TOP dBm. Below the
+ * bottom the squelch is off. Settings of older versions are moved to the
+ * grid first.
+ *
+ * @param sql: current squelch setting.
+ * @param dir: direction of the step.
+ * @return new squelch setting.
+ */
+uint8_t sqlStep(const uint8_t sql, const int dir);
+
+/**
+ * Squelch setting of a knob position, for radios with an absolute knob:
+ * 0 is off, then one SQL_DBM_STEP per position from -SQL_DBM_BOTTOM dBm.
+ *
+ * @param index: knob position, from 0.
+ * @return squelch setting.
+ */
+uint8_t sqlFromIndex(const uint8_t index);
+
+/**
+ * RSSI of S9 on the S-meter display: -93 dBm, the IARU Region 1 value for
+ * VHF and UHF (S9 = -73 dBm is the HF value). The squelch thresholds of
+ * sLevelToRssi() keep their own scale, so the squelch does not change.
+ */
+#define SMETER_S9_DBM (-93)
+
+/**
+ * Lowest RSSI shown by the RSSI bar on the main screen. Without a signal
+ * (antenna removed) the MD-UV3x0 reads -137 to -135 dBm (raw 13-15, test
+ * 2026-12-17), about 10 dB below the thermal floor of the receiver (about
+ * -126 dBm with 7 dB noise figure in 12.5 kHz): the calibration of PR 48
+ * flattens below -110 dBm. Below -125 dBm the bar stays empty and no value
+ * is shown; readings from there to about -110 dBm are only indicative.
+ */
+#define SMETER_FLOOR_DBM (-125)
+
+/**
+ * Number of steps of one S-unit returned by rssiToSmeter().
+ */
+#define SMETER_STEPS 16
+
+/**
+ * Position of an RSSI value on the S-meter display, with VHF/UHF scale:
+ * 6 dB per S-unit up to S9 (SMETER_S9_DBM), 10 dB per mark above, up to
+ * S9 + 20 dB.
+ *
+ * @param rssi: RSSI in dBm.
+ * @return position in 1/SMETER_STEPS S-units, from 0 (S0 or below) to
+ * SLEVEL_MAX * SMETER_STEPS (S9 + 20 dB or above).
+ */
+uint16_t rssiToSmeter(const rssi_t rssi);
+
+/**
+ * Bottom and top of the dBm scale of the RSSI bar on the main screen. The
+ * bottom is the display floor (SMETER_FLOOR_DBM), so the bar starts right
+ * where a value shows, the top is the highest squelch threshold of the
+ * radio (-55 dBm). The lowest squelch threshold (-124 dBm) sits about
+ * two pixels into the bar.
+ */
+#define RSSI_BAR_MIN_DBM SMETER_FLOOR_DBM
+#define RSSI_BAR_MAX_DBM (-55)
+
+/**
+ * Labels of the RSSI bar: 1 for S-units of the IARU Region 1 VHF/UHF scale
+ * (S5, S7, S9, S9 + 20 dB) at their place on the dBm scale, 0 for dBm values.
+ */
+#ifndef RSSI_SCALE_S_MARKS
+#define RSSI_SCALE_S_MARKS 1
+#endif
+
+/**
+ * Position of an RSSI value on the linear dBm scale of the RSSI bar.
+ *
+ * @param rssi: RSSI in dBm.
+ * @param width: width of the bar in pixels.
+ * @return position from 0 (RSSI_BAR_MIN_DBM or below) to width - 1
+ * (RSSI_BAR_MAX_DBM or above).
+ */
+uint16_t rssiToBarPos(const rssi_t rssi, const uint16_t width);
+
+/**
+ * Display smoothing of the RSSI on the main screen. Only for the display:
+ * the squelch keeps using the RSSI of the RTX, which is only lightly
+ * filtered (about 45 ms) and read at about 30 Hz.
+ *
+ * The bar follows an average with a time constant of about 150 ms (half
+ * of the difference per 100 ms sample), so it moves smoothly but still
+ * shows a station coming up within a few tenths of a second. The value
+ * is the mean of the samples of the last 300 ms and changes at most about
+ * three times a second: at once by 2 dB or more, by 1 dB only when two
+ * means in a row agree (one step of the AT1846S RSSI is about 1.1-1.2 dB,
+ * so a single 1 dB change is mostly the last digit toggling).
+ */
+#define RSSI_SMOOTH_SAMPLE_MS 100
+#define RSSI_SMOOTH_VALUE_MS 300
+#define RSSI_SMOOTH_VALUE_HYST 2
+
+typedef struct {
+    long long lastSample; ///< Time of the last sample, ms
+    long long lastValue;  ///< Time of the last value update, ms
+    int32_t bar16;        ///< Bar RSSI, dBm x16
+    int32_t sum;          ///< Sum of the samples since the last value
+    uint8_t count;        ///< Number of samples in sum
+    int8_t pending;       ///< Last 1 dB change waiting to be confirmed
+    bool valid;           ///< Bar and value hold data
+    rssi_t bar;           ///< Smoothed RSSI for the bar, dBm
+    rssi_t value;         ///< RSSI value to print, dBm
+} rssiSmooth_t;
+
+/**
+ * Restart the display smoothing, e.g. after transmitting.
+ *
+ * @param s: smoothing state.
+ */
+void rssiSmooth_reset(rssiSmooth_t *s);
+
+/**
+ * Feed the RSSI into the display smoothing. Can be called as often as the
+ * screen is drawn: a sample is taken every RSSI_SMOOTH_SAMPLE_MS.
+ *
+ * @param s: smoothing state.
+ * @param rssi: current RSSI in dBm.
+ * @param now: current time in ms.
+ */
+void rssiSmooth_update(rssiSmooth_t *s, const rssi_t rssi, const long long now);
 
 /**
  * Retrieve the CTCSS tone index given its frequency in tenths of Hz.

@@ -144,11 +144,65 @@ public:
     }
 
     /**
+     * Setup and enable a dual tone output, e.g. a DTMF digit. The microphone
+     * is not transmitted while the tones are on.
+     *
+     * @param freq1: frequency of the first tone, in 1/10 Hz.
+     * @param freq2: frequency of the second tone, in 1/10 Hz.
+     */
+    void enableDualTone(const tone_t freq1, const tone_t freq2)
+    {
+        i2c_writeReg16(0x35, freq1);           // Set tone 1 freq
+        i2c_writeReg16(0x36, freq2);           // Set tone 2 freq
+        maskSetRegister(0x3A, 0x7000, 0x3000); // Use tone 1 + tone 2
+        maskSetRegister(0x79, 0xF000, 0xC000); // Enable tone output
+    }
+
+    /**
      * Change output back to microphone
      */
     void disableTone()
     {
         maskSetRegister(0x3A, 0x7000, 0x4000); // Use microphone
+    }
+
+    /**
+     * Enable or disable the DTMF decoder for reception.
+     *
+     * @param enable: true to enable the decoder.
+     */
+    void enableRxDtmf(const bool enable)
+    {
+        maskSetRegister(0x7A, 0x8000, enable ? 0x8000 : 0x0000);
+    }
+
+    /**
+     * Enable or disable the FM pre-emphasis (TX) and de-emphasis (RX) of the
+     * AT1846S. The FM operating mode turns it on.
+     *
+     * @param enable: true to enable pre/de-emphasis.
+     */
+    void setEmphasis(const bool enable)
+    {
+        maskSetRegister(0x58, 0x0080, enable ? 0x0000 : 0x0080);
+    }
+
+    /**
+     * Read a DTMF code detected during reception, if one is ready.
+     *
+     * @return the DTMF character ('0'-'9', 'A'-'D', '*', '#') or 0 if no
+     * new code is available.
+     */
+    char readRxDtmf()
+    {
+        uint16_t reg = i2c_readReg16(0x7E);
+        if((reg & 0x0010) == 0)
+            return 0;
+
+        // Code table from the AT1846S programming guide, chapter 10:
+        // 1-9, A-D as hex, E = '*', F = '#', 0 = '0'.
+        static const char codes[] = "0123456789ABCD*#";
+        return codes[reg & 0x000F];
     }
 
     /**
@@ -161,7 +215,52 @@ public:
         i2c_writeReg16(0x4A, freq*10);          // Set CTCSS1 frequency reg.
         i2c_writeReg16(0x4B, 0x0000);           // Clear CDCSS bits
         i2c_writeReg16(0x4C, 0x0000);
-        maskSetRegister(0x4E, 0x0600, 0x0600);  // Enable CTCSS TX
+        maskSetRegister(0x4E, 0xC600, 0x0600);  // Enable CTCSS TX, no phase shift
+    }
+
+    /**
+     * Shift the phase of the transmitted CTCSS tone, for squelch tail
+     * elimination at the end of a transmission (register 0x4E, shift_sel).
+     *
+     * @param shift: 0 = none, 1 = 120, 2 = 180, 3 = 240 degrees.
+     */
+    inline void setCtcssPhaseShift(const uint8_t shift)
+    {
+        maskSetRegister(0x4E, 0xC000, static_cast< uint16_t >(shift & 0x03) << 14);
+    }
+
+    /**
+     * Enable or disable the detection of a CTCSS phase shift (squelch tail
+     * elimination) during reception, register 0x3A bit 4.
+     *
+     * @param enable: true to enable the detection.
+     */
+    inline void enableRxCtcssShiftDetect(const bool enable)
+    {
+        maskSetRegister(0x3A, 0x0010, enable ? 0x0010 : 0x0000);
+    }
+
+    /**
+     * Read the level of the audio entering the TX path (mic_db, register
+     * 0x1A bits 7:0), in steps of 0.5 dB.
+     *
+     * @return mic level, 0.5 dB per step.
+     */
+    inline uint8_t readMicLevel()
+    {
+        // mic_db: register 0x1A bits 7:0, mic signal strength in 0.5 dB
+        return static_cast< uint8_t >(i2c_readReg16(0x1A) & 0x00FF);
+    }
+
+    /**
+     * Check for a CTCSS phase shift in the received tone (flag register
+     * 0x1C, invert_det).
+     *
+     * @return true if a phase shift has been detected.
+     */
+    inline bool rxCtcssShiftDetected()
+    {
+        return (i2c_readReg16(0x1C) & 0x0020) != 0;
     }
 
     /**
@@ -211,6 +310,27 @@ public:
     {
         // RSSI value is contained in the upper 8 bits of register 0x1B.
         return -137 + static_cast< int16_t >(i2c_readReg16(0x1B) >> 8);
+    }
+
+    /**
+     * Read the raw signal strength register: RSSI in the upper byte, noise
+     * in the lower byte, both in 1 dB steps without a fixed reference.
+     *
+     * @return content of register 0x1B.
+     */
+    inline uint16_t readRssiNoise()
+    {
+        return i2c_readReg16(0x1B);
+    }
+
+    /**
+     * Read the PLL lock detection flag (register 0x0D, bit 15).
+     *
+     * @return true if the PLL is locked.
+     */
+    inline bool pllLocked()
+    {
+        return (i2c_readReg16(0x0D) & 0x8000) != 0;
     }
 
     /**

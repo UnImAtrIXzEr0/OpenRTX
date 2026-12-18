@@ -94,6 +94,15 @@ uint8_t platform_getMicLevel();
 uint8_t platform_getVolumeLevel();
 
 /**
+ * Temperature of the MCU die from its internal sensor, only on targets
+ * defining CONFIG_MCU_TEMP. Typical sensor values are used, so the reading
+ * is only accurate to a few degrees.
+ *
+ * @return temperature in degrees Celsius.
+ */
+int16_t platform_getMcuTemp();
+
+/**
  * This function reads and returns the current channel selector level.
  */
 int8_t platform_getChSelector();

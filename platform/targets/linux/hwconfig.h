@@ -27,6 +27,12 @@ enum Mod17Flags {
 /* Device supports M17 mode */
 #define CONFIG_M17
 
+/*
+ * As on the MD-UV3x0: in settings lists the knob changes the value of the
+ * selected entry, up/down move the cursor (left/right work as well).
+ */
+#define CONFIG_UI_KNOB_VALUE
+
 #ifdef __cplusplus
 }
 #endif

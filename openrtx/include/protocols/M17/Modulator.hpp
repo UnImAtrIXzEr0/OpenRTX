@@ -57,9 +57,11 @@ public:
     bool start();
 
     /**
-     * Send an 80ms long transmission preamble.
+     * Send the transmission preamble, in 40ms blocks.
+     *
+     * @param blocks: number of 40ms blocks, four (160ms) by default.
      */
-    void sendPreamble();
+    void sendPreamble(const size_t blocks = 4);
 
     /**
      * Generate and transmit the baseband signal obtained by 4FSK modulation of
@@ -72,6 +74,16 @@ public:
     void sendFrame(const frame_t& frame);
 
     /**
+     * Send one frame worth (40 ms) of a repeated symbol pattern, e.g. the
+     * deviation calibration pattern +3, +3, -3, -3 of the M17 specification
+     * (1.2 kHz tone, 3394 Hz peak deviation). Used for measurements.
+     *
+     * @param pattern: symbols, each -3, -1, +1 or +3.
+     * @param len: number of symbols, a divisor of the frame symbols.
+     */
+    void sendPattern(const int8_t *pattern, const size_t len);
+
+    /**
      * Terminate baseband transmission.
      */
     void stop();
@@ -82,6 +94,18 @@ public:
      * @param status: if set to true signal phase is inverted.
      */
     void invertPhase(const bool status);
+
+    /**
+     * Get the number of baseband blocks that were not ready in time, since
+     * the modulator was last started. Each of them was at least partly
+     * played before being fully written, corrupting the frame on air.
+     *
+     * @return number of late baseband blocks.
+     */
+    uint32_t lateBlocks() const
+    {
+        return lateCount;
+    }
 
 private:
 
@@ -109,9 +133,11 @@ private:
     pathId                       outPath;          ///< Baseband output path ID.
     bool                         txRunning;        ///< Transmission running.
     bool                         invPhase;        ///< Invert signal phase
+    uint32_t                     lateCount;       ///< Blocks not ready in time
 
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     PwmCompensator pwmComp;
+    bool           basebandCold;    ///< Output network not charged yet
     #endif
 };
 

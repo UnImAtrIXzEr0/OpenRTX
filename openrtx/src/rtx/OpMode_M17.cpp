@@ -15,6 +15,7 @@
 #include "hwconfig.h"
 #include <errno.h>
 #include "core/gps.h"
+#include "core/position.h"
 #include "core/state.h"
 #include "core/utils.h"
 #include "rtx/rtx.h"
@@ -34,8 +35,79 @@ extern mod17Calib_t mod17CalData;
 #define CONFIG_M17_DECODE_GAIN 1
 #endif
 
+// Equalizer setting (dB + AUDIO_EQ_ZERO) to gain in dB
+static inline int8_t eqDb(const uint8_t value)
+{
+    return static_cast<int8_t>(value) - AUDIO_EQ_ZERO;
+}
+
 using namespace std;
 using namespace M17;
+
+// Test signal of the current transmission (enum testSignal), latched at its
+// start, and the PRBS9 sequence of the BERT frames
+static uint8_t txTest = TEST_OFF;
+static Prbs9Generator bertSequence;
+
+// Codec2 3200 frame encoding 20 ms of silence, as the encoder settles on it
+static const uint8_t silenceFrame[8] = { 0x01, 0x00, 0x09, 0x43,
+                                         0x9C, 0xE4, 0x21, 0x08 };
+
+// Symbol patterns of the tone test signals
+static const int8_t calPattern[4] = { +3, +3, -3, -3 }; // 1.2 kHz
+static const int8_t outerPattern[2] = { +3, -3 };       // 2.4 kHz
+static const int8_t innerPattern[2] = { +1, -1 };       // 2.4 kHz
+
+static bool txTestIsTone()
+{
+    return (txTest == TEST_M17_CAL) || (txTest == TEST_M17_OUTER)
+        || (txTest == TEST_M17_INNER);
+}
+
+// Receive quality for the test page, written by the RTX thread
+static volatile struct m17RxQuality rxQuality = { false, -1, 0, 0, false, 0, 0 };
+static uint32_t rxErrorBits = 0;   // Bit errors of the accepted frames
+static uint32_t rxCheckedBits = 0; // Coded bits of the accepted frames
+
+void rtx_m17RxQuality(struct m17RxQuality *quality)
+{
+    quality->locked = rxQuality.locked;
+    quality->berPermille = rxQuality.berPermille;
+    quality->frames = rxQuality.frames;
+    quality->badFrames = rxQuality.badFrames;
+    quality->bertLocked = rxQuality.bertLocked;
+    quality->bertBits = rxQuality.bertBits;
+    quality->bertErrors = rxQuality.bertErrors;
+}
+
+// Add a BERT frame: channel bit errors as for the stream frames, plus the
+// errors left in the PRBS9 payload after the error correction
+static void rxQualityAddBert(const FrameDecoder &decoder)
+{
+    rxQuality.frames = rxQuality.frames + 1;
+    rxErrorBits += decoder.bertBitErrors();
+    rxCheckedBits += FrameDecoder::bertCodedBits();
+    rxQuality.berPermille = (int16_t)((rxErrorBits * 1000) / rxCheckedBits);
+
+    const Prbs9Checker &prbs = decoder.bertChecker();
+    rxQuality.bertLocked = prbs.isLocked();
+    rxQuality.bertBits = prbs.bits();
+    rxQuality.bertErrors = prbs.errors();
+}
+
+// Add a decoded stream frame to the receive quality of this transmission
+static void rxQualityAddFrame(const FrameDecoder &decoder)
+{
+    rxQuality.frames = rxQuality.frames + 1;
+    if (decoder.streamFrameValid() == false) {
+        rxQuality.badFrames = rxQuality.badFrames + 1;
+        return;
+    }
+
+    rxErrorBits += decoder.streamBitErrors();
+    rxCheckedBits += FrameDecoder::streamBits();
+    rxQuality.berPermille = (int16_t)((rxErrorBits * 1000) / rxCheckedBits);
+}
 
 static inline void setPktError(struct pktDesc *pkt, int error)
 {
@@ -49,7 +121,9 @@ static inline void setPktError(struct pktDesc *pkt, int error)
 OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     extendedCall(false), invertTxPhase(false), invertRxPhase(false),
-    currRxPkt(nullptr), currTxPkt(nullptr)
+    txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txClipTicks(0),
+    rxUnderruns(0), rxDroppedFrames(0), rxGlitchTicks(0), currRxPkt(nullptr),
+    currTxPkt(nullptr), csmaStart(0), csmaSlot(0), csmaRand(0x4D3137)
 {
 }
 
@@ -85,6 +159,7 @@ void OpMode_M17::disable()
     modulator.terminate();
     demodulator.terminate();
     cancelPackets();
+    rxQuality.locked = false;
 }
 
 void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
@@ -137,17 +212,54 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
 
     // Led control logic
     switch (status->opStatus) {
-        case RX:
+        case RX: {
+            // Diagnostics: show green and red (orange) for about half a
+            // second when the voice decoder ran out of frames in the middle
+            // of a stream, or had to drop a frame because its queue was full.
+            // Both cut 20ms of the received speech. The counters restart from
+            // zero each time the decoder starts.
+            uint32_t underruns = codec_underruns();
+            uint32_t dropped = codec_droppedFrames();
 
-            if (dataValid)
+            if ((underruns < rxUnderruns) || (dropped < rxDroppedFrames)) {
+                rxUnderruns = underruns;
+                rxDroppedFrames = dropped;
+            }
+
+            if ((underruns != rxUnderruns) || (dropped != rxDroppedFrames)) {
+                rxUnderruns = underruns;
+                rxDroppedFrames = dropped;
+                rxGlitchTicks = 25;
+            }
+
+            if (rxGlitchTicks > 0) {
                 platform_ledOn(GREEN);
-            else
-                platform_ledOff(GREEN);
+                platform_ledOn(RED);
+                rxGlitchTicks--;
+            } else {
+                platform_ledOff(RED);
+                // Idle: only the LED heartbeat, if enabled
+                if (dataValid || rtx_ledHeartbeat())
+                    platform_ledOn(GREEN);
+                else
+                    platform_ledOff(GREEN);
+            }
             break;
+        }
 
         case TX:
-            platform_ledOff(GREEN);
-            platform_ledOn(RED);
+            // Green and red (mixed colour) for about one second after the
+            // mic audio clipped, see txState(); red alone otherwise.
+            if (txClipTicks > 0) {
+                platform_ledOn(GREEN);
+                platform_ledOn(RED);
+            } else {
+                platform_ledOff(GREEN);
+                platform_ledOn(RED);
+            }
+
+            if (txClipTicks > 0)
+                txClipTicks--;
             break;
 
         default:
@@ -206,12 +318,19 @@ void OpMode_M17::offState(rtxStatus_t *const status)
             struct pktDesc *pkt = currTxPkt.load(std::memory_order_acquire);
             setPktError(pkt, -EPERM);
             currTxPkt.store(nullptr, std::memory_order_release);
+            startRx = true;
             return;
         }
         startTx = false;
         status->opStatus = TX;
         return;
     }
+
+    // Nothing to transmit: go back to reception. Without this, the radio
+    // stayed off, and deaf, after the PTT had been pressed while it was
+    // blocked (transmit time limit reached, RX only channel, menu open)
+    // until the next transmission.
+    startRx = true;
 
     // Sleep for 30ms if there is nothing else to do in order to prevent the
     // rtx thread looping endlessly and locking up all the other tasks
@@ -239,12 +358,26 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
         decoder.reset();
         locked = lock;
+
+        // New transmission: measure its receive quality from scratch
+        rxQuality.berPermille = -1;
+        rxQuality.frames = 0;
+        rxQuality.badFrames = 0;
+        rxQuality.bertLocked = false;
+        rxQuality.bertBits = 0;
+        rxQuality.bertErrors = 0;
+        rxErrorBits = 0;
+        rxCheckedBits = 0;
     }
 
     if (locked) {
         // Process new data
         if (newData) {
             auto type = decoder.decodeFrame(demodulator.getSoftFrame());
+            if (type == FrameType::STREAM)
+                rxQualityAddFrame(decoder);
+            else if (type == FrameType::BERT)
+                rxQualityAddBert(decoder);
             auto lsf = decoder.getLsf();
             status->lsfOk = lsf.valid();
 
@@ -256,8 +389,12 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 Callsign src = lsf.getSource();
                 strncpy(status->M17_dst, dst, 10);
 
-                // Copy source callsign (may be overridden for extended callsigns)
-                strncpy(status->M17_src, src, 10);
+                // Copy source callsign (may be overridden for extended callsigns).
+                // Once extended callsign data was seen in this stream keep its
+                // originator: relays may alternate it with META text, and the
+                // source field then only holds the relay callsign.
+                if (extendedCall == false)
+                    strncpy(status->M17_src, src, 10);
 
                 // Retrieve extended callsign data
                 streamType_t streamType = lsf.getType();
@@ -275,8 +412,23 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                             // receiving extended callsign data: store the first
                             // extended callsign in M17_src.
                             strncpy(status->M17_src, exCall1, 10);
-                            strncpy(status->M17_refl, exCall2, 10);
+                            // An all-zero second callsign means none was
+                            // sent (MMDVMHost RF repeats): no reflector
+                            if (exCall2 == Callsign())
+                                status->M17_refl[0] = '\0';
+                            else
+                                strncpy(status->M17_refl, exCall2, 10);
                             strncpy(status->M17_link, src, 10);
+                            break;
+                        }
+                        case META_GNSS: {
+                            int32_t lat;
+                            int32_t lon;
+                            if (lsf.getGnssPosition(lat, lon)) {
+                                status->M17_lat = lat;
+                                status->M17_lon = lon;
+                                status->M17_gnssValid = true;
+                            }
                             break;
                         }
                         case META_TEXT: {
@@ -320,8 +472,13 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 // Extract audio data and sent it to codec
                 if ((type == FrameType::STREAM) && (pthSts == PATH_OPEN)) {
                     // (re)start codec2 module if not already up
-                    if (codec_running() == false)
-                        codec_startDecode(rxAudioPath, CONFIG_M17_DECODE_GAIN);
+                    if (codec_running() == false) {
+                        codec_setRxConfig(state.settings.m17RxLevel,
+                                          eqDb(state.settings.m17RxBass),
+                                          eqDb(state.settings.m17RxTreble));
+                        codec_startDecode(rxAudioPath, CONFIG_M17_DECODE_GAIN,
+                                          true);
+                    }
 
                     StreamFrame sf = decoder.getStreamFrame();
                     codec_pushFrame(sf.data(), false);
@@ -358,6 +515,13 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                             Callsign src = lsf.getSource();
                             strncpy(packet->dst, dst, 10);
                             strncpy(packet->src, src, 10);
+                            // Reflector named by the gateway that relayed
+                            // the packet (extended callsign data), if any
+                            if (extendedCall)
+                                strncpy(packet->via, status->M17_refl, 10);
+                            else
+                                packet->via[0] = '\0';
+                            packet->via[9] = '\0';
                             currRxPkt->res = (ssize_t)pktDeframer.length();
                             currRxPkt->status = PKT_STATUS_DONE;
                             currRxPkt = nullptr;
@@ -375,8 +539,21 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
     }
 
     locked = lock;
+    rxQuality.locked = lock;
 
-    bool shouldExit = platform_getPttStatus() || (currTxPkt != nullptr);
+    // Leave RX to transmit: on PTT, unless it is blocked, or for a packet
+    // once the channel is free
+    bool pttTx = platform_getPttStatus() && (status->pttDisable == 0);
+    bool pktTx = false;
+    if ((pttTx == false) && (currTxPkt != nullptr)) {
+        pktTx = pktChannelAccess(lock);
+        if ((pktTx == false) && (csmaStart != 0)
+            && ((getTick() - csmaStart) > CSMA_TIMEOUT_MS)) {
+            pktTxAbort(-EBUSY);
+        }
+    }
+
+    bool shouldExit = pttTx || pktTx;
     if (shouldExit) {
         demodulator.stopBasebandSampling();
         locked = false;
@@ -391,6 +568,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
         status->M17_meta_text[0] = '\0';
         status->M17_link[0] = '\0';
         status->M17_refl[0] = '\0';
+        status->M17_gnssValid = false;
 
         metaText.reset();
 
@@ -431,13 +609,14 @@ void OpMode_M17::txState(rtxStatus_t *const status)
 
         lsf.setType(type);
 
-        if (strlen(state.channel.M17_meta_text) > 0) {
+        if ((strlen(state.channel.M17_meta_text) > 0)
+            && (strcmp(state.channel.M17_meta_text, "_") != 0)) {
             metaText.setText(state.channel.M17_meta_text);
-            metaText.getNextBlock(lsf.metadata());
+            setMetaText(lsf);
         }
 
-        if (state.settings.gps_enabled) {
-            lsf.setGnssData(&state.gps_data, GNSS_STATION_HANDHELD);
+        if (ownPositionEnabled()) {
+            setOwnPosition(lsf);
             gpsTimer = 0;
         }
 
@@ -445,13 +624,47 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         encoder.encodeLsf(lsf, m17Frame);
 
         txAudioPath = audioPath_request(SOURCE_MIC, SINK_MCU, PRIO_TX);
+        codec_setMicConfig(state.settings.m17MicDb, state.settings.m17MicFilter,
+                           eqDb(state.settings.m17TxBass),
+                           eqDb(state.settings.m17TxTreble));
         codec_startEncode(txAudioPath);
-        radio_enableTx();
 
+        // Start the baseband output, idling at its center value, before
+        // keying the transmitter: the step from the idle output pin to the
+        // center level then settles while the carrier is still off, instead
+        // of being transmitted as a slowly decaying frequency offset at the
+        // start of the preamble.
         modulator.invertPhase(invertTxPhase);
         modulator.start();
+        radio_enableTx();
         modulator.sendPreamble();
-        modulator.sendFrame(m17Frame);
+
+        // Test signals: the tones replace LSF and stream frames, BERT frames
+        // follow the LSF so that receivers lock on as on a voice call
+        txTest = testSignalIsM17(status->testSignal) ?
+                     status->testSignal :
+                     static_cast<uint8_t>(TEST_OFF);
+        bertSequence.reset();
+        if (txTestIsTone() == false)
+            modulator.sendFrame(m17Frame);
+
+        // The encoder ran during the 200ms of preamble and LSF, filling its
+        // four frame queue. From here on two frames are taken every 40ms,
+        // just after a baseband block boundary, while the encoder adds one
+        // every 20ms on the same timebase. Taken from a full queue, a frame
+        // added a little early, by scheduling jitter, finds the queue still
+        // full and the oldest one is dropped. Drop one now instead, so the
+        // queue holds three frames at each boundary: one frame of margin
+        // against both early and late encoder output.
+        uint8_t discard[8];
+        codec_popFrame(discard, false);
+
+        // Count glitches from here on: the encoder queue overflowed during
+        // the 200ms of preamble and LSF, but those frames never reach the air
+        txLateBlocks = modulator.lateBlocks();
+        txDroppedFrames = codec_droppedFrames();
+        txClippedFrames = codec_clippedFrames();
+        txClipTicks = 0;
     }
     payload_t dataFrame;
     bool lastFrame = false;
@@ -460,14 +673,54 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     codec_popFrame(dataFrame.data(), true);
     codec_popFrame(dataFrame.data() + 8, true);
 
-    if (platform_getPttStatus() == false) {
+    // TX ends on PTT release or on a hard lockout (transmit time limit)
+    if ((platform_getPttStatus() == false) || status->txDisable) {
         lastFrame = true;
         startRx = true;
         status->opStatus = OFF;
     }
 
+    if (txTestIsTone()) {
+        if (txTest == TEST_M17_CAL)
+            modulator.sendPattern(calPattern, 4);
+        else if (txTest == TEST_M17_OUTER)
+            modulator.sendPattern(outerPattern, 2);
+        else
+            modulator.sendPattern(innerPattern, 2);
+
+        if (lastFrame)
+            modulator.stop();
+
+        return;
+    }
+
+    if (txTest == TEST_M17_BERT) {
+        encoder.encodeBertFrame(bertSequence, m17Frame);
+        modulator.sendFrame(m17Frame);
+
+        if (lastFrame) {
+            encoder.encodeEotFrame(m17Frame);
+            modulator.sendFrame(m17Frame);
+            modulator.stop();
+        }
+
+        return;
+    }
+
+    if (txTest == TEST_M17_MUTE) {
+        memcpy(dataFrame.data(), silenceFrame, 8);
+        memcpy(dataFrame.data() + 8, silenceFrame, 8);
+    }
+
     encoder.encodeStreamFrame(dataFrame, m17Frame, lastFrame);
     modulator.sendFrame(m17Frame);
+
+    // Signal mic clipping on the LED
+    uint32_t clipped = codec_clippedFrames();
+    if (clipped != txClippedFrames) {
+        txClippedFrames = clipped;
+        txClipTicks = 25;
+    }
 
     // After encoding a stream frame the encoder advances its LICH counter.
     // When it wraps back to zero a new superframe begins and the encoder
@@ -475,18 +728,19 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     // GPS update at this boundary so the new data is transmitted during
     // the upcoming superframe.
     if (encoder.superframeBoundary()) {
-        if (strlen(state.channel.M17_meta_text) > 0) {
+        if ((strlen(state.channel.M17_meta_text) > 0)
+            && (strcmp(state.channel.M17_meta_text, "_") != 0)) {
             auto lsf = encoder.getCurrentLsf();
-            metaText.getNextBlock(lsf.metadata());
+            setMetaText(lsf);
             encoder.updateLsfData(lsf);
         }
 
-        if (state.settings.gps_enabled) {
+        if (ownPositionEnabled()) {
             gpsTimer++;
 
             if (gpsTimer >= GPS_UPDATE_TICKS) {
                 auto lsf = encoder.getCurrentLsf();
-                lsf.setGnssData(&state.gps_data, GNSS_STATION_HANDHELD);
+                setOwnPosition(lsf);
                 encoder.updateLsfData(lsf);
                 gpsTimer = 0;
             }
@@ -498,6 +752,42 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         modulator.sendFrame(m17Frame);
         modulator.stop();
     }
+}
+
+bool OpMode_M17::pktChannelAccess(const bool busy)
+{
+    long long now = getTick();
+
+    if (csmaStart == 0) {
+        csmaStart = now;
+        csmaSlot = now;
+    }
+
+    if (now < csmaSlot)
+        return false;
+
+    csmaSlot = now + CSMA_SLOT_MS;
+
+    if (busy)
+        return false;
+
+    // Transmit in this slot with probability 1/4
+    csmaRand = (csmaRand * 1103515245u) + 12345u + (uint32_t)now;
+    if (((csmaRand >> 16) & 0x03) != 0)
+        return false;
+
+    csmaStart = 0;
+    return true;
+}
+
+void OpMode_M17::pktTxAbort(const int error)
+{
+    struct pktDesc *pkt = currTxPkt.load(std::memory_order_acquire);
+    if (pkt != nullptr)
+        setPktError(pkt, error);
+
+    currTxPkt.store(nullptr, std::memory_order_release);
+    csmaStart = 0;
 }
 
 void OpMode_M17::txPacketState(rtxStatus_t *const status)
@@ -529,17 +819,24 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
 
         streamType_t type;
         type.fields.dataMode = DATAMODE_PACKET;
-        type.fields.dataType = DATATYPE_DATA;
+        // The Data Type field is reserved in Packet Mode
+        type.fields.dataType = 0;
         type.fields.CAN = status->m17_can;
         lsf.setType(type);
 
         encoder.reset();
         encoder.encodeLsf(lsf, m17Frame);
 
-        radio_enableTx();
+        // Baseband output first, as for voice: see txState()
         modulator.invertPhase(invertTxPhase);
         modulator.start();
-        modulator.sendPreamble();
+        radio_enableTx();
+        // A packet is short, often a single frame right after the LSF:
+        // a longer preamble lets the transmitter frequency and the power
+        // amplifier settle, and the receiver lock, before it starts. A
+        // voice stream can afford to lose its first frames, a packet can
+        // not lose a single bit.
+        modulator.sendPreamble(PKT_PREAMBLE_BLOCKS);
         modulator.sendFrame(m17Frame);
 
         pktTxStarted = true;
@@ -592,4 +889,41 @@ void OpMode_M17::cancelPackets()
 
     pktTxStarted = false;
     pktTxLastSent = false;
+    csmaStart = 0;
+}
+
+void OpMode_M17::setMetaText(M17::LinkSetupFrame &lsf)
+{
+    // A position sent before leaves the meta type set to GNSS
+    streamType_t type = lsf.getType();
+    type.fields.encSubType = META_TEXT;
+    lsf.setType(type);
+
+    metaText.getNextBlock(lsf.metadata());
+}
+
+bool OpMode_M17::ownPositionEnabled() const
+{
+    if (state.settings.gps_enabled)
+        return true;
+
+    return (state.settings.m17SendLocator != 0)
+        && (state.settings.locator[0] != '\0');
+}
+
+void OpMode_M17::setOwnPosition(M17::LinkSetupFrame &lsf)
+{
+    if ((state.settings.gps_enabled)
+        && (state.gps_data.fix_type >= FIX_TYPE_2D)) {
+        lsf.setGnssData(&state.gps_data, GNSS_STATION_HANDHELD);
+        return;
+    }
+
+    if (state.settings.m17SendLocator == 0)
+        return;
+
+    int32_t lat;
+    int32_t lon;
+    if (position_fromLocator(state.settings.locator, &lat, &lon) == 0)
+        lsf.setGnssPosition(lat, lon, GNSS_STATION_HANDHELD);
 }

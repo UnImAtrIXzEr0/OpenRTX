@@ -136,3 +136,39 @@ void FrameEncoder::encodePacketFrame(const PacketFrame& frame,
                          output.begin());
     std::copy(punctured.begin(), punctured.end(), oIt);
 }
+
+void FrameEncoder::encodeBertPayload(
+    const std::array<uint8_t, BERT_PAYLOAD_BYTES> &bits,
+    std::array<uint8_t, 46> &punctured)
+{
+    // The three padding bits after the 197 payload bits are zero, as are the
+    // first flush bits: the first 402 coded bits are those of the 197 bits
+    // followed by the four flush bits, of which P2 keeps 368.
+    static constexpr size_t ENC_SIZE = BERT_PAYLOAD_BYTES * 2 + 1;
+    std::array<uint8_t, ENC_SIZE> encoded;
+    encoder.reset();
+    encoder.encode(bits.data(), encoded.data(), BERT_PAYLOAD_BYTES);
+    encoded[ENC_SIZE - 1] = encoder.flush();
+
+    punctured.fill(0);
+    puncture(encoded, punctured, DATA_PUNCTURE);
+}
+
+void FrameEncoder::encodeBertFrame(Prbs9Generator &prbs, frame_t &output)
+{
+    std::array<uint8_t, BERT_PAYLOAD_BYTES> bits;
+    bits.fill(0);
+    for (size_t i = 0; i < BERT_BITS; i++) {
+        if (prbs.next())
+            bits[i / 8] |= (0x80 >> (i % 8));
+    }
+
+    std::array<uint8_t, 46> punctured;
+    encodeBertPayload(bits, punctured);
+    interleave(punctured);
+    decorrelate(punctured);
+
+    auto oIt = std::copy(BERT_SYNC_WORD.begin(), BERT_SYNC_WORD.end(),
+                         output.begin());
+    std::copy(punctured.begin(), punctured.end(), oIt);
+}

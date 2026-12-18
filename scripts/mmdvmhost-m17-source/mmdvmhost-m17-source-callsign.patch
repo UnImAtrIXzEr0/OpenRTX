@@ -1,0 +1,99 @@
+SPDX-FileCopyrightText: 2026 DB2OE
+SPDX-License-Identifier: GPL-2.0-or-later
+
+MMDVMHost (M17-Project/MMDVMHost, branch v1.0): keep the original sender
+of network M17 traffic on RF as extended callsign META data.
+Apply with: git apply mmdvmhost-m17-source-callsign.patch
+
+diff --git a/M17Control.cpp b/M17Control.cpp
+index d5cf6da..e9bdb5d 100644
+--- a/M17Control.cpp
++++ b/M17Control.cpp
+@@ -85,6 +85,7 @@ m_rfCollectingLSF(),
+ m_rfCollectedLSF(),
+ m_rfLSFn(0U),
+ m_netLSF(),
++m_netMetaCallsign(false),
+ m_netLSFn(0U),
+ m_rfTextBits(0x00U),
+ m_netTextBits(0x00U),
+@@ -679,6 +680,8 @@ void CM17Control::writeNetwork()
+ 
+ 		m_netLSF.setSource(m_callsign);
+ 		m_netLSF.setCAN(m_can);
++		m_netMetaCallsign = false;
++		addNetSourceMeta();
+ 
+ 		unsigned char dataType = m_netLSF.getDataType();
+ 		switch (dataType) {
+@@ -739,6 +742,7 @@ void CM17Control::writeNetwork()
+ 
+ 			m_netLSF.setSource(m_callsign);
+ 			m_netLSF.setCAN(m_can);
++			addNetSourceMeta();
+ 
+ 			unsigned char encryptionType    = m_netLSF.getEncryptionType();
+ 			unsigned char encryptionSubType = m_netLSF.getEncryptionSubType();
+@@ -1127,6 +1131,42 @@ void CM17Control::encodeEOTFrame(unsigned char* data) const
+ 		CSync::addM17EOTSync(data + 2U + i);
+ }
+ 
++void CM17Control::addNetSourceMeta()
++{
++	// The source field now holds our callsign, so keep the original source
++	// on RF as extended callsign META data (callsign 1 = originator,
++	// callsign 2 = destination/reflector), as createRFLSF() does for RF
++	// repeats. If the stream carries META text or GPS of its own, send it and
++	// the callsigns in turn, one LSF cycle (six frames) each.
++	if (m_netLSF.getEncryptionType() != M17_ENCRYPTION_TYPE_NONE)
++		return;
++
++	unsigned char subType = m_netLSF.getEncryptionSubType();
++	if (subType == M17_ENCRYPTION_SUB_TYPE_CALLSIGNS)
++		return;
++
++	unsigned char meta[M17_META_LENGTH_BYTES];
++	m_netLSF.getMeta(meta);
++
++	bool empty = (subType == M17_ENCRYPTION_SUB_TYPE_TEXT);
++	for (unsigned int i = 0U; empty && (i < M17_META_LENGTH_BYTES); i++) {
++		if (meta[i] != 0x00U)
++			empty = false;
++	}
++
++	// Alternate with the sender's own META data
++	m_netMetaCallsign = !m_netMetaCallsign;
++	if (!empty && !m_netMetaCallsign)
++		return;
++
++	::memset(meta, 0x00U, M17_META_LENGTH_BYTES);
++	CM17Utils::encodeCallsign(m_source, meta + 0U);
++	CM17Utils::encodeCallsign(m_dest,   meta + 6U);
++
++	m_netLSF.setEncryptionSubType(M17_ENCRYPTION_SUB_TYPE_CALLSIGNS);
++	m_netLSF.setMeta(meta);
++}
++
+ void CM17Control::createRFLSF(bool addCallsign)
+ {
+ 	m_rfCurrentRFLSF = m_rfCurrentNetLSF;
+diff --git a/M17Control.h b/M17Control.h
+index 2875cfe..e6da247 100644
+--- a/M17Control.h
++++ b/M17Control.h
+@@ -75,6 +75,7 @@ private:
+ 	CM17LSF                    m_rfCollectedLSF;
+ 	unsigned int               m_rfLSFn;
+ 	CM17LSF                    m_netLSF;
++	bool                       m_netMetaCallsign;
+ 	unsigned int               m_netLSFn;
+ 	unsigned char              m_rfTextBits;
+ 	unsigned char              m_netTextBits;
+@@ -118,6 +119,7 @@ private:
+ 	bool checkCallsign(const std::string& source) const;
+ 
+ 	void createRFLSF(bool addCallsign);
++	void addNetSourceMeta();
+ 
+ 	void writeEndRF();
+ 	void writeEndNet();

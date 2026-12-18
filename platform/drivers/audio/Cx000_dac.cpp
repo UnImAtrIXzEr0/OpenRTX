@@ -100,10 +100,21 @@ void Cx000dac_task()
     }
 
     // Stream mode: copy a new block of samples, update the read index and
-    // manage thread synchronization.
-    uint8_t *sound = (uint8_t *)(&stream->buffer[readPos]);
-    c6000->sendAudio(sound);
-    readPos += 32;
+    // manage thread synchronization. The HR_Cx000 DAC requires data in big
+    // endian format: swap the samples here, as they are sent, so the stream
+    // buffer always holds native samples. Swapping a whole half buffer at
+    // sync time instead swapped the wrong half whenever the writer was late,
+    // sending byte-swapped samples (loud noise) to the speaker.
+    // Static: the audio thread calling this function has a small stack.
+    static uint16_t data[DAC_FIFO_SIZE];
+    for(size_t i = 0; i < DAC_FIFO_SIZE; i += 1)
+    {
+        uint16_t sample = static_cast< uint16_t >(stream->buffer[readPos + i]);
+        data[i] = __builtin_bswap16(sample);
+    }
+
+    c6000->sendAudio((uint8_t *) data);
+    readPos += DAC_FIFO_SIZE;
 
     // For circular buffer mode, check if the half of the buffer has been
     // crossed: this is a thread sync point.
@@ -195,13 +206,6 @@ static int Cx000dac_start(const uint8_t instance, const void *config,
     readPos   = 0;
     stream    = ctx;
 
-    // HR_Cx000 DAC requires data to be in big endian format
-    for(size_t i = 0; i < ctx->bufSize; i++)
-    {
-        stream_sample_t tmp = ctx->buffer[i];
-        ctx->buffer[i] = __builtin_bswap16(tmp);
-    }
-
     // Set the "OpenMusic" bit
     c6000->writeCfgRegister(0x06, 0x22);
 
@@ -239,18 +243,9 @@ static int Cx000dac_sync(struct streamCtx *ctx, uint8_t dirty)
     if(ctx->running == 0)
         return -1;
 
-    // HR_Cx000 DAC requires data to be in big endian format
-    if((ctx->bufMode == BUF_CIRC_DOUBLE) && (dirty != 0))
-    {
-        stream_sample_t *ptr;
-        Cx000dac_idleBuf(ctx, &ptr);
-
-        for(size_t i = 0; i < ctx->bufSize/2; i++)
-        {
-            stream_sample_t tmp = ptr[i];
-            ptr[i] = __builtin_bswap16(tmp);
-        }
-    }
+    // Samples are converted to big endian as they are sent, see
+    // Cx000dac_task()
+    (void) dirty;
 
     pthread_mutex_lock(&mutex);
 

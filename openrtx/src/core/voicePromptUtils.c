@@ -152,6 +152,14 @@ void vp_announcePower(const uint32_t power, const enum vpQueueFlags flags)
         vp_queuePrompt(PROMPT_POWER);
     }
 
+    // Below 1W announce the power in milliwatts
+    if (power < 1000lu) {
+        vp_queueInteger((int)power);
+        vp_queuePrompt(PROMPT_MILLIWATTS);
+        playIfNeeded(flags);
+        return;
+    }
+
     // Compute x.y format avoiding to pull in floating point math.
     // Remember that power is expressed in mW!
     char buffer[16] = "\0";
@@ -378,7 +386,8 @@ void vp_announceSquelch(const uint8_t squelch, const enum vpQueueFlags flags)
         vp_queuePrompt(PROMPT_SQUELCH);
     }
 
-    vp_queueInteger(squelch);
+    // Threshold in dB below 0 dBm, 0 = off
+    vp_queueInteger((squelch == 0) ? 0 : -(int)sqlToRssi(squelch));
     playIfNeeded(flags);
 }
 

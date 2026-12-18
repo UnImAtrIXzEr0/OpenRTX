@@ -53,31 +53,37 @@ extern const struct Adc adc1;
 /* Device supports M17 mode */
 #define CONFIG_M17
 
-/* Microphone audio input */
-#define CONFIG_MIC_GAIN 32
-#define CONFIG_MIC_OVERSAMPLE 8
+/*
+ * Channel knob but no left/right keys: in settings lists the knob changes
+ * the value of the selected entry, up/down move the cursor.
+ */
+#define CONFIG_UI_KNOB_VALUE
+
+/* TX power can be set below 1W (APC set point extrapolated below the 1W cal) */
+#define CONFIG_TX_PWR_SUB_1W
 
 /*
- * To enable pwm for display backlight dimming uncomment this directive.
+ * Microphone audio input.
  *
- * WARNING: backlight pwm is disabled by default because it generates a
- * continuous tone in the speaker and headphones.
- *
- * This issue cannot be solved in any way because it derives from how the
- * MD-UV380 mcu pins are used: to have a noiseless backlight pwm, the control
- * pin has to be connected to a mcu pin having between its alternate functions
- * an output compare channel of one of the timers. With this configuration, the
- * pwm signal can completely generated in hardware and its frequency can be well
- * above 22kHz, which is the upper limit for human ears.
- *
- * In the MD-UV380 radio, display backlight is connected to PD8, which is not
- * connected to any of the available output compare channels. Thus, the pwm
- * signal generation is managed inside the TIM11 ISR by toggling the backlight
- * pin and its frequency has to be low (~250Hz) to not put too much overehad on
- * the processor due to timer ISR triggering at an high rate.
- *
- * #define CONFIG_SCREEN_BRIGHTNESS
+ * Oversample by 6, not 8: the mic ADC is triggered by TIM2, clocked at 84MHz,
+ * and 84MHz / 48kHz = 1750 is exact, while 84MHz / 64kHz = 1312.5 is not and
+ * truncates to 64.024kHz. At 48kHz the mic runs on exactly the same rate as
+ * the M17 baseband output (TIM7, also 84MHz / 1750), so the codec2 queue
+ * between them no longer fills up and drops a 20ms voice frame about once a
+ * minute during a transmission.
  */
+#define CONFIG_MIC_GAIN 32
+#define CONFIG_MIC_OVERSAMPLE 6
+
+/*
+ * Display backlight dimming.
+ *
+ * The backlight is on PD8, which has no timer output compare channel. The PWM
+ * is generated in hardware by USART3 (PD8 is its TX pin) fed by DMA, at about
+ * 24kHz: see platform/drivers/backlight/backlight_MDx.c. At 100% brightness
+ * the pin is driven as a plain GPIO, exactly as without dimming support.
+ */
+#define CONFIG_SCREEN_BRIGHTNESS
 
 #ifdef __cplusplus
 }
@@ -85,6 +91,45 @@ extern const struct Adc adc1;
 
 /* Message inbox and M17 SMS. */
 #define CONFIG_MESSAGES
+
+/* External flash backup and restore over USB (XMODEM) */
+#define CONFIG_EFLASH_BACKUP
 #define CONFIG_M17_SMS
+
+/* DTMF send and receive in FM mode */
+#define CONFIG_DTMF
+
+/* CTCSS squelch tail elimination (phase shift at the end of TX) */
+#define CONFIG_CTCSS_TAIL
+
+/* FM TX mic level from the AT1846S, for the level bar */
+#define CONFIG_FM_MIC_LEVEL
+
+/* Raw RSSI and noise of the AT1846S in the Info menu, for calibration */
+#define CONFIG_RSSI_MEASURE
+
+/* MCU die temperature on the Info > Test Page */
+#define CONFIG_MCU_TEMP
+
+/* FM test signals from the AT1846S tone generator (Info > Test Page) */
+#define CONFIG_FM_TEST_SIGNALS
+
+/* Channels saved on the radio: 64 slots in 3 flash sectors from this address,
+ * at the end of the (unused) DMR user database area */
+#define CONFIG_DEVMEM
+#define CONFIG_DEVMEM_ADDR 0xFA0000
+
+/* Message inbox saved in the device memory area (8 kB from +0x5000), message
+ * templates at +0x4000, M17 stations at +0x3000 */
+#define CONFIG_MESSAGES_STORE_ADDR (CONFIG_DEVMEM_ADDR + 0x5000)
+#define CONFIG_MESSAGES_STORE_SIZE 0x2000
+/* Second copies, written in turn with the first ones (core/nvm_ab.h):
+ * inbox +0x7000 (8 kB), M17 stations +0x9000. +0xF000 is the device memory
+ * journal sector (core/devmem.c). */
+#define CONFIG_MESSAGES_STORE_ADDR_B (CONFIG_DEVMEM_ADDR + 0x7000)
+#define CONFIG_MSG_TEMPLATES_ADDR (CONFIG_DEVMEM_ADDR + 0x4000)
+
+/* M17 Last Heard log: 4 sectors from +0xA000 (core/lastheard.h) */
+#define CONFIG_LASTHEARD_ADDR (CONFIG_DEVMEM_ADDR + 0xA000)
 
 #endif /* HWCONFIG_H */

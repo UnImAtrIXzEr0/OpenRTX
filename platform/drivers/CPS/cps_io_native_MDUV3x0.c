@@ -12,6 +12,7 @@
 #include "core/utils.h"
 #include "cps_data_MDUV3x0.h"
 #include "drivers/NVM/W25Qx.h"
+#include "cps_rtxc_flash.h"
 
 extern const struct nvmDevice eflash;
 
@@ -23,9 +24,83 @@ static const uint32_t maxNumChannels     = 3000;     /**< Maximum number of chan
 static const uint32_t maxNumZones        = 250;      /**< Maximum number of zones and zone extensions in memory */
 static const uint32_t maxNumContacts     = 10000;    /**< Maximum number of contacts in memory                  */
 
+/*
+ * An OpenRTX native codeplug (RTXC, see cps_rtxc_flash.h) written by a host
+ * tool replaces the TYT channel and contact area. It is used when it is
+ * valid, otherwise the TYT codeplug is read as before.
+ */
+static const uint32_t rtxcBaseAddr       = 0x110000;
+static const uint32_t rtxcRegionSize     = 0x090000;
+
 static inline void W25Qx_readData(uint32_t addr, void *buf, size_t len)
 {
     nvm_devRead(&eflash, addr, buf, len);
+}
+
+/**
+ * An unused codeplug name starts with a NUL or an erased (0xFFFF) character.
+ */
+static inline bool _nameIsEmpty(const uint16_t *name)
+{
+    return (name[0] == 0x0000) || (name[0] == 0xFFFF);
+}
+
+/**
+ * Extract an M17 address (max. 9 characters, upper case, NUL terminated) from
+ * the unicode name of an M17 contact. Trailing spaces are removed.
+ */
+static void _m17AddressFromName(const uint16_t *name, char *addr)
+{
+    size_t len = 0;
+
+    for(size_t i = 0; i < 9; i++)
+    {
+        uint16_t c = name[i];
+        if((c == 0x0000) || (c == 0xFFFF))
+            break;
+
+        if((c >= 'a') && (c <= 'z'))
+            c -= ('a' - 'A');
+
+        addr[i] = (char) (c & 0x00FF);
+        len = i + 1;
+    }
+
+    while((len > 0) && (addr[len - 1] == ' '))
+        len--;
+
+    addr[len] = '\0';
+}
+
+/**
+ * Encode an M17 address into its 6-byte, big endian, base-40 form.
+ */
+static void _m17EncodeAddress(const char *addr, uint8_t *encoded)
+{
+    uint64_t value = 0;
+
+    for(int i = strlen(addr) - 1; i >= 0; i--)
+    {
+        char c = addr[i];
+        value *= 40;
+
+        if((c >= 'A') && (c <= 'Z'))
+            value += (c - 'A') + 1;
+        else if((c >= '0') && (c <= '9'))
+            value += (c - '0') + 27;
+        else if(c == '-')
+            value += 37;
+        else if(c == '/')
+            value += 38;
+        else if(c == '.')
+            value += 39;
+    }
+
+    for(int i = 5; i >= 0; i--)
+    {
+        encoded[i] = (uint8_t) (value & 0xFF);
+        value >>= 8;
+    }
 }
 
 /**
@@ -114,6 +189,23 @@ static int _readChannelAtAddress(channel_t *channel, uint32_t addr)
         channel->dmr.rxColorCode       = chData.colorcode;
         channel->dmr.txColorCode       = chData.colorcode;
     }
+    else if(channel->mode == OPMODE_M17)
+    {
+        // OpenRTX extension: CAN in the color code field, default
+        // destination from the linked M17 contact (none means broadcast).
+        channel->m17_can           = chData.colorcode;
+        channel->m17.contact_index = chData.contact_name_index;
+        channel->m17_dest[0]       = '\0';
+
+        contact_t contact;
+        // The contact index is 1-based, cps_readContact() is 0-based
+        if((chData.contact_name_index != 0) &&
+           (cps_readContact(&contact, chData.contact_name_index - 1) == 0) &&
+           (contact.mode == OPMODE_M17))
+        {
+            strncpy(channel->m17_dest, contact.name, sizeof(channel->m17_dest) - 1);
+        }
+    }
 
     return 0;
 }
@@ -125,6 +217,7 @@ static int _readChannelAtAddress(channel_t *channel, uint32_t addr)
 int cps_open(char *cps_name)
 {
     (void) cps_name;
+    rtxcFlash_open(&eflash, rtxcBaseAddr, rtxcRegionSize);
     return 0;
 }
 
@@ -146,6 +239,9 @@ int cps_create(char *cps_name)
 
 int cps_readChannel(channel_t *channel, uint16_t pos)
 {
+    if(rtxcFlash_valid())
+        return rtxcFlash_readChannel(channel, pos);
+
     if(pos >= maxNumChannels) return -1;
 
     memset(channel, 0x00, sizeof(channel_t));
@@ -157,6 +253,9 @@ int cps_readChannel(channel_t *channel, uint16_t pos)
 
 int cps_readBankHeader(bankHdr_t *b_header, uint16_t pos)
 {
+    if(rtxcFlash_valid())
+        return rtxcFlash_readBankHeader(b_header, pos);
+
     if(pos >= maxNumZones) return -1;
 
     mduv3x0Zone_t zoneData;
@@ -184,6 +283,9 @@ int cps_readBankHeader(bankHdr_t *b_header, uint16_t pos)
 
 int cps_readBankData(uint16_t bank_pos, uint16_t ch_pos)
 {
+    if(rtxcFlash_valid())
+        return rtxcFlash_readBankData(bank_pos, ch_pos);
+
     if(bank_pos >= maxNumZones) return -1;
 
     mduv3x0Zone_t zoneData;
@@ -206,6 +308,9 @@ int cps_readBankData(uint16_t bank_pos, uint16_t ch_pos)
 
 int cps_readContact(contact_t *contact, uint16_t pos)
 {
+    if(rtxcFlash_valid())
+        return rtxcFlash_readContact(contact, pos);
+
     if(pos >= maxNumContacts) return -1;
 
     mduv3x0Contact_t contactData;
@@ -214,7 +319,19 @@ int cps_readContact(contact_t *contact, uint16_t pos)
     W25Qx_readData(contactAddr, ((uint8_t *) &contactData), sizeof(mduv3x0Contact_t));
 
     // Check if contact is empty
+    if(_nameIsEmpty(contactData.name)) return -1;
     if(wcslen((wchar_t *) contactData.name) == 0) return -1;
+
+    // OpenRTX extension: M17 contact, its name is the M17 address
+    if(contactData.type == MDUV3X0_CONTACT_TYPE_M17)
+    {
+        memset(contact, 0x00, sizeof(contact_t));
+        _m17AddressFromName(contactData.name, contact->name);
+        contact->mode = OPMODE_M17;
+        _m17EncodeAddress(contact->name, contact->info.m17.address);
+        return 0;
+    }
+
     /*
      * Brutally convert channel name from unicode to char by truncating the most
      * significant byte

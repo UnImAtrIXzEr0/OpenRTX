@@ -8,6 +8,8 @@
 #define SETTINGS_H
 
 #include "hwconfig.h"
+#include "core/dtmf.h"
+#include "core/position.h"
 #include <stdbool.h>
 
 /**
@@ -46,6 +48,68 @@ typedef enum
     TIMER_1H  = 15
 }
 display_timer_t;
+
+/**
+ * Band plan used to set the VFO repeater shift automatically. 0 is IARU
+ * Region 1, so that settings saved before this field existed get it.
+ */
+enum autoShift
+{
+    AUTO_SHIFT_R1  = 0,   ///< IARU Region 1 (Europe, DARC band plan)
+    AUTO_SHIFT_R2  = 1,   ///< IARU Region 2 (USA, ARRL band plan)
+    AUTO_SHIFT_R3  = 2,   ///< IARU Region 3 (Australia, WIA band plan)
+    AUTO_SHIFT_OFF = 3,   ///< Manual shift only
+};
+
+/**
+ * Transmit time limits. Transmission stops when the limit is reached and
+ * starts again only after the PTT has been released.
+ */
+enum txTimeout
+{
+    TX_TIMEOUT_OFF  = 0,
+    TX_TIMEOUT_30S  = 1,
+    TX_TIMEOUT_1M   = 2,
+    TX_TIMEOUT_2M   = 3,
+    TX_TIMEOUT_3M   = 4,
+    TX_TIMEOUT_5M   = 5,
+    TX_TIMEOUT_10M  = 6,
+    TX_TIMEOUT_15M  = 7,
+};
+
+/**
+ * FM TX pre-emphasis. On MD-UV3x0 both the HR_C6000 (mic path) and the
+ * AT1846S can apply it; until it is measured which one is needed, it can be
+ * set here. The default keeps the original behaviour (both).
+ */
+enum fmPreEmph
+{
+    FM_PREEMPH_DOUBLE = 0,   ///< HR_C6000 and AT1846S (original behaviour)
+    FM_PREEMPH_SINGLE = 1,   ///< AT1846S only
+    FM_PREEMPH_OFF    = 2,   ///< No pre-emphasis
+};
+
+/**
+ * CTCSS squelch tail elimination: at the end of a transmission the CTCSS
+ * tone keeps going for a short time with its phase shifted, which tells the
+ * receiver to mute at once instead of letting the squelch tail through. The
+ * same setting makes the receiver mute on such a phase shift.
+ */
+enum ctcssTail
+{
+    CTCSS_TAIL_OFF = 0,
+    CTCSS_TAIL_120 = 1,   ///< 120 degree phase shift
+    CTCSS_TAIL_180 = 2,   ///< 180 degree phase shift ("reverse burst")
+    CTCSS_TAIL_240 = 3,   ///< 240 degree phase shift
+};
+
+/**
+ * Audio equalizer settings (bass and treble shelves) are stored as the gain
+ * in dB plus AUDIO_EQ_ZERO, from AUDIO_EQ_MIN_DB to AUDIO_EQ_MAX_DB.
+ */
+#define AUDIO_EQ_ZERO     6
+#define AUDIO_EQ_MIN_DB  -6
+#define AUDIO_EQ_MAX_DB   6
 
 struct oldSettings
 {
@@ -96,7 +160,43 @@ struct settings
              gpsSetTime      : 1,  ///< Use GPS to ajust RTC time
              m17_can_rx      : 1,  ///< Check M17 CAN on RX
              showBatteryIcon : 1,  ///< Battery display true: icon, false: percentage
-             _reserved       : 19; ///< Reserved for future use, keep set to 0
+             standbyBright   : 7,  ///< Backlight level in standby, 0 = off
+             autoShift       : 2,  ///< VFO repeater shift by band plan, see enum autoShift
+             m17MicGain      : 3,  ///< M17 mic gain step, 0 = platform default
+             m17MicFilter    : 1,  ///< M17 mic filter (150 Hz HP, 3.2 kHz LP)
+             m17SendLocator  : 1,  ///< M17: send the locator position without GPS
+             standbyLedOff   : 1,  ///< No green LED heartbeat flash when idle
+             _unusedTxStart  : 2,  ///< Was the TX start sequence test, keep the bits
+             fmMicGainWide   : 2;  ///< FM mic gain on 25 kHz channels, like fmMicGain
+#ifdef CONFIG_DTMF
+    uint8_t  _unusedDtmf     : 3,  ///< Was the DTMF sidetone level, keep the bits
+             fmPreEmph       : 2,  ///< FM TX pre-emphasis, see enum fmPreEmph
+             fmDeEmphOff     : 1,  ///< FM RX de-emphasis off
+             fmMicGain       : 2;  ///< FM mic gain on 12.5 kHz: -3 dB - 3 dB * value
+    char     dtmfMem[DTMF_MEM_NUM][DTMF_SEQ_LEN + 1]; ///< Stored DTMF sequences
+#endif
+    char     locator[POSITION_LOCATOR_LEN + 1]; ///< Own Maidenhead locator
+    uint8_t  vfoStep         : 4,  ///< VFO frequency step, index + 1, 0 = default
+             txTimeout       : 3,  ///< Transmit time limit, see enum txTimeout
+             _reserved2      : 1;  ///< Reserved for future use, keep set to 0
+    // Settings > Audio, 1 dB steps. These replace fmMicGain, fmMicGainWide
+    // and m17MicGain, whose bits are kept but no longer used.
+    uint8_t  fmMicAttNfm     : 4,  ///< FM mic gain 12.5 kHz, 0 to -15 dB (value = -dB)
+             fmMicAttFm      : 4;  ///< FM mic gain 25 kHz, 0 to -15 dB (value = -dB)
+    uint8_t  m17MicDb        : 5,  ///< M17 mic gain in dB, 0 = platform default
+             fmCompressor    : 1,  ///< FM TX: HR_C6000 2:1 compressor on
+             fmMicAgc        : 1,  ///< FM TX: HR_C6000 mic AGC on
+             _reserved3      : 1;  ///< Reserved for future use, keep set to 0
+    uint8_t  fmCompPoint     : 4,  ///< FM compressor 0 dB point, HR_C6000 0x2D[3:0]
+             m17RxLevel      : 4;  ///< M17 RX audio level, 0 to +15 dB
+    uint8_t  m17TxBass       : 4,  ///< M17 TX bass shelf, dB + AUDIO_EQ_ZERO
+             m17TxTreble     : 4;  ///< M17 TX treble shelf, dB + AUDIO_EQ_ZERO
+    uint8_t  m17RxBass       : 4,  ///< M17 RX bass shelf, dB + AUDIO_EQ_ZERO
+             m17RxTreble     : 4;  ///< M17 RX treble shelf, dB + AUDIO_EQ_ZERO
+    uint8_t  fmAgcLevel      : 3,  ///< FM mic AGC target, HR_C6000 0xC3 = 2 * (value + 1)
+             ctcssTail       : 2,  ///< CTCSS tail elimination, see enum ctcssTail
+             batteryPercent  : 1,  ///< With showBatteryIcon: percentage inside the icon
+             _reserved4      : 2;  ///< Reserved for future use, keep set to 0
 }
 __attribute__((packed));
 
@@ -119,6 +219,40 @@ static const struct settings default_settings =
     false,                        // Don't update RTC with GPS
     false,                        // Do not check M17 CAN on RX
     false,                        // No battery icon
+    0,                            // Backlight off in standby
+    AUTO_SHIFT_R1,                // Repeater shift by IARU Region 1 band plan
+    0,                            // M17 mic gain: platform default
+    false,                        // M17 mic filter off
+    false,                        // Do not send the locator position
+    false,                        // Green LED heartbeat when idle on
+    0,                            // not used
+    1,                            // FM mic gain on 25 kHz channels: -6 dB
+#ifdef CONFIG_DTMF
+    0,                            // not used
+    FM_PREEMPH_DOUBLE,            // FM pre-emphasis as before (both chips)
+    false,                        // FM de-emphasis on
+    2,                            // FM mic gain: -9 dB (NFM), see radio driver
+    { "", "", "", "" },           // No stored DTMF sequences
+#endif
+    "",                           // No locator
+    0,                            // Default VFO frequency step
+    TX_TIMEOUT_OFF,               // No transmit time limit
+    0,                            // not used
+    9,                            // FM mic gain 12.5 kHz: -9 dB
+    6,                            // FM mic gain 25 kHz: -6 dB
+    0,                            // M17 mic gain: platform default
+    false,                        // FM compressor off
+    false,                        // FM mic AGC off
+    0,                            // not used
+    11,                           // FM compressor point: HR_C6000 default
+    0,                            // M17 RX level: +0 dB
+    AUDIO_EQ_ZERO,                // M17 TX bass 0 dB
+    AUDIO_EQ_ZERO,                // M17 TX treble 0 dB
+    AUDIO_EQ_ZERO,                // M17 RX bass 0 dB
+    AUDIO_EQ_ZERO,                // M17 RX treble 0 dB
+    3,                            // FM mic AGC target: HR_C6000 default 0x08
+    CTCSS_TAIL_OFF,               // No CTCSS tail elimination
+    0,                            // Battery: no percentage next to the icon
     0,                            // not used
 };
 

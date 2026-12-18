@@ -223,3 +223,90 @@ jobs:
           name: openrtx-${{ matrix.radio }}
           path: firmware/openrtx_${{ matrix.radio }}_*
           if-no-files-found: error
+
+  # Publish every green build of the integration branch as a pre-release in
+  # the separate, public releases repository (repository variable
+  # RELEASES_REPO, e.g. UnImAtrIXzEr0/openrtx-releases), so qRTX can list and
+  # download test firmware without a GitHub login. GITHUB_TOKEN cannot write
+  # to another repository, so this needs the secret RELEASES_TOKEN: a
+  # fine-grained token with "Contents: read and write" on that repository
+  # only. Without the variable or the secret the job is skipped.
+  #
+  # Assets carry no branch name, so a client finds them by radio:
+  # openrtx_<radio>.<ext>, plus SHA256SUMS and build-info.json. Only the
+  # newest KEEP_TEST_RELEASES test releases are kept.
+  publish-test-release:
+    needs: [build, unit-test]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/claude/test-build-all' &&
+      vars.RELEASES_REPO != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: publish-test-release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+      GH_REPO: ${{ vars.RELEASES_REPO }}
+      KEEP_TEST_RELEASES: 15
+    steps:
+      - name: Check the token
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::RELEASES_TOKEN is not set, not publishing"
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+      - name: Download the built firmware
+        if: env.SKIP != '1'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-bins
+          path: firmware
+      - name: Rename and checksum
+        if: env.SKIP != '1'
+        working-directory: firmware
+        run: |
+          mkdir ../release
+          for f in openrtx_*_"${BRANCH_NAME//\//-}".*; do
+            radio="${f#openrtx_}"
+            radio="${radio%%_*}"
+            cp "$f" "../release/openrtx_${radio}.${f##*.}"
+          done
+          cd ../release
+          sha256sum openrtx_* > SHA256SUMS
+          stamp="$(date -u +%Y%m%d-%H%M)"
+          echo "TAG=test-${stamp}-${GITHUB_SHA::8}" >> "$GITHUB_ENV"
+          cat > build-info.json <<JSON
+          {
+            "source": "${GITHUB_REPOSITORY}",
+            "branch": "${GITHUB_REF_NAME}",
+            "commit": "${GITHUB_SHA}",
+            "date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "run": "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          }
+          JSON
+          ls -l
+      - name: Create the release
+        if: env.SKIP != '1'
+        env:
+          # Same time as Info > Build on the radio (time of the commit)
+          COMMIT_TIME: ${{ github.event.head_commit.timestamp }}
+        run: |
+          gh release create "$TAG" release/* \
+            --prerelease --latest=false \
+            --title "Test build ${GITHUB_SHA::8} ($(TZ='CET-1CEST,M3.5.0,M10.5.0/3' date -d "${COMMIT_TIME:-now}" '+%Y-%m-%d %H:%M %Z'))" \
+            --notes "Automatic build of ${GITHUB_REPOSITORY}@${GITHUB_SHA} (branch ${GITHUB_REF_NAME}). Test firmware, not a stable release. Build log: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+      - name: Prune old test releases
+        if: env.SKIP != '1'
+        # Sort by tag name, not created_at: GitHub sets created_at to the date
+        # of the tagged commit, and all tags in the releases repository point to
+        # the same commit, so created_at does not tell the newest release.
+        # Tags are test-YYYYMMDD-HHMM-<sha>, which sort by time as text.
+        run: |
+          gh api "repos/$GH_REPO/releases?per_page=100" \
+            --jq '[.[] | select(.tag_name | startswith("test-"))] | sort_by(.tag_name) | reverse | .['"$KEEP_TEST_RELEASES"':][] | .tag_name' |
+          while read -r tag; do
+            echo "deleting $tag"
+            gh release delete "$tag" --cleanup-tag --yes
+          done

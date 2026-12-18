@@ -449,7 +449,7 @@ bool Demodulator::validSyncSigns(const frame_t &frame)
                                static_cast< uint8_t >(frame[1] & SIGNS) };
 
     for(const syncw_t &sync :
-        { LSF_SYNC_WORD, STREAM_SYNC_WORD, PACKET_SYNC_WORD })
+        { LSF_SYNC_WORD, STREAM_SYNC_WORD, PACKET_SYNC_WORD, BERT_SYNC_WORD })
     {
         syncw_t target = { static_cast< uint8_t >(sync[0] & SIGNS),
                            static_cast< uint8_t >(sync[1] & SIGNS) };
@@ -515,7 +515,8 @@ void Demodulator::syncUpdateState()
     // Check the frame just completed, swapped into readyFrame
     bool valid = compareSyncwords(readyFrame->data(), LSF_SYNC_WORD, 1)
                | compareSyncwords(readyFrame->data(), STREAM_SYNC_WORD, 1)
-               | compareSyncwords(readyFrame->data(), PACKET_SYNC_WORD, 1);
+               | compareSyncwords(readyFrame->data(), PACKET_SYNC_WORD, 1)
+               | compareSyncwords(readyFrame->data(), BERT_SYNC_WORD, 1);
 
     bool eot = compareSyncwords(readyFrame->data(), EOT_SYNC_WORD, 1);
 
