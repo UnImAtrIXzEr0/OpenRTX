@@ -7,6 +7,7 @@
 #include "hwconfig.h"
 #include <pthread.h>
 #include "core/usb_test.h"
+#include "core/usb_sms.h"
 #include "core/ui.h"
 #include "core/state.h"
 #include "core/threads.h"
@@ -93,6 +94,9 @@ void *ui_threadFunc(void *arg)
         ui_saveState();                     // Save local state copy
         #if defined(CONFIG_MESSAGES)
         messages_setTime(state.time);       // Time stamp of new messages
+        #endif
+        #if defined(CONFIG_USB_SMS)
+        usbSms_uiTask();                    // M17 SMS sent by a host tool
         #endif
         pthread_mutex_unlock(&state_mutex); // Unlock r/w access to radio state
 

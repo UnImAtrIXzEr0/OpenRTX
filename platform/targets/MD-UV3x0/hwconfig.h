@@ -120,6 +120,9 @@ extern const struct Adc adc1;
  */
 #define CONFIG_USB_TEST
 
+/* "ORTX-SMS": send an M17 SMS from a host tool over USB */
+#define CONFIG_USB_SMS
+
 /*
  * M17 TX carrier correction (setting "m17_dc" over USB, 10 Hz steps): moves
  * the reference oscillator during M17 transmissions to cancel the offset of

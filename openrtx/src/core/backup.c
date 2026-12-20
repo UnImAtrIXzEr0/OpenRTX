@@ -24,6 +24,7 @@
 #include "interfaces/delays.h"
 #include "core/vfo.h"
 #include "core/usb_test.h"
+#include "core/usb_sms.h"
 #if defined(BOOTLOADER_ENTRY)
 #include "stm32f4xx.h"
 #endif
@@ -450,6 +451,8 @@ void eflash_restore()
  *  STAT "ORTX-STAT" reports the live values of the test page in one line
  *  TEST "ORTX-TEST ..." test mode for a test bench: frequency, mode, power,
  *       test signal and limited transmissions (core/usb_test.h)
+ *  SMS  "ORTX-SMS ..." sends an M17 SMS on the current channel
+ *       (core/usb_sms.h)
  *  HEARD the M17 Last Heard log is kept in the flash at CONFIG_LASTHEARD_ADDR
  *       (core/lastheard.h), readable with RANGE
  */
@@ -477,6 +480,12 @@ void eflash_restore()
 #define USB_CAP_TEST ""
 #endif
 
+#if defined(CONFIG_USB_SMS)
+#define USB_CAP_SMS " SMS"
+#else
+#define USB_CAP_SMS ""
+#endif
+
 #if defined(CONFIG_LASTHEARD_ADDR)
 #define USB_CAP_HEARD " HEARD"
 #else
@@ -485,10 +494,12 @@ void eflash_restore()
 
 #if SECREG_NUM > 0
 #define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW " SET RANGE" \
-                         USB_CAP_BOOT " BATT STAT" USB_CAP_HEARD USB_CAP_TEST
+                         USB_CAP_BOOT " BATT STAT" USB_CAP_HEARD USB_CAP_TEST \
+                         USB_CAP_SMS
 #else
 #define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET RANGE" USB_CAP_BOOT \
-                         " BATT STAT" USB_CAP_HEARD USB_CAP_TEST
+                         " BATT STAT" USB_CAP_HEARD USB_CAP_TEST \
+                         USB_CAP_SMS
 #endif
 
 #define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1" \
@@ -1236,6 +1247,20 @@ static void usbHandleCommand(const char *cmd)
         usbSendStatus();
         return;
     }
+
+    #ifdef CONFIG_USB_SMS
+    if(strncmp(cmd, "ORTX-SMS", 8) == 0)
+    {
+        const char *arg = cmd + 8;
+        while(*arg == ' ')
+            arg++;
+
+        char reply[64];
+        usbSms_command(arg, reply, sizeof(reply));
+        usbReply(reply);
+        return;
+    }
+    #endif
 
     #ifdef CONFIG_USB_TEST
     if(strncmp(cmd, "ORTX-TEST", 9) == 0)

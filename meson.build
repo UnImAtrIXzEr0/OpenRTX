@@ -480,6 +480,7 @@ mduv3x0_src = ['platform/drivers/CPS/cps_io_native_MDUV3x0.c',
                'platform/drivers/CPS/cps_rtxc_flash.c',
                'openrtx/src/core/backup.c',
                'openrtx/src/core/usb_test.c',
+               'openrtx/src/core/usb_sms.c',
                'openrtx/src/core/xmodem.c',
                'platform/targets/MD-UV3x0/platform.c',
                'platform/targets/MD-UV3x0/hwconfig.c',
@@ -1431,6 +1432,13 @@ usb_test_test = executable('usb_test_test',
                              'c_args'   : linux_c_args + usb_test_defs,
                              'cpp_args' : linux_cpp_args + usb_test_defs})
 
+usb_sms_test = executable('usb_sms_test',
+                          sources : ['openrtx/src/core/usb_sms.c',
+                                     'tests/unit/usb_sms.cpp'],
+                          kwargs  : unit_test_opts + {
+                            'c_args'   : linux_c_args + ['-DCONFIG_USB_SMS'],
+                            'cpp_args' : linux_cpp_args + ['-DCONFIG_USB_SMS']})
+
 m17_sms_test = executable('m17_sms_test',
                           sources : ['openrtx/src/core/messages.c',
                                      'tests/unit/rtx_packet_stub.cpp',
@@ -1476,4 +1484,5 @@ test('DTMF Test', dtmf_test)
 test('Device Memory Power Loss Test', devmem_test)
 test('M17 Last Heard Log Test', lastheard_test)
 test('USB Test Mode Test', usb_test_test)
+test('USB SMS Test', usb_sms_test)
 test('Data Conversion Test', data_conversion_test)
