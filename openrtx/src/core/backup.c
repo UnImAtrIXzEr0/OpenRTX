@@ -1165,6 +1165,12 @@ static void usbSendStatus()
              (unsigned long) codec_clippedFrames());
     #endif
 
+    #ifdef CONFIG_CTCSS_TAIL
+    // Raw AT1846S CTCSS flags (0x1C), last read in RX with tone squelch and
+    // tail elimination on: test bench diagnostics of the RX tail detection
+    STAT_ADD(" at1c=0x%04x", (unsigned) radio_rxTailFlags());
+    #endif
+
     #ifdef CONFIG_RSSI_MEASURE
     uint8_t raw;
     uint8_t noise;

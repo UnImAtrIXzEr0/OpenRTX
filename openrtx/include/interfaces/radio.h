@@ -83,6 +83,15 @@ void radio_startTxTail(const uint8_t shift);
 bool radio_checkRxTail();
 
 /**
+ * CTCSS squelch tail elimination, only on targets defining CONFIG_CTCSS_TAIL:
+ * raw CTCSS flags of the baseband chip as last read by radio_checkRxTail(),
+ * for diagnostics.
+ *
+ * @return raw flag register value.
+ */
+uint16_t radio_rxTailFlags();
+
+/**
  * FM TX mic level, only on targets defining CONFIG_FM_MIC_LEVEL: the level
  * of the audio entering the modulator, in dB below full scale (0 = maximum),
  * down to -90. Returns -90 when not transmitting.

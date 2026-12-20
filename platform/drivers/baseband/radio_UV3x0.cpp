@@ -351,6 +351,9 @@ void radio_enableRx()
         {
             at1846s.setCtcssPhaseShift(state.settings.ctcssTail);
             at1846s.enableTailElim(true);
+            // Test 2026-12-20 (0ebef02c): still no shift flagged with only
+            // CTCSS2 set, CTCSS1 was 0 Hz in RX (disableCtcss)
+            at1846s.enableRxCtcss1(config->rxTone);
         }
         #endif
     }
@@ -742,12 +745,23 @@ void radio_startTxTail(const uint8_t shift)
     at1846s.enableTailElim(true);
 }
 
+// Last value of the AT1846S CTCSS flag register 0x1C read by the RTX thread,
+// for "ORTX-STAT" (the USB thread must not use the I2C bus itself)
+static volatile uint16_t lastCtcssFlags = 0;
+
 bool radio_checkRxTail()
 {
     if((radioStatus != RX) || (config->rxToneEn == 0))
         return false;
 
-    return at1846s.rxCtcssShiftDetected();
+    uint16_t flags = at1846s.readCtcssFlags();
+    lastCtcssFlags = flags;
+    return AT1846S::ctcssShiftInFlags(flags);
+}
+
+uint16_t radio_rxTailFlags()
+{
+    return lastCtcssFlags;
 }
 #endif
 
