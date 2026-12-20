@@ -26,6 +26,8 @@ FrameDecoder::~FrameDecoder()
 void FrameDecoder::reset()
 {
     lsfSegmentMap = 0;
+    lastSegment = NO_SEGMENT;
+    lichStrict = false;
     lsf.clear();
     lsfFromLich.clear();
     streamFrame.clear();
@@ -37,6 +39,10 @@ void FrameDecoder::reset()
 FrameType FrameDecoder::decodeFrame(const softFrame_t &soft)
 {
     auto type = getFrameType(soft);
+
+    // LICH segments only follow each other on consecutive stream frames
+    if (type != FrameType::STREAM)
+        lastSegment = NO_SEGMENT;
 
     switch (type) {
         case FrameType::LINK_SETUP:
@@ -149,6 +155,12 @@ void FrameDecoder::decodeLSF(const softFrame_t &soft)
     std::array<uint8_t, sizeof(LinkSetupFrame)> tmp;
     viterbi.decodePunctured<PAYLOAD_BITS>(payload, tmp, LSF_PUNCTURE);
     memcpy(&lsf.data, tmp.data(), tmp.size());
+
+    // An LSF starts a new transmission: LICH segments collected so far
+    // belong to the previous one
+    lsfSegmentMap = 0;
+    lichStrict = false;
+    lsfFromLich.clear();
 }
 
 void FrameDecoder::decodePacket(const softFrame_t &soft)
@@ -190,16 +202,44 @@ void FrameDecoder::decodeStream(const softFrame_t &soft)
         ptr += segmentNum * segmentSize;
         memcpy(ptr, lsfSegment.data(), segmentSize);
 
-        // Mark this segment as present
-        lsfSegmentMap |= 1 << segmentNum;
+        // Only the META field may change during a stream, at superframe
+        // boundaries; it is carried by segments 2 to 5. Segments taken from
+        // two superframes then fail the CRC, and keep failing as the
+        // collection stays out of phase. After such a failure, take the
+        // META segments as one run, from segment 2 to 5 of one superframe.
+        // Segments 0 and 1 (addresses, TYPE) never change.
+        bool take = true;
+        if (lichStrict && (segmentNum >= 2)) {
+            uint8_t prevBit = 1 << (segmentNum - 1);
+            bool follows = (lastSegment == (segmentNum - 1))
+                        && ((lsfSegmentMap & prevBit) != 0);
+
+            if ((segmentNum == 2) || (follows == false))
+                lsfSegmentMap &= ADDRESS_SEGMENTS;
+
+            take = (segmentNum == 2) || follows;
+        }
+
+        if (take)
+            lsfSegmentMap |= 1 << segmentNum;
+
+        lastSegment = segmentNum;
 
         // Check if we have received all the six LICH segments
-        if (lsfSegmentMap == 0x3F) {
-            if (lsfFromLich.valid())
+        if (lsfSegmentMap == ALL_SEGMENTS) {
+            if (lsfFromLich.valid()) {
                 lsf = lsfFromLich;
-            lsfSegmentMap = 0;
-            lsfFromLich.clear();
+                lsfSegmentMap = 0;
+                lsfFromLich.clear();
+            } else {
+                lichStrict = true;
+                lsfSegmentMap &= ADDRESS_SEGMENTS;
+                if (segmentNum == 2)
+                    lsfSegmentMap |= 1 << segmentNum;
+            }
         }
+    } else {
+        lastSegment = NO_SEGMENT;
     }
 
     // Decode the stream data, which follows the LICH

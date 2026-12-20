@@ -233,7 +233,13 @@ private:
     static constexpr uint8_t MAX_SYNC_HAMM_DISTANCE = 4;
     static constexpr uint16_t MAX_STREAM_BIT_ERRORS = 20;
 
+    static constexpr uint8_t NO_SEGMENT = 0xFF;
+    static constexpr uint8_t ALL_SEGMENTS = 0x3F;
+    static constexpr uint8_t ADDRESS_SEGMENTS = 0x03;
+
     uint8_t lsfSegmentMap;      ///< Bitmap for LSF reassembly from LICH
+    uint8_t lastSegment;        ///< LICH segment of the previous frame.
+    bool lichStrict;            ///< Take META segments from one superframe.
     LinkSetupFrame lsf;         ///< Latest LSF received.
     LinkSetupFrame lsfFromLich; ///< LSF assembled from LICH segments.
     StreamFrame streamFrame;    ///< Latest stream dat frame received.
