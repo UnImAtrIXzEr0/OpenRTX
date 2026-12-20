@@ -451,8 +451,8 @@ void eflash_restore()
  *  STAT "ORTX-STAT" reports the live values of the test page in one line
  *  TEST "ORTX-TEST ..." test mode for a test bench: frequency, mode, power,
  *       test signal and limited transmissions (core/usb_test.h)
- *  SMS  "ORTX-SMS ..." sends an M17 SMS on the current channel
- *       (core/usb_sms.h)
+ *  SMS  "ORTX-SMS ..." sends an M17 SMS on the current channel and reads
+ *       the inbox (core/usb_sms.h)
  *  HEARD the M17 Last Heard log is kept in the flash at CONFIG_LASTHEARD_ADDR
  *       (core/lastheard.h), readable with RANGE
  */
@@ -1131,7 +1131,7 @@ static void usbSendStatus()
     else if(opMode == OPMODE_DMR)
         mode = "dmr";
 
-    char   line[448];
+    char   line[512];
     size_t len = 0;
     #define STAT_ADD(...) \
         do { \
@@ -1208,6 +1208,10 @@ static void usbSendStatus()
     if(len < sizeof(line))
         len += usbTest_statFields(line + len, sizeof(line) - len);
     #endif
+    #ifdef CONFIG_USB_SMS
+    if(len < sizeof(line))
+        len += usbSms_statFields(line + len, sizeof(line) - len);
+    #endif
     #undef STAT_ADD
 
     usbReply(line);
@@ -1255,7 +1259,7 @@ static void usbHandleCommand(const char *cmd)
         while(*arg == ' ')
             arg++;
 
-        char reply[64];
+        char reply[USB_SMS_REPLY_MAX];
         usbSms_command(arg, reply, sizeof(reply));
         usbReply(reply);
         return;

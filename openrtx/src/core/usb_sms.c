@@ -7,7 +7,9 @@
 #include "core/usb_sms.h"
 #include "core/messages.h"
 #include "core/state.h"
+#include "interfaces/delays.h"
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -35,6 +37,35 @@ static char dest[MSG_ADDR_MAX_LEN];
 static enum smsState smsState = SMS_IDLE;
 static const char *failReason = "";
 static uint32_t sequence = 0;
+
+/*
+ * Reading the inbox. The inbox belongs to the UI thread, so the USB thread
+ * posts a request and the UI task answers it into readLine, with both
+ * protected by the module mutex. Read only: nothing is marked as read or
+ * deleted. The counters for "ORTX-STAT" are copied by the UI task on every
+ * pass and read without the mutex.
+ */
+enum readReq {
+    REQ_NONE = 0,
+    REQ_LIST,
+    REQ_INFO,
+    REQ_READ,
+};
+
+// Time the USB thread waits for the UI task, and its polling step, in ms
+#define READ_WAIT_MS 1000
+#define READ_STEP_MS 5
+
+static enum readReq readReq = REQ_NONE;
+static bool readDone = false;
+static uint32_t readSeq = 0;
+static uint32_t readOff = 0;
+static char readLine[USB_SMS_REPLY_MAX];
+
+static volatile bool statActive = false;
+static volatile uint32_t statCount = 0;
+static volatile uint32_t statUnread = 0;
+static volatile uint32_t statLast = 0;
 
 static int hexDigit(const char c)
 {
@@ -134,6 +165,89 @@ static void cmdSend(const char *arg, char *reply, size_t len)
     snprintf(reply, len, "OK send");
 }
 
+/*
+ * Parse a decimal number that fills the whole string, false if there is
+ * none or it is too large.
+ */
+static bool parseNumber(const char *str, uint32_t *value)
+{
+    if ((str[0] < '0') || (str[0] > '9'))
+        return false;
+
+    uint32_t v = 0;
+    for (; *str != '\0'; str++) {
+        if ((*str < '0') || (*str > '9') || (v > 99999999u))
+            return false;
+        v = (v * 10u) + (uint32_t)(*str - '0');
+    }
+
+    *value = v;
+    return true;
+}
+
+/*
+ * Post a read request to the UI task and wait for its answer. Called with
+ * the module mutex held, which is released while waiting.
+ */
+static void readRequest(enum readReq req, uint32_t seq, uint32_t off,
+                        char *reply, size_t len)
+{
+    if (readReq != REQ_NONE) {
+        snprintf(reply, len, "ERR BUSY");
+        return;
+    }
+
+    readReq = req;
+    readSeq = seq;
+    readOff = off;
+    readDone = false;
+
+    for (unsigned int waited = 0; waited < READ_WAIT_MS;
+         waited += READ_STEP_MS) {
+        pthread_mutex_unlock(&smsMutex);
+        sleepFor(0, READ_STEP_MS);
+        pthread_mutex_lock(&smsMutex);
+        if (readDone)
+            break;
+    }
+
+    if (readDone)
+        snprintf(reply, len, "%s", readLine);
+    else
+        snprintf(reply, len, "ERR BUSY");
+
+    readReq = REQ_NONE;
+    readDone = false;
+}
+
+/*
+ * "info <seq>" and "read <seq> <offset>": check the arguments, then ask the
+ * UI task.
+ */
+static void cmdRead(const char *arg, bool body, char *reply, size_t len)
+{
+    char num[12];
+    const char *sp = strchr(arg, ' ');
+    size_t n = (sp != NULL) ? (size_t)(sp - arg) : strlen(arg);
+    uint32_t seq = 0;
+    uint32_t off = 0;
+
+    if ((n == 0) || (n >= sizeof(num)) || ((sp != NULL) != body)) {
+        snprintf(reply, len, "ERR SYNTAX");
+        return;
+    }
+
+    memcpy(num, arg, n);
+    num[n] = '\0';
+    if (!parseNumber(num, &seq) || (seq == 0)
+        || (body && !parseNumber(sp + 1, &off))) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    readRequest(body ? REQ_READ : REQ_INFO, seq, off, reply, len);
+}
+
 void usbSms_command(const char *arg, char *reply, size_t len)
 {
     pthread_mutex_lock(&smsMutex);
@@ -153,6 +267,12 @@ void usbSms_command(const char *arg, char *reply, size_t len)
             cmdAdd(arg + 4, reply, len);
     } else if (strncmp(arg, "send ", 5) == 0) {
         cmdSend(arg + 5, reply, len);
+    } else if (strcmp(arg, "list") == 0) {
+        readRequest(REQ_LIST, 0, 0, reply, len);
+    } else if (strncmp(arg, "info ", 5) == 0) {
+        cmdRead(arg + 5, false, reply, len);
+    } else if (strncmp(arg, "read ", 5) == 0) {
+        cmdRead(arg + 5, true, reply, len);
     } else if (strcmp(arg, "state") == 0) {
         if (sequence != 0)
             snprintf(reply, len, "OK state %s %lu", stateNames[smsState],
@@ -213,6 +333,167 @@ static void sendQueued(void)
     }
 }
 
+static const char *const statusNames[] = {
+    "received", "sending", "sent", "failed", "echoed",
+};
+
+/*
+ * Append text to the answer line, if it still fits.
+ */
+__attribute__((format(printf, 2, 3))) static void lineAdd(size_t *pos,
+                                                          const char *fmt, ...)
+{
+    if (*pos >= sizeof(readLine))
+        return;
+
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(readLine + *pos, sizeof(readLine) - *pos, fmt, ap);
+    va_end(ap);
+    if (n > 0)
+        *pos += (size_t)n;
+}
+
+/*
+ * An address as a word of the answer: "-" if empty, spaces replaced.
+ */
+static void addAddr(size_t *pos, const char *addr)
+{
+    char word[MSG_ADDR_MAX_LEN];
+    size_t n = strnlen(addr, MSG_ADDR_MAX_LEN - 1);
+
+    if (n == 0) {
+        lineAdd(pos, " -");
+        return;
+    }
+
+    for (size_t i = 0; i < n; i++)
+        word[i] = ((addr[i] <= ' ') || (addr[i] == 0x7F)) ? '_' : addr[i];
+    word[n] = '\0';
+    lineAdd(pos, " %s", word);
+}
+
+/*
+ * Answer a read request of the USB thread. Called with the module mutex
+ * held, in the UI thread.
+ */
+static void answerRead(void)
+{
+    size_t pos = 0;
+    readLine[0] = '\0';
+
+    if (messages_canCompose(OPMODE_M17) == false) {
+        // The inbox is only kept in RAM in M17 mode
+        lineAdd(&pos, "ERR MODE");
+        readDone = true;
+        return;
+    }
+
+    if (readReq == REQ_LIST) {
+        size_t count = messages_count();
+        lineAdd(&pos, "OK list %u %u", (unsigned)count,
+                (unsigned)messages_countUnread());
+        for (size_t i = 0; i < count; i++) {
+            const struct message *m = messages_get(i);
+            if (m != NULL)
+                lineAdd(&pos, " %lu", (unsigned long)m->sequence);
+        }
+        readDone = true;
+        return;
+    }
+
+    size_t idx = messages_findBySequence(readSeq);
+    const struct message *m = (idx != SIZE_MAX) ? messages_get(idx) : NULL;
+    if (m == NULL) {
+        lineAdd(&pos, "ERR NOTFOUND");
+        readDone = true;
+        return;
+    }
+
+    if (readReq == REQ_INFO) {
+        const char *st = (m->status
+                          < (sizeof(statusNames) / sizeof(statusNames[0]))) ?
+                             statusNames[m->status] :
+                             "unknown";
+        lineAdd(&pos, "OK info %lu %s %s %s", (unsigned long)m->sequence,
+                (m->direction == MSG_DIR_TX) ? "tx" : "rx", st,
+                m->unread ? "new" : "read");
+        addAddr(&pos, m->sender);
+        addAddr(&pos, m->recipient);
+        addAddr(&pos, m->via);
+
+        const datetime_t *t = &m->time;
+        if ((t->year == 0) && (t->month == 0) && (t->date == 0)
+            && (t->hour == 0) && (t->minute == 0) && (t->second == 0))
+            lineAdd(&pos, " -");
+        else
+            lineAdd(&pos, " %02u%02u%02u%02u%02u%02u", (unsigned)t->year,
+                    (unsigned)t->month, (unsigned)t->date, (unsigned)t->hour,
+                    (unsigned)t->minute, (unsigned)t->second);
+
+        lineAdd(&pos, " %u %u", (unsigned)m->bodyLen, (unsigned)m->type);
+        readDone = true;
+        return;
+    }
+
+    // REQ_READ
+    if (readOff > m->bodyLen) {
+        lineAdd(&pos, "ERR VALUE");
+        readDone = true;
+        return;
+    }
+
+    size_t n = m->bodyLen - readOff;
+    if (n > USB_SMS_READ_CHUNK)
+        n = USB_SMS_READ_CHUNK;
+
+    lineAdd(&pos, "OK read %lu %lu ", (unsigned long)m->sequence,
+            (unsigned long)readOff);
+    for (size_t i = 0; i < n; i++)
+        lineAdd(&pos, "%02x", (unsigned)(uint8_t)m->body[readOff + i]);
+    readDone = true;
+}
+
+/*
+ * Copy the inbox counters for "ORTX-STAT".
+ */
+static void updateStat(void)
+{
+    bool active = messages_canCompose(OPMODE_M17);
+    uint32_t count = 0;
+    uint32_t unread = 0;
+    uint32_t last = 0;
+
+    if (active) {
+        count = (uint32_t)messages_count();
+        unread = (uint32_t)messages_countUnread();
+        for (size_t i = 0; i < count; i++) {
+            const struct message *m = messages_get(i);
+            if ((m != NULL) && (m->sequence > last))
+                last = m->sequence;
+        }
+    }
+
+    statCount = count;
+    statUnread = unread;
+    statLast = last;
+    statActive = active;
+}
+
+size_t usbSms_statFields(char *buf, size_t len)
+{
+    if ((len == 0) || (statActive == false))
+        return 0;
+
+    int n = snprintf(buf, len, " sms=%lu sms_new=%lu sms_last=%lu",
+                     (unsigned long)statCount, (unsigned long)statUnread,
+                     (unsigned long)statLast);
+    if (n < 0)
+        return 0;
+
+    return ((size_t)n < len) ? (size_t)n : (len - 1);
+}
+
 void usbSms_uiTask(void)
 {
     // Never wait for the USB thread here, the UI thread must keep running
@@ -238,6 +519,11 @@ void usbSms_uiTask(void)
             smsState = SMS_FAILED;
         }
     }
+
+    if ((readReq != REQ_NONE) && (readDone == false))
+        answerRead();
+
+    updateStat();
 
     pthread_mutex_unlock(&smsMutex);
 }

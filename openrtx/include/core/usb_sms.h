@@ -34,7 +34,31 @@ extern "C" {
  * Replies: "OK clear", "OK add <length>", "OK send", "OK state <state>
  * [<sequence>]" with state idle, queued, sending, sent, failed or echoed;
  * errors "ERR SYNTAX|VALUE|LEN|EMPTY|BUSY|MODE|INHIBIT".
+ *
+ * Reading the inbox (received and sent messages), read only: nothing is
+ * marked as read or deleted. Messages are named by their sequence number,
+ * which stays the same while new ones arrive. The inbox is only loaded in
+ * M17 mode, otherwise the answer is "ERR MODE".
+ *   list          "OK list <count> <unread> <seq> ..." newest first
+ *   info <seq>    "OK info <seq> rx|tx <status> new|read <sender>
+ *                 <recipient> <via> <time> <length> <type>" with status
+ *                 received, sending, sent, failed or echoed, "-" for an
+ *                 empty address, time UTC as yymmddhhmmss or "-"
+ *   read <seq> <offset>
+ *                 "OK read <seq> <offset> <hex>": up to USB_SMS_READ_CHUNK
+ *                 bytes of the text from offset on, lower case hex; no
+ *                 hex at the end of the text
+ * Errors "ERR SYNTAX|VALUE|NOTFOUND|MODE|BUSY" (BUSY: the UI did not answer
+ * within a second).
+ *
+ * "ORTX-STAT" adds " sms=<count> sms_new=<unread> sms_last=<seq>" (highest
+ * sequence number) while the inbox is loaded, so a host tool can poll for
+ * new messages.
  */
+
+// Longest reply line, and text bytes per "read" reply
+#define USB_SMS_REPLY_MAX 400
+#define USB_SMS_READ_CHUNK 160
 
 #ifdef CONFIG_USB_SMS
 
@@ -53,6 +77,16 @@ void usbSms_command(const char *arg, char *reply, size_t len);
  */
 void usbSms_uiTask(void);
 
+/**
+ * Append the inbox counters to an "ORTX-STAT" line, nothing while the inbox
+ * is not loaded.
+ *
+ * @param buf: where to append.
+ * @param len: space left in the buffer.
+ * @return number of characters appended.
+ */
+size_t usbSms_statFields(char *buf, size_t len);
+
 #else
 
 static inline void usbSms_command(const char *arg, char *reply, size_t len)
@@ -64,6 +98,13 @@ static inline void usbSms_command(const char *arg, char *reply, size_t len)
 
 static inline void usbSms_uiTask(void)
 {
+}
+
+static inline size_t usbSms_statFields(char *buf, size_t len)
+{
+    (void)buf;
+    (void)len;
+    return 0;
 }
 
 #endif
