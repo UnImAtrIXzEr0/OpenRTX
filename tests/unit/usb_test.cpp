@@ -432,6 +432,19 @@ TEST_CASE("USB test mode ends on a USB bus reset", "[usbtest]")
     REQUIRE(stat().find("test=0") != std::string::npos);
     REQUIRE(stat().find("stop=usb") != std::string::npos);
 
+    // Also without a transmission
+    REQUIRE(cmd("on") == "OK ask");
+    usbTest_answer(true);
+    run(10);
+    REQUIRE(usbTest_active());
+    REQUIRE(cmd("tx 1") == "OK tx 1");
+    run(1500, 500);
+    REQUIRE(stat().find("stop=time") != std::string::npos);
+    busEvents++;
+    run(10);
+    REQUIRE(usbTest_active() == false);
+    REQUIRE(stat().find("stop=usb") != std::string::npos);
+
     // ENTER needed again
     REQUIRE(cmd("on") == "OK ask");
     usbTest_answer(true);

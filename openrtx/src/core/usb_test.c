@@ -240,6 +240,10 @@ static void endTest(const enum stopReason reason)
     if (testState == TEST_STATE_ON)
         restore = true;
 
+    // Also without a transmission: "stop=" tells why the test mode ended
+    if (testState != TEST_STATE_OFF)
+        lastStop = reason;
+
     testState = TEST_STATE_OFF;
 }
 
