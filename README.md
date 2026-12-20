@@ -93,7 +93,7 @@ multimeter.
 | --- | --- | --- |
 | TX audio chain: exact mic sample rate, decimation filters, PWM/DAC buffer sync | ✅ | IQ recordings 13-14 Dec: own TX decoded without errors (406/406 frames), M17 cal deviation 3.22-3.37 kHz (spec 3394 Hz ±5 %), symbol rate 4799.97 Bd |
 | M17 mic gain (6-31 dB, default 30) and mic filter | ✅ | test61, 20 Dec: at 31 dB one clipped frame in 27 s, default 30 without clipping |
-| M17 carrier correction (`m17_dc`, default -33) | ✅ | test61, 20 Dec: residual error within ±15 Hz on 145.5 and 435 MHz. Default measured on **one** radio only |
+| M17 carrier correction (`m17_dc`, default -33) | ✅ | test61, 20 Dec, M17 carrier vs FM carrier: +4/+5/+7 Hz at 435 MHz, 0/+5/-14 Hz at 145.5 MHz (before: about +330..+380 Hz). Default measured on **one** radio only |
 | HR_C6000 M17 input kept on in RX (TX start offset roughly halved) | ✅ | test25, 14 Dec: no RX noise, start offset roughly halved |
 | Remote callsign hold, FROM label, meta text | ❓ | In use with the test builds since 14 Dec, no dated test record |
 | Position: locator, distance, sending own locator | ✅ | Dec 14 (PR #19), via ECHO |
@@ -102,21 +102,22 @@ multimeter.
 | Persistent Last Heard log in flash (time, duration, dBm, destination) | 🔧 | Built (test53+), not tested |
 | RX: LSF assembled only from LICH segments of one superframe (late entry fix) | 🔧 | test62, *test-build-all only*. Unit tests. Also proposed upstream (OpenRTX#627) |
 | RX: stream end per spec (EOS, lock lost after 6 missed syncs) | 🔧 | test62, *test-build-all only* |
-| BERT as in the spec (no LSF, preamble + BERT frames) | 🔧 | test62, *test-build-all only*. With test61 the over-the-air BERT test did not lock (old format) |
+| BERT receive (Test Page counts bit errors) | ✅ | test61, 20 Dec: USRP B210 as source over ~1 m of air, receiver locked from about -93 dBm (435 MHz) / -86 dBm (145.5 MHz), 0 errors in 39 373 bits after FEC. Lock only on an LSF at the start, so this is an acquisition threshold, not a sensitivity figure |
+| BERT as in the spec (no LSF, preamble + BERT frames) | 🔧 | test62, *test-build-all only*: not tested yet |
 | Only Codec 2 3200 voice streams are played as voice | 🔧 | test62, *test-build-all only* |
 
 ### FM
 
 | Feature | Status | Evidence |
 | --- | --- | --- |
-| Mic gain NFM / FM (0 to -15 dB, defaults -9 / -6) | ✅ / ⚠️ | IQ test39 (16 Dec) and test61 (20 Dec). FM 25 kHz reaches only ~3.5 kHz deviation |
+| Mic gain NFM / FM (0 to -15 dB, defaults -9 / -6) | ✅ / ⚠️ | test61, 20 Dec, speech sample at 6-7 cm, peak (p99.9) deviation: NFM -9 dB 1.36 kHz, -3 dB 2.70 kHz (limiter at 2.5 kHz reached); FM 25 kHz -6 dB 1.63 kHz, 0 dB 3.48 kHz. Recommendation for NFM: -6 to -4 dB. FM 25 kHz never reaches 5 kHz |
 | 200 ms TX pre-roll + mic band-pass (TX start) | ✅ | IQ test39/40, 16 Dec |
 | CTCSS | ✅ | IQ test34, 15 Dec: 67.0 Hz, 363 Hz deviation, clean |
 | DTMF send (A-D on keys, stored sequences) | ✅ | IQ test34, 15 Dec: tone frequencies exact. DTMF receive display: not verified |
 | Pre-/de-emphasis setting (double / single / off) | ⚠️ | Measurement (test34) recommends **single**, but the default is still **double** |
 | VFO repeater shift, auto shift | ❓ | FM via repeater used during the test builds (Dec 14-19), no dated test record |
-| Settings > Audio: FM compressor, mic AGC | 🔧 | Built (test41+); measurement not evaluated yet |
-| CTCSS tail elimination | 🔧 | Timing measured OK (test61, 20 Dec), but the effect needed an extra AT1846S bit, fixed in test62 (*test-build-all only*): not tested yet |
+| Settings > Audio: FM compressor, mic AGC | ✅ | test61, 20 Dec, same speech sample: compressor point 11 gives 1.75 kHz with quiet parts strongly raised; AGC level 4 gives 1.21 kHz, hardly any effect |
+| CTCSS tail elimination | 🔧 | test61, 20 Dec: timing right (change 200 ms before the end), but no phase shift because AT1846S register 0x30 bit 11 was not set. Fixed in test62 (*test-build-all only*), retest pending |
 | Mic level bar while transmitting | 🔧 | FM bar fix not confirmed on hardware |
 
 ### Radio, display, battery
