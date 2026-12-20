@@ -50,7 +50,9 @@ extern "C" {
  * Commands, all lower case: the host must never send an upper case 'C', which
  * a firmware waiting in its XMODEM backup menu takes as a CRC request:
  *   on | state | off | ping | stop | freq <Hz> | mode nfm|fm|m17 |
- *   power <mW> | ctcss <0 or Hz * 10> | sig <name> | tx <s>
+ *   power <mW> | ctcss <0 or Hz * 10> | rxctcss <0 or Hz * 10> |
+ *   sig <name> | tx <s>
+ * ("ctcss" is the TX tone, "rxctcss" the tone squelch of the receiver)
  * with the signal names off, fm_1k, fm_2tone, fm_carrier, m17_cal, m17_mute,
  * m17_outer, m17_inner, m17_bert. Replies are "OK <command> [value]" or
  * "ERR NOT ON|SYNTAX|VALUE|BUSY|INHIBIT". FM signals are refused in M17 and

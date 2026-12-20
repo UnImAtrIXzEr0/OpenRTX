@@ -195,6 +195,8 @@ TEST_CASE("USB test mode checks the values", "[usbtest]")
     REQUIRE(cmd("power 0") == "ERR VALUE");
     REQUIRE(cmd("ctcss 670") == "OK ctcss 670");
     REQUIRE(cmd("ctcss 671") == "ERR VALUE");
+    REQUIRE(cmd("rxctcss 719") == "OK rxctcss 719");
+    REQUIRE(cmd("rxctcss 72") == "ERR VALUE");
     // Upper case is refused: a host must never send a 'C'
     REQUIRE(cmd("CTCSS 670") == "ERR SYNTAX");
     REQUIRE(cmd("sig FM_1K") == "ERR VALUE");
@@ -211,6 +213,12 @@ TEST_CASE("USB test mode checks the values", "[usbtest]")
     REQUIRE(state.channel.power == 1000);
     REQUIRE(state.channel.fm.txToneEn == 1);
     REQUIRE(state.channel.fm.txTone == 0);
+    REQUIRE(state.channel.fm.rxToneEn == 1);
+    REQUIRE(state.channel.fm.rxTone == 2);
+    REQUIRE(stat().find(" tctcss=670 rctcss=719 ") != std::string::npos);
+    REQUIRE(cmd("rxctcss 0") == "OK rxctcss 0");
+    run(10);
+    REQUIRE(state.channel.fm.rxToneEn == 0);
     REQUIRE(state.testSignal == TEST_FM_1K);
 
     // STAT reports the signal really set, so a host sees when it is gone

@@ -90,6 +90,8 @@ struct testValues {
     uint8_t signal;
     uint8_t toneIdx;
     uint8_t toneEn;
+    uint8_t rxToneIdx;
+    uint8_t rxToneEn;
 };
 
 /*
@@ -132,6 +134,7 @@ enum hostSetBits {
     SET_POWER = 0x04,
     SET_TONE = 0x08,
     SET_SIG = 0x10,
+    SET_RX_TONE = 0x20,
 };
 
 static uint8_t hostSet = 0;
@@ -318,35 +321,61 @@ static void cmdPower(const char *arg, char *reply, size_t len)
     snprintf(reply, len, "OK power %lu", (unsigned long)values.power);
 }
 
-static void cmdCtcss(const char *arg, char *reply, size_t len)
+/*
+ * Parse a CTCSS tone in Hz * 10, 0 for none.
+ *
+ * @return true if valid; then *enable and *index hold the tone.
+ */
+static bool parseTone(const char *arg, uint8_t *enable, uint8_t *index)
 {
     char *end;
     unsigned long tone = strtoul(arg, &end, 10);
-    if ((end == arg) || (*end != '\0')) {
-        snprintf(reply, len, "ERR VALUE");
-        return;
-    }
+    if ((end == arg) || (*end != '\0'))
+        return false;
 
     if (tone == 0) {
-        values.toneEn = 0;
-        hostSet |= SET_TONE;
-        dirty = true;
-        snprintf(reply, len, "OK ctcss 0");
-        return;
+        *enable = 0;
+        return true;
     }
 
     for (size_t i = 0; i < CTCSS_FREQ_NUM; i++) {
         if (ctcss_tone[i] == tone) {
-            values.toneIdx = i;
-            values.toneEn = 1;
-            hostSet |= SET_TONE;
-            dirty = true;
-            snprintf(reply, len, "OK ctcss %lu", tone);
-            return;
+            *index = i;
+            *enable = 1;
+            return true;
         }
     }
 
-    snprintf(reply, len, "ERR VALUE");
+    return false;
+}
+
+static void cmdCtcss(const char *arg, char *reply, size_t len)
+{
+    if (parseTone(arg, &values.toneEn, &values.toneIdx) == false) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    hostSet |= SET_TONE;
+    dirty = true;
+    snprintf(reply, len, "OK ctcss %u",
+             values.toneEn ? ctcss_tone[values.toneIdx] : 0u);
+}
+
+/*
+ * CTCSS tone squelch of the receiver, separate from "ctcss" (TX only).
+ */
+static void cmdRxCtcss(const char *arg, char *reply, size_t len)
+{
+    if (parseTone(arg, &values.rxToneEn, &values.rxToneIdx) == false) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    hostSet |= SET_RX_TONE;
+    dirty = true;
+    snprintf(reply, len, "OK rxctcss %u",
+             values.rxToneEn ? ctcss_tone[values.rxToneIdx] : 0u);
 }
 
 static void cmdSig(const char *arg, char *reply, size_t len)
@@ -434,6 +463,8 @@ void usbTest_command(const char *arg, char *reply, size_t len)
         cmdPower(arg + 6, reply, len);
     } else if (strncmp(arg, "ctcss ", 6) == 0) {
         cmdCtcss(arg + 6, reply, len);
+    } else if (strncmp(arg, "rxctcss ", 8) == 0) {
+        cmdRxCtcss(arg + 8, reply, len);
     } else if (strncmp(arg, "sig ", 4) == 0) {
         cmdSig(arg + 4, reply, len);
     } else if (strncmp(arg, "tx ", 3) == 0) {
@@ -528,7 +559,8 @@ static void applyValues()
     state.channel.rx_only = 0;
     state.channel.fm.txToneEn = values.toneEn;
     state.channel.fm.txTone = values.toneIdx;
-    state.channel.fm.rxToneEn = 0;
+    state.channel.fm.rxToneEn = values.rxToneEn;
+    state.channel.fm.rxTone = values.rxToneIdx;
     state.reverse = false;
     state.testSignal = values.signal;
 }
@@ -570,6 +602,10 @@ static void startTest()
     if ((hostSet & SET_TONE) == 0) {
         values.toneEn = 0;
         values.toneIdx = 0;
+    }
+    if ((hostSet & SET_RX_TONE) == 0) {
+        values.rxToneEn = 0;
+        values.rxToneIdx = 0;
     }
 
     checkSignal();
@@ -680,11 +716,12 @@ size_t usbTest_statFields(char *buf, size_t len)
 
     int n = snprintf(buf, len,
                      " test=%d tfreq=%lu tmode=%s pwr_mw=%lu sig=%s"
-                     " tctcss=%u txleft_ms=%lu stop=%s mic_pk=%d",
+                     " tctcss=%u rctcss=%u txleft_ms=%lu stop=%s mic_pk=%d",
                      testVal, (unsigned long)values.freq,
                      modeName(values.mode, values.bandwidth),
                      (unsigned long)values.power, signalName(signal),
                      values.toneEn ? ctcss_tone[values.toneIdx] : 0u,
+                     values.rxToneEn ? ctcss_tone[values.rxToneIdx] : 0u,
                      (unsigned long)left, stopNames[lastStop], (int)micPeak);
     micPeak = -90;
 
