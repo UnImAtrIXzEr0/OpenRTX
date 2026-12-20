@@ -60,7 +60,7 @@ too, but nobody has tested them in this fork. The per-radio table is in the
 
 | Radio | Status in this fork |
 | --- | --- |
-| Retevis RT3S (MD-UV3x0, with M17 hardware mod; presumably the MD-UV380 type with GPS) | **Tested** on one radio, see the table below |
+| Retevis RT3S (MD-UV3x0, with M17 hardware mod; MD-UV380 type with GPS) | **Tested** on one radio, see the table below |
 | TYT MD-UV380 / MD-UV390 | Same firmware image as the RT3S; not tested on these radios by us |
 | Baofeng DM-1701 / Retevis RT84 | **Experimental**: builds, shares the MD-UV3x0 radio and audio drivers, not tested on hardware |
 | All other OpenRTX targets | Built by CI only, untested. Prefer the [official OpenRTX releases](https://github.com/OpenRTX/OpenRTX/releases) |
