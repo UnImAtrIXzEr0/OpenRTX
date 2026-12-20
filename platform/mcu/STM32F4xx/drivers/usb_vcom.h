@@ -36,8 +36,9 @@ int vcom_init();
 ssize_t vcom_writeBlock(const void *buf, size_t len);
 
 /**
- * Number of USB bus resets and suspends since power-on: it changes when the
- * host resets the port, the cable is pulled or the host goes to sleep.
+ * Number of USB bus resets since power-on: it changes when the host resets
+ * the port, also when the cable is plugged in again or the host wakes up.
+ * A suspend is not counted: a host may suspend an idle port at any time.
  * @return event count.
  */
 uint32_t vcom_busEvents();

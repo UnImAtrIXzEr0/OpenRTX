@@ -37,7 +37,7 @@ extern "C" {
  * It ends the same way as releasing the PTT, so the CTCSS tail elimination
  * still works. A stopped transmission never restarts by itself. The test mode
  * ends after USB_TEST_IDLE_MS without any command, and at once (stop=usb) on
- * a USB bus reset or suspend (host reset the port, cable pulled, host asleep)
+ * a USB bus reset (host reset the port, cable plugged in again, host woke up)
  * where CONFIG_USB_BUS_EVENTS is set: then "on" needs ENTER again.
  */
 

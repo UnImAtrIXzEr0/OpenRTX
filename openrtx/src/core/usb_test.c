@@ -13,7 +13,7 @@
 #include "interfaces/platform.h"
 #include "interfaces/delays.h"
 #ifdef CONFIG_USB_BUS_EVENTS
-// USB bus resets and suspends since power-on (drivers/usb_vcom.h)
+// USB bus resets since power-on (drivers/usb_vcom.h)
 uint32_t vcom_busEvents();
 #endif
 #include <pthread.h>
@@ -529,8 +529,9 @@ void usbTest_mainTask()
     }
 
 #ifdef CONFIG_USB_BUS_EVENTS
-    // The host reset the port, the cable was pulled or the host went to
-    // sleep: end the test mode at once, a new "on" needs ENTER again
+    // The host reset the port (also after the cable was plugged in again or
+    // the host woke up): end the test mode at once, a new "on" needs ENTER
+    // again. A pulled cable alone stops a transmission by the keepalive.
     uint32_t events = vcom_busEvents();
     if (events != busEvents) {
         busEvents = events;
