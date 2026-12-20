@@ -228,6 +228,64 @@ TEST_CASE("USB test mode checks the values", "[usbtest]")
     run(10);
 }
 
+TEST_CASE("USB test mode keeps values sent right after on", "[usbtest]")
+{
+    // Radio in M17, a session there, then off and on again with the next
+    // commands before the UI thread runs
+    startOn();
+    cmd("off");
+    run(10);
+    state.channel.mode = OPMODE_M17;
+    REQUIRE(cmd("on") == "OK on");
+    run(10);
+    REQUIRE(cmd("sig m17_cal") == "OK sig m17_cal");
+    run(10);
+    REQUIRE(state.channel.mode == OPMODE_M17);
+
+    REQUIRE(cmd("off") == "OK off");
+    REQUIRE(cmd("on") == "OK on");
+    REQUIRE(cmd("mode nfm") == "OK mode nfm");
+    REQUIRE(cmd("freq 433500000") == "OK freq 433500000");
+    REQUIRE(cmd("sig fm_carrier") == "OK sig fm_carrier");
+    run(10);
+    REQUIRE(state.channel.mode == OPMODE_FM);
+    REQUIRE(state.channel.bandwidth == BW_12_5);
+    REQUIRE(state.channel.rx_frequency == 433500000);
+    REQUIRE(state.testSignal == TEST_FM_CARRIER);
+    REQUIRE(stat().find(" tmode=nfm ") != std::string::npos);
+
+    cmd("off");
+    run(10);
+}
+
+TEST_CASE("USB test signals must fit the mode", "[usbtest]")
+{
+    startOn();
+    REQUIRE(cmd("mode nfm") == "OK mode nfm");
+    REQUIRE(cmd("sig m17_cal") == "ERR VALUE");
+    REQUIRE(cmd("sig fm_1k") == "OK sig fm_1k");
+
+    // Mode change drops the FM signal, M17 signals then fit
+    REQUIRE(cmd("mode m17") == "OK mode m17");
+    run(10);
+    REQUIRE(state.testSignal == TEST_OFF);
+    REQUIRE(cmd("sig fm_carrier") == "ERR VALUE");
+    REQUIRE(cmd("sig m17_cal") == "OK sig m17_cal");
+    REQUIRE(cmd("sig off") == "OK sig off");
+
+    // Mode taken from the radio state when the host did not set it
+    cmd("off");
+    run(10);
+    state.channel.mode = OPMODE_M17;
+    REQUIRE(cmd("on") == "OK on");
+    run(10);
+    REQUIRE(cmd("sig fm_1k") == "ERR VALUE");
+    REQUIRE(cmd("sig m17_bert") == "OK sig m17_bert");
+
+    cmd("off");
+    run(10);
+}
+
 TEST_CASE("USB test transmission ends on its time limit", "[usbtest]")
 {
     startOn();

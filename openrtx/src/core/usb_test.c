@@ -121,6 +121,34 @@ static int8_t micPeak = -90;
 static struct testValues values;
 static struct savedState saved;
 
+/*
+ * Values the host set since "on". The UI thread takes the start values from
+ * the radio state only when it applies the test mode, which can be after the
+ * first commands of the host: those must not be overwritten.
+ */
+enum hostSetBits {
+    SET_FREQ = 0x01,
+    SET_MODE = 0x02,
+    SET_POWER = 0x04,
+    SET_TONE = 0x08,
+    SET_SIG = 0x10,
+};
+
+static uint8_t hostSet = 0;
+
+/*
+ * @return true if a test signal can be sent in a mode: FM signals only in
+ * FM, M17 signals only in M17, "off" in both.
+ */
+static bool signalFitsMode(const uint8_t signal, const uint8_t mode)
+{
+    if (testSignalIsFm(signal))
+        return mode == OPMODE_FM;
+    if (testSignalIsM17(signal))
+        return mode == OPMODE_M17;
+    return true;
+}
+
 static bool freqValid(const freq_t freq)
 {
     const hwInfo_t *hw = platform_getHwInfo();
@@ -202,6 +230,7 @@ static void cmdOn(char *reply, size_t len)
     }
 
     denied = false;
+    hostSet = 0;
     if (confirmed) {
         testState = TEST_STATE_ON;
         dirty = true;
@@ -237,6 +266,7 @@ static void cmdFreq(const char *arg, char *reply, size_t len)
     }
 
     values.freq = hz;
+    hostSet |= SET_FREQ;
     dirty = true;
     snprintf(reply, len, "OK freq %lu", hz);
 }
@@ -261,6 +291,13 @@ static void cmdMode(const char *arg, char *reply, size_t len)
         return;
     }
 
+    // A test signal of the other mode is dropped, never sent in this one
+    if (signalFitsMode(values.signal, values.mode) == false) {
+        values.signal = TEST_OFF;
+        hostSet |= SET_SIG;
+    }
+
+    hostSet |= SET_MODE;
     dirty = true;
     snprintf(reply, len, "OK mode %s", arg);
 }
@@ -276,6 +313,7 @@ static void cmdPower(const char *arg, char *reply, size_t len)
     }
 
     values.power = nearestPower(mw);
+    hostSet |= SET_POWER;
     dirty = true;
     snprintf(reply, len, "OK power %lu", (unsigned long)values.power);
 }
@@ -291,6 +329,7 @@ static void cmdCtcss(const char *arg, char *reply, size_t len)
 
     if (tone == 0) {
         values.toneEn = 0;
+        hostSet |= SET_TONE;
         dirty = true;
         snprintf(reply, len, "OK ctcss 0");
         return;
@@ -300,6 +339,7 @@ static void cmdCtcss(const char *arg, char *reply, size_t len)
         if (ctcss_tone[i] == tone) {
             values.toneIdx = i;
             values.toneEn = 1;
+            hostSet |= SET_TONE;
             dirty = true;
             snprintf(reply, len, "OK ctcss %lu", tone);
             return;
@@ -324,7 +364,14 @@ static void cmdSig(const char *arg, char *reply, size_t len)
         if (testSignalIsM17(signal))
             break;
 #endif
+        // Refused in the other mode, once the mode is known: set by the
+        // host or taken from the radio state
+        if (((started && !restore) || (hostSet & SET_MODE))
+            && (signalFitsMode(signal, values.mode) == false))
+            break;
+
         values.signal = signal;
+        hostSet |= SET_SIG;
         dirty = true;
         snprintf(reply, len, "OK sig %s", arg);
         return;
@@ -487,6 +534,16 @@ static void applyValues()
 }
 
 /*
+ * Drop a test signal that does not fit the mode. Called with the module
+ * mutex held.
+ */
+static void checkSignal()
+{
+    if (signalFitsMode(values.signal, values.mode) == false)
+        values.signal = TEST_OFF;
+}
+
+/*
  * Start the test mode: keep the radio state for the restore and take the
  * current channel as the start values, at the lowest power.
  */
@@ -497,15 +554,25 @@ static void startTest()
     saved.reverse = state.reverse;
     saved.toneEnabled = state.tone_enabled;
 
-    values.freq = state.channel.rx_frequency;
-    values.mode = state.channel.mode;
-    values.bandwidth = state.channel.bandwidth;
-    values.power = pwrLevels[0];
-    values.signal = TEST_OFF;
-    values.toneEn = 0;
-    values.toneIdx = 0;
-    if ((values.mode != OPMODE_FM) && (values.mode != OPMODE_M17))
-        values.mode = OPMODE_FM;
+    // Start values for all that the host did not set yet
+    if ((hostSet & SET_FREQ) == 0)
+        values.freq = state.channel.rx_frequency;
+    if ((hostSet & SET_MODE) == 0) {
+        values.mode = state.channel.mode;
+        values.bandwidth = state.channel.bandwidth;
+        if ((values.mode != OPMODE_FM) && (values.mode != OPMODE_M17))
+            values.mode = OPMODE_FM;
+    }
+    if ((hostSet & SET_POWER) == 0)
+        values.power = pwrLevels[0];
+    if ((hostSet & SET_SIG) == 0)
+        values.signal = TEST_OFF;
+    if ((hostSet & SET_TONE) == 0) {
+        values.toneEn = 0;
+        values.toneIdx = 0;
+    }
+
+    checkSignal();
 }
 
 static void restoreState()

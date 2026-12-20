@@ -53,7 +53,10 @@ extern "C" {
  *   power <mW> | ctcss <0 or Hz * 10> | sig <name> | tx <s>
  * with the signal names off, fm_1k, fm_2tone, fm_carrier, m17_cal, m17_mute,
  * m17_outer, m17_inner, m17_bert. Replies are "OK <command> [value]" or
- * "ERR NOT ON|SYNTAX|VALUE|BUSY|INHIBIT".
+ * "ERR NOT ON|SYNTAX|VALUE|BUSY|INHIBIT". FM signals are refused in M17 and
+ * M17 signals in FM (ERR VALUE); a mode change drops a signal of the other
+ * mode. Values sent right after "on" are kept when the radio applies the
+ * test mode.
  *
  * Handle a "ORTX-TEST" command. Called by the USB command parser in the main
  * thread.
