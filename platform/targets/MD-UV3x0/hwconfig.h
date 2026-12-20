@@ -79,9 +79,9 @@ extern const struct Adc adc1;
  * Display backlight dimming.
  *
  * The backlight is on PD8, which has no timer output compare channel. The PWM
- * is generated in hardware by USART3 (PD8 is its TX pin) fed by DMA, at about
- * 24kHz: see platform/drivers/backlight/backlight_MDx.c. At 100% brightness
- * the pin is driven as a plain GPIO, exactly as without dimming support.
+ * is generated in hardware by USART3 (PD8 is its TX pin) fed by DMA, at 8kHz
+ * with 33 steps, below 18% through its IrDA encoder for finer steps: see
+ * platform/drivers/backlight/backlight_MDx.c. At 100% brightness the pin is driven as a plain GPIO, exactly as without dimming support.
  */
 #define CONFIG_SCREEN_BRIGHTNESS
 
