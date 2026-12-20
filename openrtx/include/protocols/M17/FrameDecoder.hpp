@@ -60,10 +60,20 @@ public:
      * its type from the sync word in the first 16 bits: 0x0000 is a confident
      * 0, 0xFFFF a confident 1 (see Demodulator::getSoftFrame()).
      *
+     * A frame whose sync word is too damaged to be recognized is of unknown
+     * type. Within a stream or a BERT transmission, the demodulator still
+     * delivers its frames at their place: give the type of the previous
+     * frame as the expected one to decode such a frame as that type. Its
+     * payload checks then decide whether it is usable, as for any other.
+     *
      * @param soft: soft bits of the frame.
-     * @return the type of frame recognized.
+     * @param expected: type to decode a frame of unknown type as, STREAM or
+     * BERT; any other value leaves it undecoded.
+     * @return the type of frame recognized, or the expected one when decoded
+     * as such.
      */
-    FrameType decodeFrame(const softFrame_t &soft);
+    FrameType decodeFrame(const softFrame_t &soft,
+                          const FrameType expected = FrameType::UNKNOWN);
 
     /**
      * Get the latest Link Setup Frame decoded. Check of the validity of the

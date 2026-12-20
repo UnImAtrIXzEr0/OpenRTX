@@ -491,11 +491,16 @@ static size_t bertFrames(const std::vector<int16_t> &baseband,
     decoder.reset();
 
     size_t count = 0;
+    auto last = M17::FrameType::UNKNOWN;
     for (size_t i = 0; i < baseband.size(); i++) {
         bool ready = demod.sample(baseband[i]);
-        if (ready && demod.isLocked()
-            && (decoder.decodeFrame(demod.getSoftFrame())
-                == M17::FrameType::BERT))
+        if (!ready || !demod.isLocked())
+            continue;
+
+        // As OpMode_M17: a frame with a damaged sync word, after a BERT one
+        auto type = decoder.decodeFrame(demod.getSoftFrame(), last);
+        last = (type == M17::FrameType::BERT) ? type : M17::FrameType::UNKNOWN;
+        if (type == M17::FrameType::BERT)
             count++;
     }
 
@@ -524,6 +529,24 @@ TEST_CASE("Demodulator locks on a BERT transmission joined midway",
     auto baseband = M17Signal::rrcBaseband(bertSymbols(20, 7));
 
     REQUIRE(bertFrames(baseband, decoder) >= 12);
+    REQUIRE(decoder.bertChecker().isLocked());
+    REQUIRE(decoder.bertChecker().errors() == 0);
+}
+
+TEST_CASE("BERT frames with a damaged sync word are still counted",
+          "[m17][demodulator][bert]")
+{
+    // The last five sync symbols of the eleventh frame at the inner level,
+    // five bits wrong and more than four from any sync word: the frame is
+    // not recognized by its sync word, but decoded at its place
+    std::vector<int8_t> symbols = bertSymbols(20, 0);
+    size_t start = 1200 + M17::FRAME_SYMBOLS + 10 * M17::FRAME_SYMBOLS;
+    for (size_t i = 3; i < 8; i++)
+        symbols[start + i] /= 3;
+
+    M17::FrameDecoder decoder;
+    auto baseband = M17Signal::rrcBaseband(symbols);
+    REQUIRE(bertFrames(baseband, decoder) == 20);
     REQUIRE(decoder.bertChecker().isLocked());
     REQUIRE(decoder.bertChecker().errors() == 0);
 }

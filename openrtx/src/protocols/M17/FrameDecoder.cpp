@@ -36,9 +36,15 @@ void FrameDecoder::reset()
     prbs.reset();
 }
 
-FrameType FrameDecoder::decodeFrame(const softFrame_t &soft)
+FrameType FrameDecoder::decodeFrame(const softFrame_t &soft,
+                                    const FrameType expected)
 {
     auto type = getFrameType(soft);
+
+    // A frame of a stream or BERT transmission whose sync word was damaged
+    if ((type == FrameType::UNKNOWN)
+        && ((expected == FrameType::STREAM) || (expected == FrameType::BERT)))
+        type = expected;
 
     // LICH segments only follow each other on consecutive stream frames
     if (type != FrameType::STREAM)
