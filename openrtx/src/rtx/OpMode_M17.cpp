@@ -131,9 +131,10 @@ static inline void setPktError(struct pktDesc *pkt, int error)
 
 OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
-    extendedCall(false), invertTxPhase(false), invertRxPhase(false),
-    txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txClipTicks(0),
-    rxUnderruns(0), rxDroppedFrames(0), rxGlitchTicks(0), currRxPkt(nullptr),
+    extendedCall(false), rxFrameSeen(false), streamEnded(false),
+    invertTxPhase(false), invertRxPhase(false), txLateBlocks(0),
+    txDroppedFrames(0), txClippedFrames(0), txClipTicks(0), rxUnderruns(0),
+    rxDroppedFrames(0), rxGlitchTicks(0), currRxPkt(nullptr),
     currTxPkt(nullptr), csmaStart(0), csmaSlot(0), csmaRand(0x4D3137)
 {
 }
@@ -369,22 +370,29 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
         decoder.reset();
         locked = lock;
-
-        // New transmission: measure its receive quality from scratch
-        rxQuality.berPermille = -1;
-        rxQuality.frames = 0;
-        rxQuality.badFrames = 0;
-        rxQuality.bertLocked = false;
-        rxQuality.bertBits = 0;
-        rxQuality.bertErrors = 0;
-        rxErrorBits = 0;
-        rxCheckedBits = 0;
+        rxFrameSeen = false;
+        streamEnded = false;
+        rxQualityRestart();
     }
 
     if (locked) {
         // Process new data
         if (newData) {
             auto type = decoder.decodeFrame(demodulator.getSoftFrame());
+
+            // A new LSF ends the stream received so far (M17 spec, stream
+            // mode), as when a station follows another one without its EOT
+            // frame being received: the data of the previous one must not
+            // be kept, such as its extended callsign.
+            if ((type == FrameType::LINK_SETUP) && rxFrameSeen) {
+                codec_stop(rxAudioPath);
+                audioPath_release(rxAudioPath);
+                rxClearTransmission(status);
+                rxQualityRestart();
+                streamEnded = false;
+            }
+
+            rxFrameSeen = true;
             if (type == FrameType::STREAM)
                 rxQualityAddFrame(decoder);
             else if (type == FrameType::BERT)
@@ -472,16 +480,20 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 // rejected frame repeats the previous one, and before the
                 // first accepted frame there is none to repeat.
                 uint8_t pthSts = audioPath_getStatus(rxAudioPath);
-                if ((pthSts == PATH_CLOSED) && (canMatch == true)
-                    && (callMatch == true) && (type == FrameType::STREAM)
+                if ((pthSts == PATH_CLOSED) && (streamEnded == false)
+                    && (canMatch == true) && (callMatch == true)
+                    && (type == FrameType::STREAM)
                     && decoder.streamFrameValid()) {
                     rxAudioPath = audioPath_request(SOURCE_MCU, SINK_SPK,
                                                     PRIO_RX);
                     pthSts = audioPath_getStatus(rxAudioPath);
                 }
 
-                // Extract audio data and sent it to codec
-                if ((type == FrameType::STREAM) && (pthSts == PATH_OPEN)) {
+                // Extract audio data and sent it to codec, up to the frame
+                // marked as the last one of the stream: what follows until
+                // the EOT frame or the loss of the lock is not played
+                if ((type == FrameType::STREAM) && (pthSts == PATH_OPEN)
+                    && (streamEnded == false)) {
                     // (re)start codec2 module if not already up
                     if (codec_running() == false) {
                         codec_setRxConfig(state.settings.m17RxLevel,
@@ -494,6 +506,15 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                     StreamFrame sf = decoder.getStreamFrame();
                     codec_pushFrame(sf.data(), false);
                     codec_pushFrame(sf.data() + 8, false);
+                }
+
+                // The stream ends at the frame whose frame number has its
+                // most significant bit set (M17 spec, stream mode). Only an
+                // accepted frame counts: a rejected one repeats the previous.
+                if ((type == FrameType::STREAM) && decoder.streamFrameValid()) {
+                    StreamFrame sf = decoder.getStreamFrame();
+                    if (sf.isLastFrame())
+                        streamEnded = true;
                 }
                 // Handle incoming packet frame; CAN and callsign filters apply
                 else if ((type == FrameType::PACKET) && canMatch && callMatch) {
@@ -573,21 +594,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
     // Force invalidation of LSF data as soon as lock is lost (for whatever cause)
     if (locked == false) {
-        status->lsfOk = false;
-        dataValid = false;
-        extendedCall = false;
-        status->M17_meta_text[0] = '\0';
-        status->M17_link[0] = '\0';
-        status->M17_refl[0] = '\0';
-        status->M17_gnssValid = false;
-
-        metaText.reset();
-
-        // A packet cut short can no longer complete: hand its descriptor back
-        if (currRxPkt != nullptr) {
-            setPktError(currRxPkt, -EIO);
-            currRxPkt = nullptr;
-        }
+        rxClearTransmission(status);
 
         // Let the codec play the audio already queued, unless leaving RX
         if ((status->opStatus != RX) || codec_queueEmpty(rxAudioPath)) {
@@ -595,6 +602,38 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
             audioPath_release(rxAudioPath);
         }
     }
+}
+
+void OpMode_M17::rxClearTransmission(rtxStatus_t *const status)
+{
+    status->lsfOk = false;
+    dataValid = false;
+    extendedCall = false;
+    status->M17_meta_text[0] = '\0';
+    status->M17_link[0] = '\0';
+    status->M17_refl[0] = '\0';
+    status->M17_gnssValid = false;
+
+    metaText.reset();
+
+    // A packet cut short can no longer complete: hand its descriptor back
+    if (currRxPkt != nullptr) {
+        setPktError(currRxPkt, -EIO);
+        currRxPkt = nullptr;
+    }
+}
+
+void OpMode_M17::rxQualityRestart()
+{
+    // New transmission: measure its receive quality from scratch
+    rxQuality.berPermille = -1;
+    rxQuality.frames = 0;
+    rxQuality.badFrames = 0;
+    rxQuality.bertLocked = false;
+    rxQuality.bertBits = 0;
+    rxQuality.bertErrors = 0;
+    rxErrorBits = 0;
+    rxCheckedBits = 0;
 }
 
 void OpMode_M17::txState(rtxStatus_t *const status)

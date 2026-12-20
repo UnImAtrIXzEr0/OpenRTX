@@ -296,10 +296,26 @@ TEST_CASE("Demodulator releases the lock at the end of a transmission",
     REQUIRE(release - tx.end < FRAME_SAMPLES / 2);
 }
 
+TEST_CASE("Demodulator releases the lock of a faded transmission after 240 ms",
+          "[m17][demodulator]")
+{
+    // No EOT frame: the stream ends when no stream frame has been received
+    // for six frame periods (M17 spec, stream mode)
+    std::vector<int8_t> symbols;
+    Transmission tx = appendTransmission(symbols,
+                                         M17Signal::voiceFrames(10, false));
+    symbols.insert(symbols.end(), 4800, 0);
+    auto transitions = lockTransitions(M17Signal::rrcBaseband(symbols));
+
+    REQUIRE(transitions.size() == 2);
+    REQUIRE(transitions[1] > tx.end + 5 * FRAME_SAMPLES);
+    REQUIRE(transitions[1] < tx.end + 6 * FRAME_SAMPLES + FRAME_SAMPLES / 2);
+}
+
 TEST_CASE("Demodulator stays locked through the packet frames of an SMS",
           "[m17][demodulator]")
 {
-    // 12 packet frames, more than the five missed syncs ending a lock
+    // 12 packet frames, more than the six missed syncs ending a lock
     std::vector<int8_t> symbols;
     auto frames = M17Signal::smsFrames(12, 'a');
     Transmission tx = appendTransmission(symbols, frames);

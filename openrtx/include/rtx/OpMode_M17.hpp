@@ -122,6 +122,20 @@ private:
     void rxState(rtxStatus_t *const status);
 
     /**
+     * Forget the data of the transmission received last: called when the
+     * lock is lost and when a new LSF starts another transmission.
+     *
+     * @param status: pointer to the rtxStatus_t structure containing the
+     * current RTX status.
+     */
+    void rxClearTransmission(rtxStatus_t *const status);
+
+    /**
+     * Start measuring the receive quality of a new transmission.
+     */
+    void rxQualityRestart();
+
+    /**
      * Function handling the TX operating state.
      *
      * @param status: pointer to the rtxStatus_t structure containing the
@@ -178,6 +192,8 @@ private:
     bool locked;                     ///< Demodulator locked on data stream.
     bool dataValid;                  ///< Demodulated data is valid
     bool extendedCall;               ///< Extended callsign data received
+    bool rxFrameSeen;                ///< A frame was decoded in this lock
+    bool streamEnded;                ///< Last stream frame received
     bool invertTxPhase;              ///< TX signal phase inversion setting.
     bool invertRxPhase;              ///< RX signal phase inversion setting.
     pathId rxAudioPath;              ///< Audio path ID for RX

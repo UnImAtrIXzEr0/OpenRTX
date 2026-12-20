@@ -538,10 +538,11 @@ void Demodulator::syncUpdateState()
     bool eot = compareSyncwords(readyFrame->data(), EOT_SYNC_WORD, 1);
 
     // Noise forms one syncword now and then, rarely two in a row: a new lock
-    // is lost on its first missed sync, a verified one on the fifth in a row.
+    // is lost on its first missed sync, a verified one on the sixth in a row,
+    // 240 ms after the last syncword received (M17 spec, stream mode).
     // The first check is of the acquisition syncword: zero becomes one.
     if(valid)
-        missedSyncs = (missedSyncs > 0) ? 5 : 1;
+        missedSyncs = (missedSyncs > 0) ? 6 : 1;
     else
         missedSyncs -= 1;
 
