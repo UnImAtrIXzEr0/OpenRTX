@@ -121,9 +121,9 @@ extern const struct Adc adc1;
 #define CONFIG_USB_TEST
 
 /*
- * M17 TX baseband DC trim (setting "m17_dc" over USB, 1/4 PWM step each):
- * cancels the DC offset of the analog path from the PWM output to the
- * HR_C6000 line input, which shifts the carrier by about 300 Hz in M17.
+ * M17 TX carrier correction (setting "m17_dc" over USB, 10 Hz steps): moves
+ * the reference oscillator during M17 transmissions to cancel the offset of
+ * about +300 Hz against FM that comes from the HR_C6000 line input path.
  */
 #define CONFIG_M17_DC_TRIM
 

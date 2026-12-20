@@ -235,6 +235,44 @@ static bool fmCompressor()
     #endif
 }
 
+/*
+ * Carrier correction for M17 transmissions, in bias steps of the HR_C6000
+ * two-point modulation, from the setting m17DcTrim (10 Hz each).
+ *
+ * In M17 the carrier comes out about 300 Hz above the FM carrier on both
+ * bands, the same in Hz and not in ppm. It does not come from the PWM
+ * baseband (a DC offset there does not reach the carrier, the path to the
+ * HR_C6000 is AC coupled) but from inside the HR_C6000 line input path. The
+ * bias moves the 26 MHz reference instead, about 0.0966 ppm per step (42 Hz
+ * at 435 MHz, measured), so the steps are worked out for the TX frequency.
+ */
+static int16_t m17CarrierTrim(const rtxStatus_t *config)
+{
+#ifdef CONFIG_M17_DC_TRIM
+    if(config->opMode != OPMODE_M17)
+        return 0;
+
+    int32_t hz = static_cast< int32_t >(state.settings.m17DcTrim) * 10;
+    if(hz == 0)
+        return 0;
+
+    float hzPerStep = static_cast< float >(config->txFrequency) * 0.0966e-6f;
+    float steps     = static_cast< float >(hz) / hzPerStep;
+    return static_cast< int16_t >((steps < 0.0f) ? (steps - 0.5f)
+                                                 : (steps + 0.5f));
+#else
+    (void) config;
+    return 0;
+#endif
+}
+
+static uint8_t clampBias(const int16_t bias)
+{
+    if(bias < 0)   return 0;
+    if(bias > 255) return 255;
+    return static_cast< uint8_t >(bias);
+}
+
 static void fmMicAgc(const bool on)
 {
     #ifdef CONFIG_DTMF
@@ -365,7 +403,7 @@ void radio_enableTx()
     gpio_clearPin(TX_PA_EN);
     gpio_clearPin(RF_APC_SW);
 
-    C6000.setModOffset(txModBias);
+    C6000.setModOffset(clampBias(txModBias + m17CarrierTrim(config)));
     at1846s.setFrequency(config->txFrequency);
 
     // The APC voltage is the set point of a closed loop which regulates the

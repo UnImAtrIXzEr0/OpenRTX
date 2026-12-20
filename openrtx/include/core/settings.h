@@ -197,7 +197,7 @@ struct settings
              ctcssTail       : 2,  ///< CTCSS tail elimination, see enum ctcssTail
              batteryPercent  : 1,  ///< With showBatteryIcon: percentage inside the icon
              _reserved4      : 2;  ///< Reserved for future use, keep set to 0
-    int8_t   m17DcTrim;            ///< M17 TX baseband DC trim, 1/4 PWM step
+    int8_t   m17DcTrim;            ///< M17 TX carrier correction, 10 Hz steps
 }
 __attribute__((packed));
 
@@ -255,7 +255,7 @@ static const struct settings default_settings =
     CTCSS_TAIL_OFF,               // No CTCSS tail elimination
     0,                            // Battery: no percentage next to the icon
     0,                            // not used
-    0,                            // M17 TX baseband DC trim: none
+    0,                            // M17 TX carrier correction: none
 };
 
 /**
