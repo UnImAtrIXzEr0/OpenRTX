@@ -79,8 +79,8 @@ enum txTimeout
 
 /**
  * FM TX pre-emphasis. On MD-UV3x0 both the HR_C6000 (mic path) and the
- * AT1846S can apply it; until it is measured which one is needed, it can be
- * set here. The default keeps the original behaviour (both).
+ * AT1846S can apply it. Receivers take back only one stage, so the default
+ * is single (AT1846S only); double is the original OpenRTX behaviour.
  */
 enum fmPreEmph
 {
@@ -230,7 +230,7 @@ static const struct settings default_settings =
     1,                            // FM mic gain on 25 kHz channels: -6 dB
 #ifdef CONFIG_DTMF
     0,                            // not used
-    FM_PREEMPH_DOUBLE,            // FM pre-emphasis as before (both chips)
+    FM_PREEMPH_SINGLE,            // FM pre-emphasis in the AT1846S only
     false,                        // FM de-emphasis on
     2,                            // FM mic gain: -9 dB (NFM), see radio driver
     { "", "", "", "" },           // No stored DTMF sequences

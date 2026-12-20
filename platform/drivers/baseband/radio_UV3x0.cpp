@@ -158,15 +158,15 @@ void radio_disableAfOutput()
 
 /*
  * FM pre-emphasis and de-emphasis as set in Settings > FM. Without the FM
- * settings menu the original behaviour is kept: pre-emphasis in both chips,
- * de-emphasis on.
+ * settings menu the defaults of that menu apply: pre-emphasis in the AT1846S
+ * only, de-emphasis on.
  */
 static uint8_t fmPreEmphasis()
 {
     #ifdef CONFIG_DTMF
     return state.settings.fmPreEmph;
     #else
-    return FM_PREEMPH_DOUBLE;
+    return FM_PREEMPH_SINGLE;
     #endif
 }
 
