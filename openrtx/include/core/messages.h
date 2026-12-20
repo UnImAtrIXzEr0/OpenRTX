@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "hwconfig.h"
+#include "core/datetime.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -71,10 +72,10 @@ extern "C" {
 
 /*
  * Size of a packet buffer, in bytes: the largest packet any protocol source
- * can receive or transmit. An M17 packet holds 20 bytes of addressing plus
- * up to 825 bytes of payload.
+ * can receive or transmit. An M17 packet holds 30 bytes of addressing
+ * (source, destination, relay) plus up to 825 bytes of payload.
  */
-#define MSG_PKT_MAX_SIZE 845
+#define MSG_PKT_MAX_SIZE 855
 
 /**
  * Direction of a message.
@@ -92,6 +93,7 @@ enum messageStatus {
     MSG_STATUS_SENDING,      /**< Transmission in progress. */
     MSG_STATUS_SENT,         /**< Transmission completed.   */
     MSG_STATUS_FAILED,       /**< Transmission failed.      */
+    MSG_STATUS_ECHOED,       /**< Sent and returned by an echo service. */
 };
 
 /**
@@ -112,6 +114,8 @@ struct message {
     uint8_t unread;    /**< Nonzero until the user has seen it.       */
     char sender[MSG_ADDR_MAX_LEN];    /**< Originating address.        */
     char recipient[MSG_ADDR_MAX_LEN]; /**< Destination address.        */
+    char via[MSG_ADDR_MAX_LEN];       /**< Relay (e.g. reflector), or empty. */
+    datetime_t time; /**< Time stored (UTC), zero if unknown. */
 };
 
 struct pktDesc;
@@ -167,6 +171,25 @@ struct messageSrc {
      */
     uint8_t mode;
 };
+
+/**
+ * Check whether a received message repeats one that arrived shortly before:
+ * same mode, sender, recipient and text as one of the newest entries, at
+ * most a minute old (without a clock, the newest entry only). Relays can
+ * deliver a packet more than once.
+ *
+ * @param msg: received message, not yet stored.
+ * @return true if the message is a repeat and should be dropped.
+ */
+bool messages_isRecentDuplicate(const struct message *msg);
+
+/**
+ * Set the current time (UTC), used to time stamp new entries that do not
+ * carry one. Call it from the UI thread, before messages_task().
+ *
+ * @param now: current time.
+ */
+void messages_setTime(datetime_t now);
 
 /**
  * Initialise the message inbox, dropping any registered source and any

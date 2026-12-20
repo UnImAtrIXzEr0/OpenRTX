@@ -20,9 +20,7 @@
 #include "drivers/GPS/gps_stm32.h"
 #include "core/gps.h"
 
-#ifdef CONFIG_SCREEN_BRIGHTNESS
 #include "drivers/backlight/backlight.h"
-#endif
 
 mduv3x0Calib_t calibration;
 static hwInfo_t hwInfo;
@@ -52,6 +50,7 @@ void platform_init()
     rtc_init();                      /* Initialise RTC                         */
     chSelector_init();               /* Initialise channel selector handler    */
     audio_init();                    /* Initialise audio management module     */
+    backlight_init();                /* Initialise backlight driver            */
 }
 
 void platform_terminate()
@@ -61,6 +60,7 @@ void platform_terminate()
     gpio_clearPin(RED_LED);
 
     /* Shut down all the modules */
+    backlight_terminate();
     adcStm32_terminate(&adc1);
     gpsStm32_terminate();
     nvm_terminate();
@@ -79,8 +79,33 @@ uint16_t platform_getVbat()
      * adc1_getMeasurement returns a value in uV.
      */
     uint32_t vbat = adc_getVoltage(&adc1, ADC_VBAT_CH) * 3;
-    return vbat / 1000;
+    vbat /= 1000;
+
+    /*
+     * The nominal 1:3 divider reads low: 8.10 V and 6.50 V at the battery
+     * contacts showed as 7.85 V and 6.31 V. Correction from a full discharge
+     * of an MD-UV380 (RT3S) in receive, 20 points against a multimeter from
+     * 8.4 V to 6.7 V, residuals within 3 mV:
+     *   V_battery = 1.0405 * V_adc - 62 mV
+     * Measured on one radio; other units may differ by about 1 %.
+     */
+    vbat = ((vbat * 10405) + 5000) / 10000;
+    return (vbat > 62) ? (uint16_t)(vbat - 62) : 0;
 }
+
+#ifdef CONFIG_MCU_TEMP
+int16_t platform_getMcuTemp()
+{
+    /*
+     * Internal sensor on ADC1 channel 16, enabled together with the voltage
+     * reference: 0.76 V at 25 degrees, 2.5 mV per degree (STM32F405
+     * datasheet, typical values).
+     */
+    ADC123_COMMON->CCR |= ADC_CCR_TSVREFE;
+    int32_t uv = (int32_t) adc_getVoltage(&adc1, 16);
+    return (int16_t)(25 + (uv - 760000) / 2500);
+}
+#endif
 
 uint8_t platform_getMicLevel()
 {

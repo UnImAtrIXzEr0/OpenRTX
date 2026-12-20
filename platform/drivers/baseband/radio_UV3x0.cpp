@@ -15,6 +15,7 @@
 #include "radioUtils.h"
 #include "drivers/baseband/HR_C6000.h"
 #include "drivers/baseband/AT1846S.h"
+#include "core/state.h"
 
 
 static const rtxStatus_t *config;                // Pointer to data structure with radio configuration
@@ -31,6 +32,19 @@ static enum opstatus radioStatus;                // Current operating status
 
 HR_C6000 C6000((const struct spiDevice *) &c6000_spi, { DMR_CS }); // HR_C6000 driver
 static AT1846S& at1846s = AT1846S::instance();   // AT1846S driver
+
+// TX configuration the transmitter was started with, to tell a change of the
+// tone settings alone from one needing a full TX restart.
+static struct
+{
+    freq_t   frequency;
+    uint32_t power;
+    uint16_t txTone;
+    uint8_t  opMode;
+    uint8_t  bandwidth;
+    bool     txToneEn;
+}
+txStarted;
 
 void radio_init(const rtxStatus_t *rtxState)
 {
@@ -142,6 +156,102 @@ void radio_disableAfOutput()
     C6000.writeCfgRegister(0x26, 0xFE);
 }
 
+/*
+ * FM pre-emphasis and de-emphasis as set in Settings > FM. Without the FM
+ * settings menu the original behaviour is kept: pre-emphasis in both chips,
+ * de-emphasis on.
+ */
+static uint8_t fmPreEmphasis()
+{
+    #ifdef CONFIG_DTMF
+    return state.settings.fmPreEmph;
+    #else
+    return FM_PREEMPH_DOUBLE;
+    #endif
+}
+
+static bool fmDeEmphasis()
+{
+    #ifdef CONFIG_DTMF
+    return state.settings.fmDeEmphOff == 0;
+    #else
+    return true;
+    #endif
+}
+
+/*
+ * FM microphone gain, Settings > Audio > Microphone > Gain NFM / Gain FM, in
+ * 1 dB steps from 0 to -15 dB. Defaults -9 dB (12.5 kHz) and -6 dB (25 kHz):
+ * IQ measurements on an MD-UV380 kept NFM speech peaks within 2.5 kHz at
+ * -9 dB, while -3 dB (TYT firmware value) reached 8-12 kHz. The deviation
+ * does not scale with the channel bandwidth, hence the separate 25 kHz value.
+ *
+ * The HR_C6000 mic input gain only has 3 dB steps, down to -12 dB. The rest
+ * is done by the AT1846S digital TX voice gain (register 0x41, 0x22 in FM
+ * mode), which only ever attenuates here: -1 dB, -2 dB or, below -12 dB, up
+ * to -3 dB.
+ */
+struct fmMicSetting
+{
+    int8_t  c6000Db;      // HR_C6000 input gain, dB
+    uint8_t at1846sGain;  // AT1846S voice_gain_tx
+};
+
+static struct fmMicSetting fmMicGain(const uint8_t bandwidth)
+{
+    static const uint8_t voiceGain[] = { 0x22, 30, 27, 24 }; // 0..-3 dB
+    uint8_t att = 3;      // -3 dB, TYT firmware value
+
+    #ifdef CONFIG_DTMF
+    att = (bandwidth == BW_25) ? state.settings.fmMicAttFm
+                               : state.settings.fmMicAttNfm;
+    #else
+    (void) bandwidth;
+    #endif
+
+    int8_t coarse = 3 * (att / 3);
+    if(coarse > 12)
+        coarse = 12;
+
+    struct fmMicSetting gain;
+    gain.c6000Db     = -coarse;
+    gain.at1846sGain = voiceGain[att - coarse];
+    return gain;
+}
+
+/*
+ * FM TX dynamics of the HR_C6000, Settings > Audio > Microphone, test
+ * options: the 2:1 syllabic compressor (register 0x34 bit 6, 0 dB point in
+ * 0x2D[3:0]) and the codec mic AGC (0xC2 bit 7, target level 0xC3/0xC4).
+ * Both act on the TX mic path only: 0x34 goes back to the RX value when TX
+ * stops, and the AGC is turned off in RX and M17.
+ */
+static bool fmCompressor()
+{
+    #ifdef CONFIG_DTMF
+    return state.settings.fmCompressor != 0;
+    #else
+    return false;
+    #endif
+}
+
+static void fmMicAgc(const bool on)
+{
+    #ifdef CONFIG_DTMF
+    if(on && state.settings.fmMicAgc)
+    {
+        C6000.writeCfgRegister(0xC3, 2 * (state.settings.fmAgcLevel + 1));
+        C6000.writeCfgRegister(0xC4, 0x00);
+        C6000.writeCfgRegister(0xC2, 0x80);
+        return;
+    }
+    #else
+    (void) on;
+    #endif
+
+    C6000.writeCfgRegister(0xC2, 0x00);
+}
+
 void radio_enableRx()
 {
     gpio_clearPin(TX_PA_EN);
@@ -153,8 +263,24 @@ void radio_enableRx()
     if(currRxBand == BND_NONE) return;
 
     C6000.setModOffset(rxModBias);
+    fmMicAgc(false);
     at1846s.setFrequency(config->rxFrequency);
+
+    // De-emphasis of the received FM audio, done by the AT1846S. Set before
+    // entering RX, as the pre-emphasis is before entering TX.
+    if(config->opMode == OPMODE_FM)
+        at1846s.setEmphasis(fmDeEmphasis());
+
     at1846s.setFuncMode(AT1846S_FuncMode::RX);
+
+    // M17 TX test: the M17 baseband enters the HR_C6000 through an AC coupled
+    // codec input and the M17 modulation path is DC coupled (no band-pass).
+    // That input (codec register 0xE0, bit 1) was only enabled when TX
+    // started, so its bias step had to settle through the coupling capacitor
+    // and every transmission started some kHz off frequency, decaying in
+    // about 50ms. Keep it enabled while receiving in M17 mode.
+    if(config->opMode == OPMODE_M17)
+        C6000.writeCfgRegister(0xE0, 0xCB);
 
     if(currRxBand == BND_VHF)
     {
@@ -168,9 +294,66 @@ void radio_enableRx()
     if(config->rxToneEn)
     {
         at1846s.enableRxCtcss(config->rxTone);
+        #ifdef CONFIG_CTCSS_TAIL
+        // Squelch tail elimination: watch for the phase shift of the tone
+        at1846s.enableRxCtcssShiftDetect(state.settings.ctcssTail
+                                         != CTCSS_TAIL_OFF);
+        #endif
     }
 
+    #ifdef CONFIG_DTMF
+    at1846s.enableRxDtmf(config->opMode == OPMODE_FM);
+    #endif
+
     radioStatus = RX;
+}
+
+/*
+ * Set the 1750 Hz tone burst or the DTMF tones for transmission. Called when
+ * TX starts and again when only the tone settings change while transmitting.
+ */
+static void applyTxTones()
+{
+    // FM test signals from the tone generator replace the microphone
+    if(config->opMode == OPMODE_FM)
+    {
+        if(config->testSignal == TEST_FM_1K)
+        {
+            at1846s.enableTone(10000);
+            return;
+        }
+
+        if(config->testSignal == TEST_FM_2TONE)
+        {
+            at1846s.enableDualTone(7000, 19000);
+            return;
+        }
+    }
+
+    #ifdef CONFIG_DTMF
+    if(config->dtmfLow != 0)
+    {
+        at1846s.enableDualTone(config->dtmfLow * 10, config->dtmfHigh * 10);
+        return;
+    }
+    #endif
+
+    if (config->toneEn)
+        at1846s.enableTone(17500);
+    else
+        at1846s.disableTone();
+}
+
+// True if the TX configuration differs from the one TX was started with in
+// more than the tone burst and DTMF settings.
+static bool txConfigChanged()
+{
+    return (txStarted.frequency != config->txFrequency)
+        || (txStarted.power     != config->txPower)
+        || (txStarted.txTone    != config->txTone)
+        || (txStarted.opMode    != config->opMode)
+        || (txStarted.bandwidth != config->bandwidth)
+        || (txStarted.txToneEn  != config->txToneEn);
 }
 
 void radio_enableTx()
@@ -185,13 +368,93 @@ void radio_enableTx()
     C6000.setModOffset(txModBias);
     at1846s.setFrequency(config->txFrequency);
 
-    // Constrain output power between 1W and 5W.
-    float power  = static_cast < float >(config->txPower) / 1000.0f;
-          power  = std::max(std::min(power, 5.0f), 1.0f);
+    // The APC voltage is the set point of a closed loop which regulates the
+    // supply current of the PA chain (0.39 ohm sense resistor + NJM2904). The
+    // factory calibration gives the set points for 1W (txpwr_lo) and 5W
+    // (txpwr_hi); "calPower" below is the power on that calibration line.
+    //
+    // The real output was measured on an RT3S at 435MHz with a full battery.
+    // Above about 0.35W it follows the set point: the requested power is
+    // mapped to calPower by interpolating between the measured points. The
+    // loop is never set above the factory 5W point. Below 0.35W the APC is
+    // unusable (APC 0 switches the PA off, just above it the output jumps),
+    // so the loop is kept at the 1W point and the drive level of the AT1846S
+    // (reg 0x0A[14:11], 15 = default) is reduced instead. With drive 9 or
+    // more the loop still reaches 1W.
+    struct PwrPoint { float out; float cal; };
+    static constexpr PwrPoint apcPoints[] =
+    {
+        {0.35f, 0.100f},
+        {0.63f, 0.523f},
+        {1.09f, 1.105f},
+        {2.77f, 2.849f},
+        {4.73f, 5.000f}
+    };
+
+    struct DrvPoint { float out; float drive; };
+    static constexpr DrvPoint drvPoints[] =
+    {
+        {0.07f, 0.0f},
+        {0.12f, 3.0f},
+        {0.20f, 6.0f}
+    };
+
+    constexpr size_t numApc = sizeof(apcPoints) / sizeof(apcPoints[0]);
+    constexpr size_t numDrv = sizeof(drvPoints) / sizeof(drvPoints[0]);
+
+    float   reqPower = static_cast < float >(config->txPower) / 1000.0f;
+    float   power    = 1.0f;
+    uint8_t paDrive  = 15;
+
+    if(reqPower < apcPoints[0].out)
+    {
+        float drive = drvPoints[numDrv - 1].drive;
+        if(reqPower <= drvPoints[0].out)
+            drive = drvPoints[0].drive;
+
+        for(size_t i = 1; i < numDrv; i++)
+        {
+            if(reqPower <= drvPoints[i].out)
+            {
+                const DrvPoint& lo = drvPoints[i - 1];
+                const DrvPoint& hi = drvPoints[i];
+                if(reqPower > lo.out)
+                    drive = lo.drive + (hi.drive - lo.drive)
+                          * (reqPower - lo.out) / (hi.out - lo.out);
+                break;
+            }
+        }
+
+        paDrive = static_cast< uint8_t >(drive + 0.5f);
+        power   = 1.0f;
+    }
+    else
+    {
+        power = apcPoints[numApc - 1].cal;
+        for(size_t i = 1; i < numApc; i++)
+        {
+            if(reqPower <= apcPoints[i].out)
+            {
+                const PwrPoint& lo = apcPoints[i - 1];
+                const PwrPoint& hi = apcPoints[i];
+                power = lo.cal + (hi.cal - lo.cal)
+                      * (reqPower - lo.out) / (hi.out - lo.out);
+                break;
+            }
+        }
+    }
+
+    at1846s.setPaDrive(paDrive);
+
     float pwrHi  = static_cast< float >(txpwr_hi);
     float pwrLo  = static_cast< float >(txpwr_lo);
     float apc    = pwrLo + (pwrHi - pwrLo)/4.0f*(power - 1.0f);
-    DAC->DHR12L1 = static_cast< uint8_t >(apc) * 0xFF;
+          apc    = std::max(std::min(apc, 255.0f), 0.0f);
+
+    // Use the full 12 bit DAC resolution instead of truncating the set point
+    // to 8 bit: near the bottom of the range one 8 bit step is worth tens of
+    // mW of output power.
+    DAC->DHR12L1 = static_cast< uint16_t >(apc * 256.0f) & 0xFFF0;
 
     switch(config->opMode)
     {
@@ -199,11 +462,41 @@ void radio_enableTx()
         {
             FmConfig cfg = (config->bandwidth == BW_12_5) ? FmConfig::BW_12p5kHz
                                                           : FmConfig::BW_25kHz;
-            C6000.startAnalogTx(TxAudioSource::MIC, cfg | FmConfig::PREEMPH_EN);
+            // Pre-emphasis: HR_C6000 mic path and AT1846S, AT1846S only or
+            // none, see Settings > FM
+            uint8_t preEmph = fmPreEmphasis();
+            if(preEmph == FM_PREEMPH_DOUBLE)
+                cfg = cfg | FmConfig::PREEMPH_EN;
+            // Band-pass filter of the HR_C6000 on, as in RX. Without it a
+            // DC component of the microphone path reached the modulator: the
+            // carrier sat ~280Hz high for ~0.5s once in every transmission
+            // (IQ captures of an RT3S, 2026-12-15), and speech below 150Hz
+            // added up to ~150Hz of deviation next to the CTCSS tone.
+            cfg = cfg | FmConfig::BPF_EN;
+            at1846s.setEmphasis(preEmph != FM_PREEMPH_OFF);
+            struct fmMicSetting gain = fmMicGain(config->bandwidth);
+            C6000.setInputGain(gain.c6000Db);
+            at1846s.setMicGain(gain.at1846sGain);
+
+            // Test signal: carrier with CTCSS only, voice gain zero
+            if(config->testSignal == TEST_FM_CARRIER)
+                at1846s.setMicGain(0);
+
+            if(fmCompressor())
+            {
+                #ifdef CONFIG_DTMF
+                // 0x2D: high nibble = RX expander point (unused), default 0x0B
+                C6000.writeCfgRegister(0x2D, state.settings.fmCompPoint);
+                #endif
+                cfg = cfg | FmConfig::COMP_EN;
+            }
+            fmMicAgc(true);
+            C6000.startAnalogTx(TxAudioSource::MIC, cfg);
         }
             break;
 
         case OPMODE_M17:
+            fmMicAgc(false);
             C6000.startAnalogTx(TxAudioSource::LINE_IN, FmConfig::BW_25kHz);
             break;
 
@@ -211,14 +504,24 @@ void radio_enableTx()
             break;
     }
 
-    //
-    // FIXME: workaround to fix a small carrier-only gap which appears at the
-    // beginning of each transmission. This problem is particularly evident in
-    // M17 mode because it causes the truncation of the preamble sequence.
-    //
-    sleepFor(0, 50);
-
     at1846s.setFuncMode(AT1846S_FuncMode::TX);
+
+    //
+    // Let both the synthesizer lock on the TX frequency and the HR_C6000
+    // modulation path start up before turning the PA on. Before, the PA was
+    // turned on right after the AT1846S had been switched to TX, so the
+    // first milliseconds of each transmission went out while the PLL was
+    // still pulling in. The 50ms wait was already there, before switching
+    // the AT1846S to TX, to fix a small carrier-only gap at the beginning of
+    // each transmission (truncating the M17 preamble): it now covers both.
+    //
+    // Switching the HR_C6000 and the AT1846S to TX also moves the carrier:
+    // with the PA on after 50ms, every transmission started about 850Hz low
+    // in FM and 900Hz high in M17, settling within ~100ms (IQ captures of an
+    // RT3S, 2026-12-15, test38). Waiting 200ms lets this settle with the PA
+    // still off; the start offset is then below ~200Hz and flat.
+    //
+    sleepFor(0, 200);
 
 
     if(currTxBand == BND_VHF)
@@ -238,10 +541,18 @@ void radio_enableTx()
         at1846s.enableTxCtcss(config->txTone);
     }
 
-    if (config->toneEn)
-    {
-        at1846s.enableTone(17500);
-    }
+    #ifdef CONFIG_DTMF
+    at1846s.enableRxDtmf(false);
+    #endif
+
+    applyTxTones();
+
+    txStarted.frequency = config->txFrequency;
+    txStarted.power     = config->txPower;
+    txStarted.txTone    = config->txTone;
+    txStarted.opMode    = config->opMode;
+    txStarted.bandwidth = config->bandwidth;
+    txStarted.txToneEn  = config->txToneEn;
 
     radioStatus = TX;
 }
@@ -337,12 +648,154 @@ void radio_updateConfiguration()
      * to do and avoids code duplication.
      */
     if(radioStatus == RX) radio_enableRx();
-    if(radioStatus == TX) radio_enableTx();
+
+    // While transmitting, a change of the tone burst or of a DTMF digit only
+    // switches the tone source: restarting TX would drop the carrier.
+    if(radioStatus == TX)
+    {
+        if(txConfigChanged())
+            radio_enableTx();
+        else
+            applyTxTones();
+    }
 }
+
+char radio_readRxDtmf()
+{
+    if(radioStatus != RX)
+        return 0;
+
+    return at1846s.readRxDtmf();
+}
+
+#ifdef CONFIG_CTCSS_TAIL
+void radio_startTxTail(const uint8_t shift)
+{
+    if((radioStatus != TX) || (config->txToneEn == 0))
+        return;
+
+    at1846s.setCtcssPhaseShift(shift);
+}
+
+bool radio_checkRxTail()
+{
+    if((radioStatus != RX) || (config->rxToneEn == 0))
+        return false;
+
+    return at1846s.rxCtcssShiftDetected();
+}
+#endif
+
+#ifdef CONFIG_FM_MIC_LEVEL
+/*
+ * AT1846S mic_db reading (register 0x1A, low byte, 0.5 dB steps) taken as
+ * full scale (0 dB). OpenGD77 reads the same register and shows speech
+ * from 50 to 100 dB, i.e. raw 100 to 200; the former guess 0xFF put normal
+ * speech 30 dB below full scale, under the 40 dB of the level bar.
+ */
+static constexpr int16_t FM_MIC_FULL_SCALE = 200;
+
+int8_t radio_getMicLevelDb()
+{
+    if((radioStatus != TX) || (config->opMode != OPMODE_FM))
+        return -90;
+
+    int16_t db = (static_cast< int16_t >(at1846s.readMicLevel())
+               - FM_MIC_FULL_SCALE) / 2;
+    if(db < -90)
+        db = -90;
+
+    return static_cast< int8_t >(db);
+}
+#endif
+
+#ifdef CONFIG_RSSI_MEASURE
+// Last raw RSSI/noise register, for the calibration display
+static volatile uint16_t lastRssiNoise = 0;
+static volatile bool     lastPllLock   = false;
+
+/**
+ * Convert the raw AT1846S RSSI byte (register 0x1B, upper byte) to dBm.
+ *
+ * The upstream driver used a fixed offset (raw - 137) for both bands.
+ * Measured on an RT3S with a level-calibrated tinySA Ultra (unmodulated
+ * carrier at 145.500 and 435.000 MHz), in two segments that meet at about
+ * -112 dBm:
+ *
+ *   -110 to -40 dBm (2026-12-16):
+ *     VHF: raw = 0.815 * dBm + 125.3  (residual rms 2.2 dB)
+ *     UHF: raw = 0.911 * dBm + 137.9  (residual rms 1.0 dB)
+ *   -105 to -128 dBm (2026-12-17, 20 dB attenuator after the tinySA):
+ *     VHF: raw = 1.073 * dBm + 154.1  (residual within +/-0.9 dB)
+ *     UHF: raw = 1.055 * dBm + 154.1  (residual within +/-0.4 dB)
+ *
+ * Below -112 dBm the raw value does not flatten: it gets steeper (about one
+ * step per dB), so the single upper line read up to 5 dB too low there.
+ * Without a signal the raw value is 12-13 (about -132 dBm). The inverse of
+ * each line is applied here in per-mille fixed point.
+ */
+static rssi_t rssiFromRaw(const uint8_t raw)
+{
+    int32_t slope;      // dBm per raw step, x1000
+    int32_t offset;     // dBm at raw = 0, x1000
+
+    if(currRxBand == BND_VHF)
+    {
+        if(raw >= 34)
+        {
+            slope  = 1226;
+            offset = -153600;
+        }
+        else
+        {
+            slope  = 932;
+            offset = -143573;
+        }
+    }
+    else
+    {
+        if(raw >= 36)
+        {
+            slope  = 1098;
+            offset = -151400;
+        }
+        else
+        {
+            slope  = 948;
+            offset = -146044;
+        }
+    }
+
+    int32_t mdbm = (static_cast< int32_t >(raw) * slope) + offset;
+    if(mdbm >= 0)
+        return static_cast< rssi_t >((mdbm + 500) / 1000);
+
+    return static_cast< rssi_t >((mdbm - 500) / 1000);
+}
+
+void radio_getRssiNoiseRaw(uint8_t *rssi, uint8_t *noise)
+{
+    uint16_t reg = lastRssiNoise;
+    *rssi  = static_cast< uint8_t >(reg >> 8);
+    *noise = static_cast< uint8_t >(reg & 0xFF);
+}
+
+bool radio_pllLocked()
+{
+    return lastPllLock;
+}
+#endif
 
 rssi_t radio_getRssi()
 {
+    #ifdef CONFIG_RSSI_MEASURE
+    uint16_t reg  = at1846s.readRssiNoise();
+    lastRssiNoise = reg;
+    lastPllLock   = at1846s.pllLocked();
+    return rssiFromRaw(static_cast< uint8_t >(reg >> 8));
+    #else
     return static_cast< rssi_t >(at1846s.readRSSI());
+    #endif
 }
 
 enum opstatus radio_getStatus()

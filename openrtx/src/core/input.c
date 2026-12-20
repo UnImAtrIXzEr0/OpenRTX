@@ -39,6 +39,13 @@ bool input_scanKeyboard(kbd_msg_t *msg)
         msg->keys = keys;
         kbd_event = true;
     }
+    // Knob steps are one-shot events: two steps in the same direction on
+    // consecutive scans give the same keys, report the second one too,
+    // together with the keys held with it (e.g. MONI + knob for squelch).
+    else if ((keys & (KNOB_LEFT | KNOB_RIGHT)) != 0) {
+        msg->keys = keys;
+        kbd_event = true;
+    }
     // Some key is kept pressed
     else if (keys != 0) {
         // Check for saved timestamp to trigger long-presses

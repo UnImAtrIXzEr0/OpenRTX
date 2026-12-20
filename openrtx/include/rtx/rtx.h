@@ -10,8 +10,22 @@
 #include "core/datatypes.h"
 #include <stdint.h>
 #include "core/cps.h"
+#include "core/test_signal.h"
+#include "hwconfig.h"
 #include <pthread.h>
 #include <sys/types.h>
+#include <stdbool.h>
+
+/**
+ * Heartbeat of the green LED while the radio is idle: one flash of
+ * RTX_HEARTBEAT_ON_MS every RTX_HEARTBEAT_PERIOD_MS, at a steady interval.
+ * Kept short so it cannot be mistaken for a received signal, which lights the
+ * LED for as long as the signal lasts. A flash starts only within the first
+ * RTX_HEARTBEAT_START_WINDOW_MS of a period, otherwise that one is skipped.
+ */
+#define RTX_HEARTBEAT_PERIOD_MS 4000
+#define RTX_HEARTBEAT_ON_MS 60
+#define RTX_HEARTBEAT_START_WINDOW_MS 200
 
 #ifdef __cplusplus
 extern "C" {
@@ -53,6 +67,15 @@ typedef struct {
     char M17_link[10];            /**  M17 LSF traffic originator */
     char M17_refl[10];            /**  M17 LSF reflector module   */
     char M17_meta_text[53];       /**< M17 Meta Text              */
+    bool M17_gnssValid;           /**< M17 remote position received */
+    int32_t M17_lat;              /**< M17 remote latitude, udeg    */
+    int32_t M17_lon;              /**< M17 remote longitude, udeg   */
+    uint8_t testSignal;           /**< Test signal sent, enum testSignal */
+#ifdef CONFIG_DTMF
+    uint16_t dtmfLow;             /**< FM TX DTMF low tone, Hz, 0 = off */
+    uint16_t dtmfHigh;            /**< FM TX DTMF high tone, Hz         */
+    char dtmfRx[17];              /**< Last DTMF digits received in FM  */
+#endif
 } rtxStatus_t;
 
 /**
@@ -148,11 +171,71 @@ void rtx_task();
 rssi_t rtx_getRssi();
 
 /**
+ * FM TX mic level, measured by the radio while transmitting FM, on targets
+ * defining CONFIG_FM_MIC_LEVEL: dB below full scale (0 = maximum), -90 when
+ * not transmitting. Read by the RTX thread, safe to call from the UI.
+ *
+ * @return mic level in dB.
+ */
+int8_t rtx_fmMicLevelDb();
+
+/**
+ * FM CTCSS decoder state, for the test page. Read by the RTX thread, safe to
+ * call from the UI.
+ *
+ * @return -1 if no RX tone is set or not in FM RX, 0 if the tone is not
+ * received, 1 if it is.
+ */
+int8_t rtx_fmRxToneDetected();
+
+/**
+ * M17 receive quality, for the test page. Written by the RTX thread, safe to
+ * read from the UI.
+ */
+struct m17RxQuality {
+    bool locked;         ///< Demodulator locked on a transmission.
+    int16_t berPermille; ///< Channel bit error rate, -1 if not measured yet.
+    uint16_t frames;     ///< Stream frames of the current/last transmission.
+    uint16_t badFrames;  ///< Of which rejected for too many bit errors.
+    bool bertLocked;     ///< BERT frames received, PRBS9 sequence found.
+    uint32_t bertBits;   ///< BERT payload bits checked.
+    uint32_t bertErrors; ///< Of which wrong after the error correction.
+};
+
+/**
+ * Get the M17 receive quality. The values of the last transmission are kept
+ * until the next one starts.
+ *
+ * @param quality: where to store the values.
+ */
+void rtx_m17RxQuality(struct m17RxQuality *quality);
+
+/**
  * Get current status of the RX squelch. This function is thread-safe and can
  * be called also from threads other than the one running the RTX task.
  * @return true if RX squelch is open.
  */
 bool rtx_rxSquelchOpen();
+
+/**
+ * Enable or disable the heartbeat of the green LED: a short flash every
+ * RTX_HEARTBEAT_PERIOD_MS while the receiver is idle, so that the radio
+ * visibly is on also with the display dark. The UI sets it from the settings.
+ * Thread safe; the LED itself is driven by the RTX thread together with the
+ * RX/TX indications, which always take precedence.
+ *
+ * @param enable: true to let the green LED flash while idle.
+ */
+void rtx_setLedHeartbeat(bool enable);
+
+/**
+ * Check if the green LED has to be lit for the heartbeat right now.
+ * Called by the operating mode handlers from their LED logic, only where the
+ * LEDs would otherwise be off.
+ *
+ * @return true during the flash window of an enabled heartbeat.
+ */
+bool rtx_ledHeartbeat();
 
 /**
  * Submit a packet reception request.

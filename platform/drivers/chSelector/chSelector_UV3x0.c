@@ -5,6 +5,7 @@
  */
 
 #include "interfaces/platform.h"
+#include "interfaces/delays.h"
 #include "peripherals/gpio.h"
 #include "hwconfig.h"
 #include <qdec.h>
@@ -57,6 +58,20 @@ void chSelector_init()
     gpio_setMode(CH_SELECTOR_1, INPUT_PULL_UP);
 
     /*
+     * The knob can rest with both contacts open (11) or both closed (00).
+     * Start the decoder from the actual position: starting from "start"
+     * (11) while the knob sits at 00 drops the first step after power on.
+     * Wait a bit to let the pull-ups charge the lines before reading them.
+     */
+    delayUs(100);
+    uint8_t pin_state = (gpio_readPin(CH_SELECTOR_1) << 1)
+                      |  gpio_readPin(CH_SELECTOR_0);
+    if(pin_state == 0)
+        last_state = QDECODER_STATE_MID;
+    else
+        last_state = QDECODER_STATE_START;
+
+    /*
      * Configure GPIO interrupts: encoder signal is on PB11 and PE14
      */
     EXTI->IMR  |= EXTI_IMR_MR11  | EXTI_IMR_MR14;
@@ -73,7 +88,7 @@ void chSelector_init()
 
 void chSelector_terminate()
 {
-    EXTI->IMR &= ~(EXTI_IMR_MR1 | EXTI_IMR_MR14);
+    EXTI->IMR &= ~(EXTI_IMR_MR11 | EXTI_IMR_MR14);
     NVIC_DisableIRQ(EXTI15_10_IRQn);
 }
 

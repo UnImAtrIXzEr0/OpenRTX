@@ -129,10 +129,12 @@ void W25Qx_sleep(const struct nvmDevice *dev)
 static int nvm_api_readSecReg(const struct nvmDevice *dev, uint32_t address, void *data, size_t len)
 {
     const struct W25QxCfg *cfg = (const struct W25QxCfg *) dev->priv;
-    const size_t offset = (address + len) & 0x0FFF;
 
-    // Avoid wrap-around when reading
-    if(offset > 0xFF)
+    // Each security register is 256 bytes long and the read wraps around at
+    // its end: refuse reads past the end. Reading a whole register (offset 0,
+    // 256 bytes) is allowed; the former check, (address + len) & 0xFFF > 0xFF,
+    // refused exactly that.
+    if(((address & 0xFF) + len) > 0x100)
         return -EINVAL;
 
     const uint8_t command[] =

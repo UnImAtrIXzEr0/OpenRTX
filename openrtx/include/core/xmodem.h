@@ -41,7 +41,8 @@ size_t xmodem_receivePacket(void *data, uint8_t expectedBlockNum);
  * @param size: data size.
  * @param callback: pointer to a callback function in charge of providing data
  * for the new packets being sent.
- * @return number of bytes sent.
+ * @return number of bytes sent, or -1 if the transfer failed: the callback
+ * gave an error, or the receiver never started or stopped answering.
  */
 ssize_t xmodem_sendData(size_t size, int (*callback)(uint8_t *, size_t));
 
@@ -51,9 +52,11 @@ ssize_t xmodem_sendData(size_t size, int (*callback)(uint8_t *, size_t));
  *
  * @param size: expected data size, in bytes.
  * @param callback: callback function invoked when a new data block is recevied.
- * @return number of bytes received.
+ * A negative return value cancels the transfer.
+ * @return number of bytes received, or -1 if the transfer failed: the
+ * callback gave an error, or the sender never started or stopped sending.
  */
-ssize_t xmodem_receiveData(size_t size, void (*callback)(uint8_t *, size_t));
+ssize_t xmodem_receiveData(size_t size, int (*callback)(uint8_t *, size_t));
 
 #ifdef __cplusplus
 }

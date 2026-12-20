@@ -22,8 +22,10 @@
 #include "core/gps.h"
 #include "core/voicePrompts.h"
 #include "core/messages.h"
+#include "core/lastheard.h"
 #include "protocols/M17/MessageSource.h"
 #include "core/beeps.h"
+#include "core/dtmf.h"
 
 #if defined(PLATFORM_TTWRPLUS)
 #include "pmu.h"
@@ -71,7 +73,14 @@ void *ui_threadFunc(void *arg)
 
         pthread_mutex_lock(&state_mutex);   // Lock r/w access to radio state
         ui_updateFSM(&sync_rtx);            // Update UI FSM
+        #if defined(CONFIG_DTMF)
+        if(dtmf_task(platform_getPttStatus(), time))
+            sync_rtx = true;
+        #endif
         ui_saveState();                     // Save local state copy
+        #if defined(CONFIG_MESSAGES)
+        messages_setTime(state.time);       // Time stamp of new messages
+        #endif
         pthread_mutex_unlock(&state_mutex); // Unlock r/w access to radio state
 
         vp_tick();                           // continue playing voice prompts in progress if any.
@@ -89,6 +98,12 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.bandwidth   = state.channel.bandwidth;
             rtx_cfg.rxFrequency = state.channel.rx_frequency;
             rtx_cfg.txFrequency = state.channel.tx_frequency;
+            // Reverse: listen on the TX frequency, transmit on the RX one
+            if(state.reverse)
+            {
+                rtx_cfg.rxFrequency = state.channel.tx_frequency;
+                rtx_cfg.txFrequency = state.channel.rx_frequency;
+            }
             rtx_cfg.txPower     = state.channel.power;
             rtx_cfg.sqlLevel    = state.channel.sqlLevel;
             rtx_cfg.rxToneEn    = state.channel.fm.rxToneEn;
@@ -96,11 +111,24 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.txToneEn    = state.channel.fm.txToneEn;
             rtx_cfg.txTone      = ctcss_tone[state.channel.fm.txTone];
             rtx_cfg.toneEn      = state.tone_enabled;
+            rtx_cfg.testSignal  = state.testSignal;
+            #if defined(CONFIG_DTMF)
+            dtmf_getTones(&rtx_cfg.dtmfLow, &rtx_cfg.dtmfHigh);
+            #endif
 
-            // Hard channel TX lockout: rx-only channels block all transmission.
+            // Monitor: squelch and CTCSS decode open while it is active
+            if(state.monitor)
+            {
+                rtx_cfg.sqlLevel = 0;
+                rtx_cfg.rxToneEn = 0;
+            }
+
+            // Hard channel TX lockout: rx-only channels and a reached
+            // transmit time limit block all transmission, ending one in
+            // progress.
             // PTT gate: additionally blocked when the UI is outside VFO/MEM screens.
-            rtx_cfg.txDisable  = state.channel.rx_only;
-            rtx_cfg.pttDisable = state.channel.rx_only || state.pttDisable;
+            rtx_cfg.txDisable  = state.channel.rx_only || state.txTimeout;
+            rtx_cfg.pttDisable = rtx_cfg.txDisable || state.pttDisable;
 
             // Copy new M17 CAN, source and destination addresses
             rtx_cfg.m17_can = state.channel.m17_can;
@@ -127,6 +155,10 @@ void *ui_threadFunc(void *arg)
 
     ui_terminate();
     gfx_terminate();
+
+    #if defined(CONFIG_M17)
+    lastheard_terminate();
+    #endif
 
     #if defined(CONFIG_MESSAGES)
     messages_terminate();
@@ -171,6 +203,30 @@ void *main_thread(void *arg)
 
         // Run state update task
         state_task();
+
+        #if defined(CONFIG_EFLASH_BACKUP)
+        // Backup or restore can also be started by a host tool over USB
+        if((state.backup_eflash == false) && (state.restore_eflash == false))
+            eflash_pollUsbCommand();
+
+        #if defined(BOOTLOADER_ENTRY)
+        // Switch to the TYT bootloader once confirmed on the radio
+        eflash_bootloaderTask();
+        #endif
+
+        // Flash backup or restore requested from the menu or over USB: the RTX thread
+        // has stopped, run the transfer and restart the radio afterwards so
+        // that a restored codeplug and settings are loaded.
+        if(state.backup_eflash || state.restore_eflash)
+        {
+            if(state.restore_eflash)
+                eflash_restore();
+            else
+                eflash_dump();
+
+            NVIC_SystemReset();
+        }
+        #endif
 
         // Run this loop once every 5ms
         time += 5;

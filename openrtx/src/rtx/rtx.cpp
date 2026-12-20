@@ -5,6 +5,7 @@
  */
 
 #include "interfaces/radio.h"
+#include "interfaces/delays.h"
 #include "hwconfig.h"
 #include <string.h>
 #include "rtx/rtx.h"
@@ -23,6 +24,9 @@ static OpMode_FM fmMode;          // FM mode handler
 #ifdef CONFIG_M17
 static OpMode_M17 m17Mode;        // M17 mode handler
 #endif
+
+// Standby heartbeat of the green LED enabled
+static volatile bool ledHeartbeat;
 
 void rtx_init(pthread_mutex_t *m)
 {
@@ -52,6 +56,7 @@ void rtx_init(pthread_mutex_t *m)
     rtxStatus.M17_link[0] = '\0';
     rtxStatus.M17_refl[0] = '\0';
     rtxStatus.M17_meta_text[0] = '\0';
+    rtxStatus.M17_gnssValid = false;
     currMode = &noMode;
 
     /*
@@ -101,8 +106,16 @@ void rtx_task()
         if (newCnf != NULL) {
             // Copy new configuration and override opStatus flags
             uint8_t tmp = rtxStatus.opStatus;
+#ifdef CONFIG_DTMF
+            // Received DTMF digits are owned by the rtx thread
+            char dtmfRx[sizeof(rtxStatus.dtmfRx)];
+            memcpy(dtmfRx, rtxStatus.dtmfRx, sizeof(dtmfRx));
+#endif
             memcpy(&rtxStatus, newCnf, sizeof(rtxStatus_t));
             rtxStatus.opStatus = tmp;
+#ifdef CONFIG_DTMF
+            memcpy(rtxStatus.dtmfRx, dtmfRx, sizeof(dtmfRx));
+#endif
 
             reconfigure = true;
             newCnf = NULL;
@@ -209,6 +222,10 @@ rssi_t rtx_getRssi()
 
 bool rtx_rxSquelchOpen()
 {
+    // The UI may draw before rtx_init() has set the opMode handler
+    if (currMode == nullptr)
+        return false;
+
     return currMode->rxSquelchOpen();
 }
 
@@ -248,4 +265,34 @@ int rtx_addPacketTx(struct pktDesc *packet)
         packet->status = PKT_STATUS_IDLE;
 
     return ret;
+}
+
+void rtx_setLedHeartbeat(bool enable)
+{
+    ledHeartbeat = enable;
+}
+
+bool rtx_ledHeartbeat()
+{
+    // Called from the RTX thread only. The flashes are locked to the system
+    // tick, so the interval stays the same also after a reception or a
+    // transmission. Each flash lasts RTX_HEARTBEAT_ON_MS from the moment the
+    // LED actually went on, whatever the update rate of the operating mode.
+    static long long lastPeriod = -1;
+    static long long flashStart = 0;
+
+    if (ledHeartbeat == false)
+        return false;
+
+    long long now = getTick();
+    long long period = now / RTX_HEARTBEAT_PERIOD_MS;
+    long long phase = now % RTX_HEARTBEAT_PERIOD_MS;
+
+    // Start of a new period, allowing for a late update of the LED logic
+    if ((period != lastPeriod) && (phase < RTX_HEARTBEAT_START_WINDOW_MS)) {
+        lastPeriod = period;
+        flashStart = now;
+    }
+
+    return (now - flashStart) < RTX_HEARTBEAT_ON_MS;
 }

@@ -10,6 +10,8 @@
 #include "rtx/OpMode_FM.hpp"
 #include "rtx/rtx.h"
 #include "core/utils.h"
+#include "core/state.h"
+#include <string.h>
 
 #if defined(PLATFORM_TTWRPLUS)
 #include "drivers/baseband/AT1846S.h"
@@ -38,8 +40,58 @@ void _setVolume()
 }
 #endif
 
+#ifdef CONFIG_DTMF
+// Decoder read interval, a DTMF digit lasts at least 40 ms
+static constexpr long long DTMF_POLL_MS   = 20;
+// The decoder reports a held digit again: seen again within this time, it
+// is the same digit.
+static constexpr long long DTMF_REPEAT_MS = 100;
+// A digit after this pause starts a new received sequence
+static constexpr long long DTMF_NEW_SEQ_MS = 5000;
+// A digit counts only if the decoder reports it again on the next read,
+// within this time: a single report is taken as a false detection on noise.
+static constexpr long long DTMF_CONFIRM_MS = 100;
+#endif
+
+#ifdef CONFIG_CTCSS_TAIL
+/*
+ * Duration of the phase shifted CTCSS tone at the end of a transmission.
+ * Receivers need about 150 ms to see the shift and mute (HR_C6000 manual,
+ * "CTCSS send": the tone is inverted for about 155 ms).
+ */
+static constexpr long long CTCSS_TAIL_MS = 200;
+#endif
+
+// FM TX mic level, written by the RTX thread, read by the UI
+static volatile int8_t fmMicLevelDb = -90;
+
+int8_t rtx_fmMicLevelDb()
+{
+    return fmMicLevelDb;
+}
+
+// CTCSS decoder state, written by the RTX thread, read by the UI
+static volatile int8_t fmRxToneDetected = -1;
+
+int8_t rtx_fmRxToneDetected()
+{
+    return fmRxToneDetected;
+}
+
 OpMode_FM::OpMode_FM() : rfSqlOpen(false), sqlOpen(false), enterRx(true)
 {
+    #ifdef CONFIG_CTCSS_TAIL
+    txTailEnd   = 0;
+    rxTailFlag  = false;
+    rxTailMuted = false;
+    #endif
+    #ifdef CONFIG_DTMF
+    dtmfPollTime = 0;
+    dtmfLastTime = 0;
+    dtmfLastCode = 0;
+    dtmfCandCode = 0;
+    dtmfCandTime = 0;
+    #endif
 }
 
 OpMode_FM::~OpMode_FM()
@@ -52,6 +104,11 @@ void OpMode_FM::enable()
     rfSqlOpen = false;
     sqlOpen   = false;
     enterRx   = true;
+    #ifdef CONFIG_CTCSS_TAIL
+    txTailEnd   = 0;
+    rxTailFlag  = false;
+    rxTailMuted = false;
+    #endif
 }
 
 void OpMode_FM::disable()
@@ -65,6 +122,8 @@ void OpMode_FM::disable()
     rfSqlOpen = false;
     sqlOpen   = false;
     enterRx   = false;
+    fmMicLevelDb = -90;
+    fmRxToneDetected = -1;
 }
 
 void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
@@ -79,9 +138,9 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
     // RX logic
     if(status->opStatus == RX)
     {
-        // RF squelch mechanism: the squelch level is the S-level opening
-        // it, S0 (open) to S9 + 20 dB, as on the S-meter
-        rssi_t squelch = sLevelToRssi(status->sqlLevel);
+        // RF squelch mechanism: threshold of the squelch setting, in dBm
+        // (older versions: S-level)
+        rssi_t squelch = sqlToRssi(status->sqlLevel);
         rssi_t rssi    = rtx_getRssi();
 
         // Provide a bit of hysteresis, only change state if the RSSI has
@@ -92,6 +151,28 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         // Local flags for current RF and tone squelch status
         bool rfSql   = ((status->rxToneEn == 0) && (rfSqlOpen == true));
         bool toneSql = ((status->rxToneEn == 1) && radio_checkRxDigitalSquelch());
+        fmRxToneDetected = (status->rxToneEn == 1) ? (toneSql ? 1 : 0) : -1;
+
+        #ifdef CONFIG_CTCSS_TAIL
+        // Squelch tail elimination: the transmitting station shifts the
+        // phase of its CTCSS tone before it stops. Mute on the shift (rising
+        // edge of the flag) and stay muted until the tone is gone.
+        if(toneSql && (state.settings.ctcssTail != CTCSS_TAIL_OFF))
+        {
+            bool shift = radio_checkRxTail();
+            if(shift && (rxTailFlag == false))
+                rxTailMuted = true;
+            rxTailFlag = shift;
+        }
+        else
+        {
+            rxTailFlag  = false;
+            rxTailMuted = false;
+        }
+
+        if(rxTailMuted)
+            toneSql = false;
+        #endif
 
         // Audio control
         if((sqlOpen == false) && (rfSql || toneSql))
@@ -105,6 +186,11 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
             audioPath_release(rxAudioPath);
             sqlOpen = false;
         }
+
+        #ifdef CONFIG_DTMF
+        if(sqlOpen)
+            readRxDtmf(status);
+        #endif
     }
     else if((status->opStatus == OFF) && enterRx)
     {
@@ -128,7 +214,46 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         status->opStatus = TX;
     }
 
-    if(!platform_getPttStatus() && (status->opStatus == TX))
+    #ifdef CONFIG_CTCSS_TAIL
+    // Squelch tail elimination: before TX ends, mute the mic and send the
+    // CTCSS tone with its phase shifted for CTCSS_TAIL_MS. Pressing the PTT
+    // again during that time ends the tail at once (and TX starts again).
+    if((status->opStatus == TX) && (txTailEnd == 0) &&
+       (!platform_getPttStatus() || status->txDisable) &&
+       status->txToneEn && (state.settings.ctcssTail != CTCSS_TAIL_OFF))
+    {
+        audioPath_release(txAudioPath);
+        radio_startTxTail(state.settings.ctcssTail);
+        txTailEnd = getTick() + CTCSS_TAIL_MS;
+    }
+
+    bool tailRunning = false;
+    bool tailAbort   = false;
+    if(txTailEnd != 0)
+    {
+        if(platform_getPttStatus() && (status->txDisable == 0))
+        {
+            tailAbort = true;
+            txTailEnd = 0;
+        }
+        else if(getTick() < txTailEnd)
+        {
+            tailRunning = true;
+        }
+        else
+        {
+            txTailEnd = 0;
+        }
+    }
+    #endif
+
+    // TX ends on PTT release or on a hard lockout (transmit time limit)
+    bool txEnd = !platform_getPttStatus() || status->txDisable;
+    #ifdef CONFIG_CTCSS_TAIL
+    txEnd = (txEnd && (tailRunning == false)) || tailAbort;
+    #endif
+
+    if(txEnd && (status->opStatus == TX))
     {
         audioPath_release(txAudioPath);
         radio_disableRtx();
@@ -138,24 +263,37 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         sqlOpen = false;  // Force squelch to be redetected.
     }
 
+    #ifdef CONFIG_FM_MIC_LEVEL
+    fmMicLevelDb = (status->opStatus == TX) ? radio_getMicLevelDb() : -90;
+    #endif
+
     // Led control logic
     switch(status->opStatus)
     {
         case RX:
-            if(radio_checkRxDigitalSquelch())
+            // Green LED when the squelch criterion in use is met: carrier
+            // above the squelch level, or the RX tone when tone squelch is
+            // on. A carrier above a set squelch level without the right
+            // tone shows green and red (mixed colour): a signal is there,
+            // but blocked.
+            if(sqlOpen)
             {
-                platform_ledOn(GREEN);  // Red + green LEDs ("orange"): tone squelch open
-                platform_ledOn(RED);
-            }
-            else if(rfSqlOpen)
-            {
-                platform_ledOn(GREEN);  // Green LED only: RF squelch open
                 platform_ledOff(RED);
+                platform_ledOn(GREEN);
+            }
+            else if(status->rxToneEn && (status->sqlLevel > 0) && rfSqlOpen)
+            {
+                platform_ledOn(GREEN);
+                platform_ledOn(RED);
             }
             else
             {
-                platform_ledOff(GREEN);
+                // Idle: only the LED heartbeat, if enabled
                 platform_ledOff(RED);
+                if(rtx_ledHeartbeat())
+                    platform_ledOn(GREEN);
+                else
+                    platform_ledOff(GREEN);
             }
 
             break;
@@ -179,3 +317,54 @@ bool OpMode_FM::rxSquelchOpen()
 {
     return sqlOpen;
 }
+
+#ifdef CONFIG_DTMF
+void OpMode_FM::readRxDtmf(rtxStatus_t *const status)
+{
+    long long now = getTick();
+    if(now < dtmfPollTime)
+        return;
+
+    dtmfPollTime = now + DTMF_POLL_MS;
+
+    char code = radio_readRxDtmf();
+    if(code == 0)
+    {
+        dtmfCandCode = 0;
+        return;
+    }
+
+    // The decoder flags a digit for as long as the tone lasts (40 ms or
+    // more): take it only when two reads in a row agree.
+    bool confirmed = (code == dtmfCandCode)
+                  && ((now - dtmfCandTime) <= DTMF_CONFIRM_MS);
+    dtmfCandCode = code;
+    dtmfCandTime = now;
+    if(confirmed == false)
+        return;
+
+    bool repeat = (code == dtmfLastCode)
+               && ((now - dtmfLastTime) < DTMF_REPEAT_MS);
+    bool newSeq = (now - dtmfLastTime) >= DTMF_NEW_SEQ_MS;
+
+    dtmfLastCode = code;
+    dtmfLastTime = now;
+
+    if(repeat)
+        return;
+
+    char  *rx   = status->dtmfRx;
+    size_t size = sizeof(status->dtmfRx);
+    size_t len  = newSeq ? 0 : strnlen(rx, size - 1);
+
+    // Keep the most recent digits when the string is full
+    if(len == (size - 1))
+    {
+        memmove(rx, rx + 1, len - 1);
+        len--;
+    }
+
+    rx[len]     = code;
+    rx[len + 1] = '\0';
+}
+#endif

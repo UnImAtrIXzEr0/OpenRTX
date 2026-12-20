@@ -359,36 +359,24 @@ void gfx_drawBattery(point_t start, uint16_t width, uint16_t height,
                      uint8_t percentage);
 
 /**
- * Function to draw Smeter of arbitrary size.
+ * Function to draw the RSSI meter of arbitrary size, with the same layout
+ * in every mode: volume, an upper bar (squelch threshold in receive, mic
+ * level in transmit), the RSSI bar on a dBm scale and the RSSI value.
  * Starting coordinates are relative to the top left point.
- * @param start: Smeter start point, in pixel coordinates.
- * @param width: Smeter width
- * @param height: Smeter height
- * @param rssi: rssi level in dBm
- * @param squelch: squelch level in range {0, 15}
+ * @param start: meter start point, in pixel coordinates.
+ * @param width: meter width
+ * @param height: meter height
+ * @param rssi: rssi level in dBm for the bar
+ * @param value: rssi value in dBm printed next to the bar
+ * @param squelch: squelch setting (see sqlToRssi()), 0 for no squelch bar
+ * @param tx: transmitting: the upper bar shows the mic level
+ * @param level: mic level in range {0, 255}, full bar = clipping
  * @param volume: speaker volume level in range {0, 255}
  * @param drawVolume: whether the volume bar should be drawn
- * @param color: color of the squelch bar
  */
 void gfx_drawSmeter(point_t start, uint16_t width, uint16_t height, rssi_t rssi,
-                    uint8_t squelch, uint8_t volume, bool drawVolume,
-                    color_t color);
-
-/**
- * Function to draw Smeter + level meter of arbitrary size.
- * Version without squelch bar for digital protocols
- * Starting coordinates are relative to the top left point.
- * @param start: Smeter start point, in pixel coordinates.
- * @param width: Smeter width
- * @param height: Smeter height
- * @param rssi: rssi level in dBm
- * @param level: level in range {0, 255}
- * @param volume: speaker volume level in range {0, 255}
- * @param drawVolume: whether the volume bar should be drawn
- */
-void gfx_drawSmeterLevel(point_t start, uint16_t width, uint16_t height,
-                         rssi_t rssi, uint8_t level, uint8_t volume,
-                         bool drawVolume);
+                    rssi_t value, uint8_t squelch, bool tx, uint8_t level,
+                    uint8_t volume, bool drawVolume);
 
 /**
  * Function to draw GPS SNR bar graph of arbitrary size.

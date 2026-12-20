@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include "core/cps.h"
 #include "core/gps.h"
+#include "core/test_signal.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,16 +42,23 @@ typedef struct {
     uint16_t bank;
     uint8_t rtxStatus;
     bool tone_enabled;
+    bool monitor; ///< FM squelch held open (function key)
 
     bool emergency;
     struct settings settings;
     gps_t gps_data;
     bool gps_set_time;
+#ifdef CONFIG_RTC
+    bool timeValid; ///< Time set by GPS or by hand since power on
+#endif
     bool gpsDetected;
     bool backup_eflash;
     bool restore_eflash;
     bool pttDisable;
     uint8_t step_index;
+    bool txTimeout; ///< Transmit time limit reached, TX blocked until PTT release
+    bool reverse; ///< RX and TX frequencies swapped (repeater input listening)
+    uint8_t testSignal; ///< Test signal sent instead of the mic, never saved
 } state_t;
 
 extern const uint32_t freq_steps[];

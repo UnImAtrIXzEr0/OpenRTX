@@ -59,6 +59,14 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/messages.c',
                'openrtx/src/core/data_slicer.c',
                'openrtx/src/core/vfo.c',
+               'openrtx/src/core/bandplan.c',
+               'openrtx/src/core/position.c',
+               'openrtx/src/core/dtmf.c',
+               'openrtx/src/core/devmem.c',
+               'openrtx/src/core/nvm_ab.c',
+               'openrtx/src/core/m17stations.c',
+               'openrtx/src/core/lastheard.c',
+               'openrtx/src/core/msgtemplates.c',
                'openrtx/src/core/settings.c',
                'openrtx/src/rtx/rtx.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
@@ -158,12 +166,30 @@ subdir('lib/miosix-kernel')
 ##
 ## Current git commit or tag
 ##
-r = run_command('git', 'describe', '--tags', '--dirty', '--always')
-if r.returncode() != 0
-  # it failed
+# safe.directory: the CI build runs as root inside a container on a checkout
+# owned by another user, where git refuses to read the repository otherwise
+# and the version came out empty.
+r = run_command('git', '-c', 'safe.directory=' + meson.project_source_root(),
+                'describe', '--tags', '--dirty', '--always', check : false)
+git_version_str = r.stdout().strip()
+if r.returncode() != 0 or git_version_str == ''
+  git_version_str = 'v' + meson.project_version()
 endif
-git_version  = '"'+r.stdout().strip()+'"'
+git_version  = '"' + git_version_str + '"'
 openrtx_def += {'GIT_VERSION': git_version}
+
+## Time of the built commit, German local time (CET/CEST), shown next to the
+## version in Info > Build so test builds of the same day can be told apart.
+## The test release title uses the same time. The POSIX TZ rule needs no time
+## zone database in the build container.
+r = run_command('git', '-c', 'safe.directory=' + meson.project_source_root(),
+                'log', '-1', '--date=format-local:%d.%m. %H:%M', '--format=%cd',
+                check : false, env : {'TZ': 'CET-1CEST,M3.5.0,M10.5.0/3'})
+build_time_str = r.stdout().strip()
+if r.returncode() != 0
+  build_time_str = ''
+endif
+openrtx_def += {'BUILD_TIME': '"' + build_time_str + '"'}
 
 ##
 ## --------------------- Family-dependent source files -------------------------
@@ -451,6 +477,9 @@ md3x0_def += openrtx_def + stm32f405_def
 ## TYT MD-UV380
 ##
 mduv3x0_src = ['platform/drivers/CPS/cps_io_native_MDUV3x0.c',
+               'platform/drivers/CPS/cps_rtxc_flash.c',
+               'openrtx/src/core/backup.c',
+               'openrtx/src/core/xmodem.c',
                'platform/targets/MD-UV3x0/platform.c',
                'platform/targets/MD-UV3x0/hwconfig.c',
                'platform/drivers/GPS/gps_stm32.cpp',
@@ -604,10 +633,13 @@ cs7000p_def += openrtx_def + stm32h743_def + miosix_cm7_def
 ##
 ## Baofeng DM-1701
 ##
-dm1701_src = ['platform/targets/DM-1701/platform.c',
+dm1701_src = ['openrtx/src/core/backup.c',
+              'openrtx/src/core/xmodem.c',
+              'platform/targets/DM-1701/platform.c',
               'platform/targets/DM-1701/hwconfig.c',
               'platform/drivers/keyboard/keyboard_DM1701.c',
               'platform/drivers/CPS/cps_io_native_MDUV3x0.c',
+              'platform/drivers/CPS/cps_rtxc_flash.c',
               'platform/drivers/display/HX8353_MD3x.cpp',
               'platform/drivers/backlight/backlight_MDx.c',
               'platform/drivers/chSelector/chSelector_UV3x0.c',
@@ -1226,6 +1258,22 @@ cps_test = executable('cps_test',
                       sources : unit_test_src + ['tests/unit/cps.cpp'],
                       kwargs  : unit_test_opts)
 
+bandplan_test = executable('bandplan_test',
+                           sources : unit_test_src + ['tests/unit/bandplan.cpp'],
+                           kwargs  : unit_test_opts)
+
+position_test = executable('position_test',
+                           sources : unit_test_src + ['tests/unit/position.cpp'],
+                           kwargs  : unit_test_opts)
+
+m17_gnss_test = executable('m17_gnss_test',
+                           sources : unit_test_src + ['tests/unit/M17_gnss.cpp'],
+                           kwargs  : unit_test_opts)
+
+dtmf_test = executable('dtmf_test',
+                       sources : unit_test_src + ['tests/unit/dtmf.cpp'],
+                       kwargs  : unit_test_opts)
+
 linux_inputStream_test = executable('linux_inputStream_test',
                                     sources : unit_test_src + ['tests/unit/linux_inputStream_test.cpp'],
                                     kwargs  : unit_test_opts)
@@ -1238,6 +1286,10 @@ ui_check_standby_test = executable('ui_check_standby_test',
                                     sources : unit_test_src + ['tests/unit/ui_check_standby.cpp'],
                                     kwargs  : unit_test_opts)
 
+ui_macro_keys_test = executable('ui_macro_keys_test',
+                                sources : unit_test_src + ['tests/unit/ui_macro_keys.cpp'],
+                                kwargs  : unit_test_opts)
+
 m17_packet_test = executable('m17_packet_test',
                               sources : unit_test_src + ['tests/unit/M17_packet.cpp'],
                               kwargs  : unit_test_opts)
@@ -1246,6 +1298,10 @@ m17_decoder_test = executable('m17_decoder_test',
                               sources : unit_test_src + ['tests/unit/M17_decoder.cpp'],
                               kwargs  : unit_test_opts)
 
+m17_bert_test = executable('m17_bert_test',
+                           sources : unit_test_src + ['tests/unit/M17_bert.cpp'],
+                           kwargs  : unit_test_opts)
+
 dsp_oversampling_test = executable('dsp_oversampling_test',
                                     sources : unit_test_src + ['tests/unit/dsp_oversampling.cpp'],
                                     kwargs  : unit_test_opts)
@@ -1253,6 +1309,10 @@ dsp_oversampling_test = executable('dsp_oversampling_test',
 dsp_lowpass_test = executable('dsp_lowpass_test',
                               sources : unit_test_src + ['tests/unit/dsp_lowpass.cpp'],
                               kwargs  : unit_test_opts)
+
+dsp_micfilter_test = executable('dsp_micfilter_test',
+                                 sources : unit_test_src + ['tests/unit/dsp_micfilter.cpp'],
+                                 kwargs  : unit_test_opts)
 
 dsp_dcblock_test = executable('dsp_dcblock_test',
                               sources : unit_test_src + ['tests/unit/dsp_dcblock.cpp'],
@@ -1331,6 +1391,30 @@ messages_test = executable('messages_test',
                              'c_args'   : linux_c_args + messages_test_defs,
                              'cpp_args' : linux_cpp_args + messages_test_defs})
 
+# Device memory and the two-copy store on a simulated SPI flash: the test
+# provides nvm_read(), nvm_write() and nvm_erase()
+devmem_test_defs = ['-DCONFIG_DEVMEM', '-DCONFIG_DEVMEM_ADDR=0xFA0000']
+devmem_test = executable('devmem_test',
+                         sources : ['openrtx/src/core/devmem.c',
+                                    'openrtx/src/core/nvm_ab.c',
+                                    'openrtx/src/core/crc.c',
+                                    'tests/unit/devmem.cpp'],
+                         kwargs  : unit_test_opts + {
+                           'c_args'   : linux_c_args + devmem_test_defs,
+                           'cpp_args' : linux_cpp_args + devmem_test_defs})
+
+# M17 Last Heard log on a simulated SPI flash: the test provides nvm_read(),
+# nvm_write() and nvm_erase()
+lastheard_test_defs = ['-DCONFIG_LASTHEARD_ADDR=0xFAA000']
+lastheard_test = executable('lastheard_test',
+                            sources : ['openrtx/src/core/lastheard.c',
+                                       'openrtx/src/core/datetime.c',
+                                       'openrtx/src/core/crc.c',
+                                       'tests/unit/lastheard.cpp'],
+                            kwargs  : unit_test_opts + {
+                              'c_args'   : linux_c_args + lastheard_test_defs,
+                              'cpp_args' : linux_cpp_args + lastheard_test_defs})
+
 m17_sms_test = executable('m17_sms_test',
                           sources : ['openrtx/src/core/messages.c',
                                      'tests/unit/rtx_packet_stub.cpp',
@@ -1349,11 +1433,14 @@ test('Codeplug Test',         cps_test)
 ## test('Linux InputStream Test', linux_inputStream_test)
 test('minmea conversion Test', minmea_conversion_test)
 test('UI Check Standby Test', ui_check_standby_test)
+test('UI Macro Keys Test', ui_macro_keys_test)
 test('M17 Packet Frame Test', m17_packet_test)
 test('M17 Frame Decoder Test', m17_decoder_test)
+test('M17 BERT Test', m17_bert_test)
 test('DSP Oversampling Test', dsp_oversampling_test)
 test('DSP Low Pass Decimator Test', dsp_lowpass_test)
 test('DSP DC Block Test',    dsp_dcblock_test)
+test('DSP Mic Filter Test',  dsp_micfilter_test)
 test('GFX Text Test',        gfx_text_test)
 test('S-Level Test', slevel_test)
 test('Audio Codec Test',     audio_codec_test)
@@ -1366,3 +1453,9 @@ test('M17 SMS Packet Test', m17_sms_packet_test)
 test('M17 Packet OpMode Test', m17_packet_opmode_test)
 test('Messages Test', messages_test)
 test('M17 SMS Source Test', m17_sms_test)
+test('Band Plan Repeater Shift Test', bandplan_test)
+test('Position Locator and Distance Test', position_test)
+test('M17 GNSS Meta Data Test', m17_gnss_test)
+test('DTMF Test', dtmf_test)
+test('Device Memory Power Loss Test', devmem_test)
+test('M17 Last Heard Log Test', lastheard_test)

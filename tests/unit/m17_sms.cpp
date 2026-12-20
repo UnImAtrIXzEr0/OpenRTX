@@ -207,3 +207,115 @@ TEST_CASE("m17_sms: a sent SMS loops back through the inbox", "[m17][messages]")
     CHECK(sent->status == MSG_STATUS_SENT);
     CHECK(messages_task(OPMODE_M17) == 0);
 }
+
+TEST_CASE("m17_sms: umlauts become two letters, other UTF-8 a question mark",
+          "[m17][messages]")
+{
+    setup();
+
+    struct m17Packet packet;
+    struct pktDesc desc = rxPacket(packet, "DL1ABC", "ALL",
+                                   "Gr\xC3\xBC\xC3\x9F"
+                                   "e \xC3\x84"
+                                   "rger "
+                                   "\xE2\x82\xAC"
+                                   "5");
+    REQUIRE(m17_sms_src.processRx(&desc) == 0);
+
+    const struct message *msg = messages_get(0);
+    REQUIRE(msg != nullptr);
+    CHECK(std::string(msg->body) == "Gruesse Aerger ?5");
+}
+
+TEST_CASE("m17_sms: the relay of a received message is kept", "[m17][messages]")
+{
+    setup();
+
+    struct m17Packet packet;
+    struct pktDesc desc = rxPacket(packet, "DL1ABC", "ALL", "hello");
+    strcpy(packet.via, "M17-DEU B");
+    REQUIRE(m17_sms_src.processRx(&desc) == 0);
+
+    const struct message *msg = messages_get(0);
+    REQUIRE(msg != nullptr);
+    CHECK(std::string(msg->via) == "M17-DEU B");
+}
+
+TEST_CASE("m17_sms: a message coming back from ECHO marks the sent one",
+          "[m17][messages]")
+{
+    setup();
+
+    struct message tx = txMessage("echo test");
+    strcpy(tx.recipient, "ECHO");
+    messages_send(&tx);
+    rtxStub_txDesc()->status = PKT_STATUS_DONE;
+    messages_task(OPMODE_M17);
+    REQUIRE(messages_count() == 1);
+    REQUIRE(messages_get(0)->status == MSG_STATUS_SENT);
+
+    struct m17Packet packet;
+    struct pktDesc desc = rxPacket(packet, "N0CALL", "ECHO", "echo test");
+    REQUIRE(m17_sms_src.processRx(&desc) == 0);
+
+    CHECK(messages_count() == 1);
+    CHECK(messages_get(0)->status == MSG_STATUS_ECHOED);
+}
+
+TEST_CASE("m17_sms: a packet delivered twice is filed once", "[m17][messages]")
+{
+    setup();
+
+    struct m17Packet packet;
+    struct pktDesc desc = rxPacket(packet, "W1AW", "N0CALL", "hello");
+    REQUIRE(m17_sms_src.processRx(&desc) == 0);
+    desc = rxPacket(packet, "W1AW", "N0CALL", "hello");
+    REQUIRE(m17_sms_src.processRx(&desc) == 0);
+    CHECK(messages_count() == 1);
+
+    // Another text from the same station is a new message
+    desc = rxPacket(packet, "W1AW", "N0CALL", "hello again");
+    REQUIRE(m17_sms_src.processRx(&desc) == 0);
+    CHECK(messages_count() == 2);
+}
+
+TEST_CASE("m17_sms: a second copy of an echo is dropped", "[m17][messages]")
+{
+    setup();
+
+    struct message tx = txMessage("echo twice");
+    strcpy(tx.recipient, "ECHO");
+    messages_send(&tx);
+    rtxStub_txDesc()->status = PKT_STATUS_DONE;
+    messages_task(OPMODE_M17);
+
+    struct m17Packet packet;
+    for (int i = 0; i < 2; i++) {
+        struct pktDesc desc = rxPacket(packet, "N0CALL", "ECHO", "echo twice");
+        REQUIRE(m17_sms_src.processRx(&desc) == 0);
+    }
+
+    CHECK(messages_count() == 1);
+    CHECK(messages_get(0)->status == MSG_STATUS_ECHOED);
+}
+
+TEST_CASE("m17_sms: an echo before the end of transmission stays marked",
+          "[m17][messages]")
+{
+    setup();
+
+    struct message tx = txMessage("early echo");
+    strcpy(tx.recipient, "ECHO");
+    messages_send(&tx);
+    REQUIRE(messages_get(0)->status == MSG_STATUS_SENDING);
+
+    struct m17Packet packet;
+    struct pktDesc desc = rxPacket(packet, "N0CALL", "ECHO", "early echo");
+    REQUIRE(m17_sms_src.processRx(&desc) == 0);
+    CHECK(messages_get(0)->status == MSG_STATUS_ECHOED);
+
+    rtxStub_txDesc()->status = PKT_STATUS_DONE;
+    messages_task(OPMODE_M17);
+    CHECK(messages_count() == 1);
+    CHECK(messages_get(0)->status == MSG_STATUS_ECHOED);
+}

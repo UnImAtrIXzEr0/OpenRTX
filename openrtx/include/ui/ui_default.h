@@ -9,6 +9,7 @@
 
 #include <stdbool.h>
 #include "core/state.h"
+#include "core/dtmf.h"
 #include "core/graphics.h"
 #include "interfaces/keyboard.h"
 #include <stdint.h>
@@ -26,6 +27,11 @@
 // Max number of UI events
 #define MAX_NUM_EVENTS 16
 
+// Settings > Audio, with the FM (CONFIG_DTMF) and M17 audio settings
+#if defined(CONFIG_M17) || defined(CONFIG_DTMF)
+#define CONFIG_AUDIO_MENU
+#endif
+
 enum uiScreen
 {
     MAIN_VFO = 0,
@@ -34,6 +40,8 @@ enum uiScreen
     MODE_VFO,
     MODE_MEM,
     MENU_TOP,
+    MENU_CHANNEL_SETUP,
+    MENU_LAST_HEARD,
     MENU_BANK,
     MENU_CHANNEL,
     MENU_CONTACTS,
@@ -51,12 +59,18 @@ enum uiScreen
     SETTINGS_RADIO,
     SETTINGS_M17,
     SETTINGS_FM,
+    SETTINGS_AUDIO,
+    SETTINGS_AUDIO_MIC,
+    SETTINGS_AUDIO_SPK,
     SETTINGS_ACCESSIBILITY,
     SETTINGS_RESET2DEFAULTS,
     LOW_BAT,
     MESSAGES_LIST,
     MESSAGES_DETAIL,
     MESSAGES_COMPOSE,
+    MESSAGES_TEMPLATES,
+    MENU_DEVMEM_SAVE,
+    MENU_TEST_PAGE,
 };
 
 enum SetRxTx
@@ -67,16 +81,25 @@ enum SetRxTx
 
 // This enum is needed to have item numbers that match
 // menu elements even if some elements may be missing (GPS)
+// Frequently used entries come first, rarely used ones last.
 enum menuItems
 {
-    M_BANK = 0,
+    M_CHANNEL_SETUP = 0,
+    M_SCAN,
     M_CHANNEL,
-    M_CONTACTS,
-#ifdef CONFIG_GPS
-    M_GPS,
+    M_BANK,
+#ifdef CONFIG_DEVMEM
+    M_SAVE_MEM,
 #endif
+#ifdef CONFIG_M17
+    M_LAST_HEARD,
+#endif
+    M_CONTACTS,
 #ifdef CONFIG_MESSAGES
     M_MESSAGES,
+#endif
+#ifdef CONFIG_GPS
+    M_GPS,
 #endif
     M_SETTINGS,
     M_INFO,
@@ -86,18 +109,27 @@ enum menuItems
 enum settingsItems
 {
     S_DISPLAY = 0,
-#ifdef CONFIG_RTC
-    S_TIMEDATE,
+    S_RADIO,
+#ifdef CONFIG_AUDIO_MENU
+    S_AUDIO,
+#endif
+#ifdef CONFIG_M17
+    S_M17,
+#endif
+#ifdef CONFIG_DTMF
+    S_FM,
 #endif
 #ifdef CONFIG_GPS
     S_GPS,
 #endif
-    S_RADIO,
-#ifdef CONFIG_M17
-    S_M17,
+#ifdef CONFIG_RTC
+    S_TIMEDATE,
 #endif
-    S_FM,
     S_ACCESSIBILITY,
+// Backup & Restore runs from qRTX over USB; the menu entry is optional
+#ifdef CONFIG_EFLASH_BACKUP_MENU
+    S_BACKUP_RESTORE,
+#endif
     S_RESET2DEFAULTS,
 };
 
@@ -111,11 +143,13 @@ enum displayItems
 {
 #ifdef CONFIG_SCREEN_BRIGHTNESS
     D_BRIGHTNESS = 0,
+    D_STANDBY,
 #endif
 #ifdef CONFIG_SCREEN_CONTRAST
     D_CONTRAST,
 #endif
     D_TIMER,
+    D_STANDBY_LED,
     D_BATTERY
 };
 
@@ -125,38 +159,110 @@ enum settingsGPSItems
     G_ENABLED = 0,
 #ifdef CONFIG_RTC
     G_SET_TIME,
-    G_TIMEZONE
 #endif
 };
 #endif
 
 enum settingsAccessibilityItems
 {
-    A_MACRO_LATCH = 0,
-    A_LEVEL,
+    A_LEVEL = 0,
     A_PHONETIC,
+    A_MACRO_LATCH,
 };
 
 enum settingsRadioItems
 {
-    R_OFFSET,
-    R_DIRECTION,
-    R_STEP,
+    R_STEP = 0,
+    R_AUTO_SHIFT,
+    R_TX_TIMEOUT,
+#ifdef CONFIG_CTCSS_TAIL
+    R_CTCSS_TAIL,
+#endif
+};
+
+/*
+ * Settings of the channel in use (VFO or memory). Entries which do not apply
+ * to the current mode are shown greyed out.
+ */
+enum channelSetupItems
+{
+    CH_MODE = 0,
+    CH_POWER,
+    CH_SQUELCH,
+    CH_OFFSET,
+    CH_REVERSE,
+    CH_TONE_MODE,
+    CH_RX_TONE,
+    CH_TX_TONE,
+    CH_BANDWIDTH,
+#ifdef CONFIG_M17
+    CH_M17_CAN,
+#endif
 };
 
 enum settingsM17Items
 {
     M17_CALLSIGN = 0,
+    M17_LOCATOR,
+    M17_SEND_LOCATOR,
     M17_METATEXT,
-    M17_CAN,
-    M17_CAN_RX
+    M17_CAN_RX,
 };
 
+#ifdef CONFIG_DTMF
 enum settingsFMItems
 {
-    CTCSS_Tone,
-    CTCSS_Enabled
+    FM_DTMF_MEM1 = 0,
+    FM_DTMF_MEM2,
+    FM_DTMF_MEM3,
+    FM_DTMF_MEM4,
 };
+#endif
+
+#ifdef CONFIG_AUDIO_MENU
+/*
+ * Settings > Audio: microphone (TX) and speaker (RX) settings. FM entries
+ * exist on radios with the FM settings (CONFIG_DTMF), M17 entries with M17.
+ */
+enum settingsAudioItems
+{
+    AU_MIC = 0,
+    AU_SPEAKER,
+};
+
+enum settingsAudioMicItems
+{
+#ifdef CONFIG_DTMF
+    AM_GAIN_NFM,
+    AM_GAIN_FM,
+#endif
+#ifdef CONFIG_M17
+    AM_GAIN_M17,
+    AM_FILTER_M17,
+    AM_BASS_M17,
+    AM_TREBLE_M17,
+#endif
+#ifdef CONFIG_DTMF
+    AM_PREEMPH,
+    AM_COMPRESSOR,
+    AM_COMP_POINT,
+    AM_AGC,
+    AM_AGC_LEVEL,
+#endif
+};
+
+enum settingsAudioSpeakerItems
+{
+#ifdef CONFIG_M17
+    AS_LEVEL_M17,
+    AS_BASS_M17,
+    AS_TREBLE_M17,
+#endif
+#ifdef CONFIG_DTMF
+    AS_DEEMPH,
+#endif
+};
+#endif
 
 /**
  * Struct containing a set of positions and sizes that get
@@ -235,7 +341,18 @@ typedef struct ui_state_t
     char new_time_buf[9];
 #endif
     char new_callsign[10];
-    freq_t new_offset;
+#ifdef CONFIG_DTMF
+    // DTMF sequence being edited and last received DTMF digits shown
+    char new_dtmf[DTMF_SEQ_LEN + 1];
+    char dtmf_rx_shown[17];
+    long long dtmf_rx_tick;
+#endif
+#ifdef CONFIG_DEVMEM
+    // Name of the channel being saved to the device memory
+    char new_mem_name[17];
+#endif
+    freq_t new_offset;          // Offset being typed, in kHz
+    bool   new_offset_neg;      // Direction of the offset being typed
     // Which state to return to when we exit menu
     uint8_t last_main_state;
 #if defined(CONFIG_UI_NO_KEYBOARD)
@@ -261,12 +378,22 @@ typedef struct ui_state_t
     // Compose draft, MSG_BODY_MAX_LEN bytes on the heap rather than paid
     // for statically: allocated when the compose screen is entered and
     // freed when it is left, so it is non-NULL exactly while ui_screen ==
-    // MESSAGES_COMPOSE.
+    // MESSAGES_COMPOSE, or a screen opened from it (compose_picking).
     char *compose_body;
     uint8_t compose_focus;
     bool compose_editing;
     bool compose_body_editing;
     bool compose_is_reply;
+    // A screen opened from compose (recipient from Destinations, template
+    // list) is up: it returns to compose, which keeps its draft.
+    bool compose_picking;
+    uint8_t template_selected;
+    // Action menu over compose or the message view (0 = none) and the
+    // highlighted action in it
+    uint8_t msg_popup;
+    uint8_t msg_popup_sel;
+    // Newest received message whose arrival notice was dismissed
+    uint32_t msg_notice_dismissed;
 }
 ui_state_t;
 
@@ -278,7 +405,16 @@ extern const char *settings_items[];
 extern const char *display_items[];
 extern const char *settings_gps_items[];
 extern const char *settings_radio_items[];
+extern const char *channel_setup_items[];
 extern const char *settings_m17_items[];
+#ifdef CONFIG_AUDIO_MENU
+extern const char *settings_audio_items[];
+extern const char *settings_audio_mic_items[];
+extern const char *settings_audio_spk_items[];
+extern const uint8_t settings_audio_num;
+extern const uint8_t settings_audio_mic_num;
+extern const uint8_t settings_audio_spk_num;
+#endif
 extern const char *settings_fm_items[];
 extern const char * settings_accessibility_items[];
 extern const char *backup_restore_items[];
@@ -289,11 +425,43 @@ extern const uint8_t settings_num;
 extern const uint8_t display_num;
 extern const uint8_t settings_gps_num;
 extern const uint8_t settings_radio_num;
+extern const uint8_t channel_setup_num;
 extern const uint8_t settings_m17_num;
 extern const uint8_t settings_fm_num;
 extern const uint8_t settings_accessibility_num;
 extern const uint8_t backup_restore_num;
 extern const uint8_t info_num;
+extern const char *test_page_items[];
+
+// Entries of Info > Test Page, in the order of test_page_items
+enum testPageItems
+{
+    TP_TEST_SIGNAL = 0,
+    TP_RSSI,
+#ifdef CONFIG_RSSI_MEASURE
+    TP_RSSI_RAW,        // Right under the RSSI: the values that jitter
+    TP_NOISE_RAW,
+#endif
+    TP_SMETER,
+    TP_SQUELCH,
+    TP_CTCSS,
+#ifdef CONFIG_M17
+    TP_M17_SYNC,
+    TP_M17_BER,
+    TP_M17_FRAMES,
+    TP_M17_BERT,
+#endif
+#ifdef CONFIG_RSSI_MEASURE
+    TP_PLL,
+#endif
+    TP_BATTERY,
+#ifdef CONFIG_MCU_TEMP
+    TP_MCU_TEMP,
+#endif
+    TP_VOLUME,
+    TP_UPTIME
+};
+extern const uint8_t test_page_num;
 extern const uint8_t author_num;
 extern const color_t color_black;
 extern const color_t color_grey;

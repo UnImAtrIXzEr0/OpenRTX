@@ -168,7 +168,15 @@ void AT1846S::setOpMode(const AT1846S_OpMode mode)
     }
     else
     {
-        // FM mode
+        // FM mode. DMR mode overwrites these registers, restore the values
+        // written by init() so FM works the same whether or not DMR/M17 mode
+        // was used before.
+        i2c_writeReg16(0x33, 0x44A5);
+        i2c_writeReg16(0x41, 0x4122);   // voice_gain_tx 0x22
+        i2c_writeReg16(0x42, 0x1052);
+        i2c_writeReg16(0x43, 0x0100);
+        i2c_writeReg16(0x44, 0x07FF);   // gain_tx 0x7, RX DAC and voice gain
+        maskSetRegister(0x3A, 0x7000, 0x4000);   // TX voice from microphone
         i2c_writeReg16(0x58, 0x9C05);   // Bit 0  = 1: CTCSS LPF badwidth to 250Hz
                                         // Bit 3  = 0: enable CTCSS HPF
                                         // Bit 4  = 0: enable CTCSS LPF

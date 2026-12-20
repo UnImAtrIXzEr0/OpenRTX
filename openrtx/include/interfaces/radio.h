@@ -58,6 +58,59 @@ void radio_setOpmode(const enum opmode mode);
 bool radio_checkRxDigitalSquelch();
 
 /**
+ * Read a DTMF digit decoded during FM reception. Only available on targets
+ * defining CONFIG_DTMF.
+ *
+ * @return the DTMF character ('0'-'9', 'A'-'D', '*', '#') or 0 if no new
+ * digit has been decoded since the last call.
+ */
+char radio_readRxDtmf();
+
+/**
+ * CTCSS squelch tail elimination, only on targets defining CONFIG_CTCSS_TAIL.
+ * Shift the phase of the transmitted CTCSS tone, to be called right before
+ * transmission ends.
+ *
+ * @param shift: phase shift, see enum ctcssTail.
+ */
+void radio_startTxTail(const uint8_t shift);
+
+/**
+ * CTCSS squelch tail elimination, only on targets defining CONFIG_CTCSS_TAIL.
+ *
+ * @return true if a phase shift of the received CTCSS tone is detected.
+ */
+bool radio_checkRxTail();
+
+/**
+ * FM TX mic level, only on targets defining CONFIG_FM_MIC_LEVEL: the level
+ * of the audio entering the modulator, in dB below full scale (0 = maximum),
+ * down to -90. Returns -90 when not transmitting.
+ *
+ * @return mic level in dB.
+ */
+int8_t radio_getMicLevelDb();
+
+/**
+ * Raw RSSI and noise values of the last RSSI reading, only on targets
+ * defining CONFIG_RSSI_MEASURE. Both are in 1 dB steps, without a fixed
+ * reference: they are shown to calibrate the RSSI against a signal of known
+ * level. Does not access the radio, so it can be called from any thread.
+ *
+ * @param rssi: raw RSSI value.
+ * @param noise: raw noise value.
+ */
+void radio_getRssiNoiseRaw(uint8_t *rssi, uint8_t *noise);
+
+/**
+ * PLL lock state at the last RSSI reading (in RX), only on targets defining
+ * CONFIG_RSSI_MEASURE. Does not access the radio.
+ *
+ * @return true if the PLL was locked.
+ */
+bool radio_pllLocked();
+
+/**
  * Enable AF output towards the speakers.
  */
 void radio_enableAfOutput();

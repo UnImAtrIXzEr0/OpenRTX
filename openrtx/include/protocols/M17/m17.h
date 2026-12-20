@@ -41,6 +41,7 @@
 struct m17Packet {
     char src[10];
     char dst[10];
+    char via[10]; /**< RX only: reflector named by the relay, or empty. */
     uint8_t payload[M17_MAX_PACKET_DATA];
 } __attribute__((packed));
 

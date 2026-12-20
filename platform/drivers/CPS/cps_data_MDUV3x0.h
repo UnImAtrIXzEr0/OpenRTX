@@ -139,4 +139,20 @@ typedef struct
 }
 __attribute__((packed)) mduv3x0Contact_t;
 
+/*
+ * OpenRTX extensions to the vendor codeplug, written by qdmr when the radio
+ * is programmed as "MD-UV390 (OpenRTX)". The stock firmware never uses these
+ * values, so they cannot clash with an existing codeplug.
+ *
+ * - A channel with channel_mode == MDUV3X0_CHANNEL_MODE_M17 is an M17 channel.
+ *   Its colorcode field holds the M17 Channel Access Number (0-15) and its
+ *   contact_name_index points to an M17 contact used as default destination
+ *   (0 means broadcast).
+ * - A contact with type == MDUV3X0_CONTACT_TYPE_M17 is an M17 contact. Its
+ *   name holds the M17 destination address (up to 9 characters, e.g.
+ *   "M17-DEU B", "UNLINK"); its DMR ID is unused.
+ */
+#define MDUV3X0_CHANNEL_MODE_M17   3
+#define MDUV3X0_CONTACT_TYPE_M17   0x10
+
 #endif /* NVMDATA_MDUV3x0_H */
