@@ -27,8 +27,8 @@ extern "C" {
  * power and the host can set at most 1 W.
  *
  * A transmission requested by the host ends:
- *  - after the time given with "ORTX-TEST TX <s>", at most USB_TEST_TX_MAX_S;
- *  - on "ORTX-TEST STOP" or "ORTX-TEST OFF";
+ *  - after the time given with "ORTX-TEST tx <s>", at most USB_TEST_TX_MAX_S;
+ *  - on "ORTX-TEST stop" or "ORTX-TEST off";
  *  - when the host sends no command for USB_TEST_KEEPALIVE_MS (every
  *    "ORTX-TEST ..." and "ORTX-STAT" counts);
  *  - on any key press or the PTT on the radio;
@@ -46,6 +46,14 @@ extern "C" {
 #ifdef CONFIG_USB_TEST
 
 /**
+ * Commands, all lower case: the host must never send an upper case 'C', which
+ * a firmware waiting in its XMODEM backup menu takes as a CRC request:
+ *   on | state | off | ping | stop | freq <Hz> | mode nfm|fm|m17 |
+ *   power <mW> | ctcss <0 or Hz * 10> | sig <name> | tx <s>
+ * with the signal names off, fm_1k, fm_2tone, fm_carrier, m17_cal, m17_mute,
+ * m17_outer, m17_inner, m17_bert. Replies are "OK <command> [value]" or
+ * "ERR NOT ON|SYNTAX|VALUE|BUSY|INHIBIT".
+ *
  * Handle a "ORTX-TEST" command. Called by the USB command parser in the main
  * thread.
  *

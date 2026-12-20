@@ -59,15 +59,15 @@ struct testSignalName {
 };
 
 static const struct testSignalName sigNames[] = {
-    { "OFF", TEST_OFF },
-    { "FM_1K", TEST_FM_1K },
-    { "FM_2TONE", TEST_FM_2TONE },
-    { "FM_CARRIER", TEST_FM_CARRIER },
-    { "M17_CAL", TEST_M17_CAL },
-    { "M17_MUTE", TEST_M17_MUTE },
-    { "M17_OUTER", TEST_M17_OUTER },
-    { "M17_INNER", TEST_M17_INNER },
-    { "M17_BERT", TEST_M17_BERT },
+    { "off", TEST_OFF },
+    { "fm_1k", TEST_FM_1K },
+    { "fm_2tone", TEST_FM_2TONE },
+    { "fm_carrier", TEST_FM_CARRIER },
+    { "m17_cal", TEST_M17_CAL },
+    { "m17_mute", TEST_M17_MUTE },
+    { "m17_outer", TEST_M17_OUTER },
+    { "m17_inner", TEST_M17_INNER },
+    { "m17_bert", TEST_M17_BERT },
 };
 
 // Transmit power levels, in mW, as in the UI
@@ -148,9 +148,9 @@ static uint32_t nearestPower(const uint32_t mw)
 static const char *modeName(const uint8_t mode, const uint8_t bandwidth)
 {
     if (mode == OPMODE_M17)
-        return "M17";
+        return "m17";
 
-    return (bandwidth == BW_25) ? "FM" : "NFM";
+    return (bandwidth == BW_25) ? "fm" : "nfm";
 }
 
 static const char *signalName(const uint8_t signal)
@@ -192,12 +192,12 @@ static void endTest(const enum stopReason reason)
 static void cmdOn(char *reply, size_t len)
 {
     if (testState == TEST_STATE_ON) {
-        snprintf(reply, len, "OK ON");
+        snprintf(reply, len, "OK on");
         return;
     }
 
     if (testState == TEST_STATE_ASK) {
-        snprintf(reply, len, "OK ASK");
+        snprintf(reply, len, "OK ask");
         return;
     }
 
@@ -205,26 +205,26 @@ static void cmdOn(char *reply, size_t len)
     if (confirmed) {
         testState = TEST_STATE_ON;
         dirty = true;
-        snprintf(reply, len, "OK ON");
+        snprintf(reply, len, "OK on");
         return;
     }
 
     testState = TEST_STATE_ASK;
     askTime = getTick();
-    snprintf(reply, len, "OK ASK");
+    snprintf(reply, len, "OK ask");
 }
 
 static void cmdState(char *reply, size_t len)
 {
-    const char *s = "OFF";
+    const char *s = "off";
     if (testState == TEST_STATE_ON)
-        s = "ON";
+        s = "on";
     else if (testState == TEST_STATE_ASK)
-        s = "ASK";
+        s = "ask";
     else if (denied)
-        s = "DENIED";
+        s = "denied";
 
-    snprintf(reply, len, "OK STATE %s", s);
+    snprintf(reply, len, "OK state %s", s);
 }
 
 static void cmdFreq(const char *arg, char *reply, size_t len)
@@ -238,20 +238,20 @@ static void cmdFreq(const char *arg, char *reply, size_t len)
 
     values.freq = hz;
     dirty = true;
-    snprintf(reply, len, "OK FREQ %lu", hz);
+    snprintf(reply, len, "OK freq %lu", hz);
 }
 
 static void cmdMode(const char *arg, char *reply, size_t len)
 {
-    if (strcmp(arg, "NFM") == 0) {
+    if (strcmp(arg, "nfm") == 0) {
         values.mode = OPMODE_FM;
         values.bandwidth = BW_12_5;
-    } else if (strcmp(arg, "FM") == 0) {
+    } else if (strcmp(arg, "fm") == 0) {
         values.mode = OPMODE_FM;
         values.bandwidth = BW_25;
     }
 #ifdef CONFIG_M17
-    else if (strcmp(arg, "M17") == 0) {
+    else if (strcmp(arg, "m17") == 0) {
         values.mode = OPMODE_M17;
         values.bandwidth = BW_12_5;
     }
@@ -262,7 +262,7 @@ static void cmdMode(const char *arg, char *reply, size_t len)
     }
 
     dirty = true;
-    snprintf(reply, len, "OK MODE %s", arg);
+    snprintf(reply, len, "OK mode %s", arg);
 }
 
 static void cmdPower(const char *arg, char *reply, size_t len)
@@ -277,7 +277,7 @@ static void cmdPower(const char *arg, char *reply, size_t len)
 
     values.power = nearestPower(mw);
     dirty = true;
-    snprintf(reply, len, "OK POWER %lu", (unsigned long)values.power);
+    snprintf(reply, len, "OK power %lu", (unsigned long)values.power);
 }
 
 static void cmdCtcss(const char *arg, char *reply, size_t len)
@@ -292,7 +292,7 @@ static void cmdCtcss(const char *arg, char *reply, size_t len)
     if (tone == 0) {
         values.toneEn = 0;
         dirty = true;
-        snprintf(reply, len, "OK CTCSS 0");
+        snprintf(reply, len, "OK ctcss 0");
         return;
     }
 
@@ -301,7 +301,7 @@ static void cmdCtcss(const char *arg, char *reply, size_t len)
             values.toneIdx = i;
             values.toneEn = 1;
             dirty = true;
-            snprintf(reply, len, "OK CTCSS %lu", tone);
+            snprintf(reply, len, "OK ctcss %lu", tone);
             return;
         }
     }
@@ -326,7 +326,7 @@ static void cmdSig(const char *arg, char *reply, size_t len)
 #endif
         values.signal = signal;
         dirty = true;
-        snprintf(reply, len, "OK SIG %s", arg);
+        snprintf(reply, len, "OK sig %s", arg);
         return;
     }
 
@@ -350,14 +350,14 @@ static void cmdTx(const char *arg, char *reply, size_t len)
 
     // Read without the state mutex: both flags are written by the UI thread
     if (state.txTimeout || platform_getPttStatus()) {
-        snprintf(reply, len, "ERR LOCKOUT");
+        snprintf(reply, len, "ERR INHIBIT");
         return;
     }
 
     txSec = sec;
     txState = TX_REQUESTED;
     lastStop = STOP_NONE;
-    snprintf(reply, len, "OK TX %lu", sec);
+    snprintf(reply, len, "OK tx %lu", sec);
 }
 
 void usbTest_command(const char *arg, char *reply, size_t len)
@@ -365,31 +365,31 @@ void usbTest_command(const char *arg, char *reply, size_t len)
     pthread_mutex_lock(&testMutex);
     lastCmd = getTick();
 
-    if (strcmp(arg, "ON") == 0) {
+    if (strcmp(arg, "on") == 0) {
         cmdOn(reply, len);
-    } else if (strcmp(arg, "STATE") == 0) {
+    } else if (strcmp(arg, "state") == 0) {
         cmdState(reply, len);
-    } else if (strcmp(arg, "PING") == 0) {
-        snprintf(reply, len, "OK PING");
-    } else if (strcmp(arg, "OFF") == 0) {
+    } else if (strcmp(arg, "ping") == 0) {
+        snprintf(reply, len, "OK ping");
+    } else if (strcmp(arg, "off") == 0) {
         endTest(STOP_OFF);
-        snprintf(reply, len, "OK OFF");
+        snprintf(reply, len, "OK off");
     } else if (testState != TEST_STATE_ON) {
         snprintf(reply, len, "ERR NOT ON");
-    } else if (strcmp(arg, "STOP") == 0) {
+    } else if (strcmp(arg, "stop") == 0) {
         stopTx(STOP_CMD);
-        snprintf(reply, len, "OK STOP");
-    } else if (strncmp(arg, "FREQ ", 5) == 0) {
+        snprintf(reply, len, "OK stop");
+    } else if (strncmp(arg, "freq ", 5) == 0) {
         cmdFreq(arg + 5, reply, len);
-    } else if (strncmp(arg, "MODE ", 5) == 0) {
+    } else if (strncmp(arg, "mode ", 5) == 0) {
         cmdMode(arg + 5, reply, len);
-    } else if (strncmp(arg, "POWER ", 6) == 0) {
+    } else if (strncmp(arg, "power ", 6) == 0) {
         cmdPower(arg + 6, reply, len);
-    } else if (strncmp(arg, "CTCSS ", 6) == 0) {
+    } else if (strncmp(arg, "ctcss ", 6) == 0) {
         cmdCtcss(arg + 6, reply, len);
-    } else if (strncmp(arg, "SIG ", 4) == 0) {
+    } else if (strncmp(arg, "sig ", 4) == 0) {
         cmdSig(arg + 4, reply, len);
-    } else if (strncmp(arg, "TX ", 3) == 0) {
+    } else if (strncmp(arg, "tx ", 3) == 0) {
         cmdTx(arg + 3, reply, len);
     } else {
         snprintf(reply, len, "ERR SYNTAX");

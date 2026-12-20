@@ -111,7 +111,7 @@ static void run(long long ms, long long pingMs = 0)
     while (now < end) {
         now += 5;
         if ((pingMs != 0) && (now >= nextPing)) {
-            cmd("PING");
+            cmd("ping");
             nextPing = now + pingMs;
         }
 
@@ -126,7 +126,7 @@ static void run(long long ms, long long pingMs = 0)
  */
 static void startOn()
 {
-    cmd("OFF");
+    cmd("off");
     run(10);
     std::memset(&rtxStatus, 0, sizeof(rtxStatus));
     rtxStatus.opMode = OPMODE_FM;
@@ -139,8 +139,8 @@ static void startOn()
     state.txTimeout = false;
     state.testSignal = TEST_OFF;
 
-    std::string r = cmd("ON");
-    if (r == "OK ASK")
+    std::string r = cmd("on");
+    if (r == "OK ask")
         usbTest_answer(true);
 
     run(10);
@@ -152,27 +152,27 @@ TEST_CASE("USB test mode needs a confirmation once", "[usbtest]")
     // Fresh power-on, whatever test ran before
     usbTest_shutdown();
 
-    REQUIRE(cmd("FREQ 145500000") == "ERR NOT ON");
-    REQUIRE(cmd("ON") == "OK ASK");
+    REQUIRE(cmd("freq 145500000") == "ERR NOT ON");
+    REQUIRE(cmd("on") == "OK ask");
     REQUIRE(usbTest_asking());
-    REQUIRE(cmd("STATE") == "OK STATE ASK");
+    REQUIRE(cmd("state") == "OK state ask");
 
     usbTest_answer(false);
-    REQUIRE(cmd("STATE") == "OK STATE DENIED");
+    REQUIRE(cmd("state") == "OK state denied");
     REQUIRE(usbTest_active() == false);
 
-    REQUIRE(cmd("ON") == "OK ASK");
+    REQUIRE(cmd("on") == "OK ask");
     run(USB_TEST_ASK_TIMEOUT_MS + 100, 1000);
-    REQUIRE(cmd("STATE") == "OK STATE DENIED");
+    REQUIRE(cmd("state") == "OK state denied");
 
-    REQUIRE(cmd("ON") == "OK ASK");
+    REQUIRE(cmd("on") == "OK ask");
     usbTest_answer(true);
-    REQUIRE(cmd("STATE") == "OK STATE ON");
-    REQUIRE(cmd("OFF") == "OK OFF");
+    REQUIRE(cmd("state") == "OK state on");
+    REQUIRE(cmd("off") == "OK off");
 
     // Asked only once until the next power-on
-    REQUIRE(cmd("ON") == "OK ON");
-    cmd("OFF");
+    REQUIRE(cmd("on") == "OK on");
+    cmd("off");
 }
 
 TEST_CASE("USB test mode checks the values", "[usbtest]")
@@ -183,23 +183,26 @@ TEST_CASE("USB test mode checks the values", "[usbtest]")
     REQUIRE(state.channel.power == 100);
     REQUIRE(state.channel.rx_only == 0);
 
-    REQUIRE(cmd("FREQ 433500000") == "OK FREQ 433500000");
-    REQUIRE(cmd("FREQ 300000000") == "ERR VALUE");
-    REQUIRE(cmd("FREQ 4335x") == "ERR VALUE");
-    REQUIRE(cmd("MODE NFM") == "OK MODE NFM");
-    REQUIRE(cmd("MODE FM") == "OK MODE FM");
-    REQUIRE(cmd("MODE DMR") == "ERR VALUE");
-    REQUIRE(cmd("POWER 500") == "OK POWER 500");
-    REQUIRE(cmd("POWER 900") == "OK POWER 1000");
-    REQUIRE(cmd("POWER 2500") == "ERR VALUE");
-    REQUIRE(cmd("POWER 0") == "ERR VALUE");
-    REQUIRE(cmd("CTCSS 670") == "OK CTCSS 670");
-    REQUIRE(cmd("CTCSS 671") == "ERR VALUE");
-    REQUIRE(cmd("SIG FM_1K") == "OK SIG FM_1K");
-    REQUIRE(cmd("SIG NOISE") == "ERR VALUE");
-    REQUIRE(cmd("TX 31") == "ERR VALUE");
-    REQUIRE(cmd("TX 0") == "ERR VALUE");
-    REQUIRE(cmd("JUMP") == "ERR SYNTAX");
+    REQUIRE(cmd("freq 433500000") == "OK freq 433500000");
+    REQUIRE(cmd("freq 300000000") == "ERR VALUE");
+    REQUIRE(cmd("freq 4335x") == "ERR VALUE");
+    REQUIRE(cmd("mode nfm") == "OK mode nfm");
+    REQUIRE(cmd("mode fm") == "OK mode fm");
+    REQUIRE(cmd("mode dmr") == "ERR VALUE");
+    REQUIRE(cmd("power 500") == "OK power 500");
+    REQUIRE(cmd("power 900") == "OK power 1000");
+    REQUIRE(cmd("power 2500") == "ERR VALUE");
+    REQUIRE(cmd("power 0") == "ERR VALUE");
+    REQUIRE(cmd("ctcss 670") == "OK ctcss 670");
+    REQUIRE(cmd("ctcss 671") == "ERR VALUE");
+    // Upper case is refused: a host must never send a 'C'
+    REQUIRE(cmd("CTCSS 670") == "ERR SYNTAX");
+    REQUIRE(cmd("sig FM_1K") == "ERR VALUE");
+    REQUIRE(cmd("sig fm_1k") == "OK sig fm_1k");
+    REQUIRE(cmd("sig noise") == "ERR VALUE");
+    REQUIRE(cmd("tx 31") == "ERR VALUE");
+    REQUIRE(cmd("tx 0") == "ERR VALUE");
+    REQUIRE(cmd("jump") == "ERR SYNTAX");
 
     run(10);
     REQUIRE(state.channel.rx_frequency == 433500000);
@@ -210,14 +213,14 @@ TEST_CASE("USB test mode checks the values", "[usbtest]")
     REQUIRE(state.channel.fm.txTone == 0);
     REQUIRE(state.testSignal == TEST_FM_1K);
 
-    cmd("OFF");
+    cmd("off");
     run(10);
 }
 
 TEST_CASE("USB test transmission ends on its time limit", "[usbtest]")
 {
     startOn();
-    REQUIRE(cmd("TX 2") == "OK TX 2");
+    REQUIRE(cmd("tx 2") == "OK tx 2");
     run(200, 500);
     REQUIRE(hostPtt);
     REQUIRE(stat().find("mic_pk=-12") != std::string::npos);
@@ -226,13 +229,13 @@ TEST_CASE("USB test transmission ends on its time limit", "[usbtest]")
     run(300, 500);
     REQUIRE(hostPtt == false);
     REQUIRE(stat().find("stop=time") != std::string::npos);
-    cmd("OFF");
+    cmd("off");
 }
 
 TEST_CASE("USB test transmission ends without keepalive", "[usbtest]")
 {
     startOn();
-    REQUIRE(cmd("TX 30") == "OK TX 30");
+    REQUIRE(cmd("tx 30") == "OK tx 30");
     run(USB_TEST_KEEPALIVE_MS - 100);
     REQUIRE(hostPtt);
     run(200);
@@ -242,13 +245,13 @@ TEST_CASE("USB test transmission ends without keepalive", "[usbtest]")
     // A stopped transmission never restarts by itself
     run(1000, 500);
     REQUIRE(hostPtt == false);
-    cmd("OFF");
+    cmd("off");
 }
 
 TEST_CASE("USB test transmission ends on a key, the PTT or STOP", "[usbtest]")
 {
     startOn();
-    cmd("TX 10");
+    cmd("tx 10");
     run(500, 500);
     REQUIRE(hostPtt);
     usbTest_uiTask(true);
@@ -256,7 +259,7 @@ TEST_CASE("USB test transmission ends on a key, the PTT or STOP", "[usbtest]")
     REQUIRE(hostPtt == false);
     REQUIRE(stat().find("stop=key") != std::string::npos);
 
-    cmd("TX 10");
+    cmd("tx 10");
     run(500, 500);
     REQUIRE(hostPtt);
     ptt = true;
@@ -265,13 +268,13 @@ TEST_CASE("USB test transmission ends on a key, the PTT or STOP", "[usbtest]")
     REQUIRE(hostPtt == false);
     REQUIRE(stat().find("stop=key") != std::string::npos);
 
-    cmd("TX 10");
+    cmd("tx 10");
     run(500, 500);
-    REQUIRE(cmd("STOP") == "OK STOP");
+    REQUIRE(cmd("stop") == "OK stop");
     REQUIRE(hostPtt == false);
     REQUIRE(stat().find("stop=cmd") != std::string::npos);
 
-    cmd("TX 10");
+    cmd("tx 10");
     run(500, 500);
     rtxStatus.txDisable = 1;
     run(10, 500);
@@ -281,21 +284,21 @@ TEST_CASE("USB test transmission ends on a key, the PTT or STOP", "[usbtest]")
 
     // No transmission while the radio's own time limit blocks it
     state.txTimeout = true;
-    REQUIRE(cmd("TX 10") == "ERR LOCKOUT");
+    REQUIRE(cmd("tx 10") == "ERR INHIBIT");
     state.txTimeout = false;
-    cmd("OFF");
+    cmd("off");
 }
 
 TEST_CASE("USB test mode restores the radio state", "[usbtest]")
 {
     startOn();
-    cmd("FREQ 433500000");
-    cmd("SIG FM_2TONE");
-    cmd("TX 5");
+    cmd("freq 433500000");
+    cmd("sig fm_2tone");
+    cmd("tx 5");
     run(500, 500);
     REQUIRE(hostPtt);
 
-    REQUIRE(cmd("OFF") == "OK OFF");
+    REQUIRE(cmd("off") == "OK off");
     REQUIRE(hostPtt == false);
     run(10);
     REQUIRE(state.channel.rx_frequency == 145500000);
@@ -305,14 +308,14 @@ TEST_CASE("USB test mode restores the radio state", "[usbtest]")
 
     // Ends by itself without commands, also at power-off
     startOn();
-    cmd("FREQ 433500000");
+    cmd("freq 433500000");
     run(10);
     run(USB_TEST_IDLE_MS + 100);
     REQUIRE(usbTest_active() == false);
     REQUIRE(state.channel.rx_frequency == 145500000);
 
     startOn();
-    cmd("FREQ 433500000");
+    cmd("freq 433500000");
     run(10);
     usbTest_shutdown();
     REQUIRE(state.channel.rx_frequency == 145500000);
