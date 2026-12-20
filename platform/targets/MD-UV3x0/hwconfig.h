@@ -114,6 +114,12 @@ extern const struct Adc adc1;
 /* FM test signals from the AT1846S tone generator (Info > Test Page) */
 #define CONFIG_FM_TEST_SIGNALS
 
+/*
+ * Test mode for a test bench on a PC ("ORTX-TEST" over USB, core/usb_test.h):
+ * frequency, mode, power, test signal and transmissions of limited length.
+ */
+#define CONFIG_USB_TEST
+
 /* Channels saved on the radio: 64 slots in 3 flash sectors from this address,
  * at the end of the (unused) DMR user database area */
 #define CONFIG_DEVMEM

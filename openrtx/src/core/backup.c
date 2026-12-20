@@ -23,6 +23,7 @@
 #include "core/voicePrompts.h"
 #include "interfaces/delays.h"
 #include "core/vfo.h"
+#include "core/usb_test.h"
 #if defined(BOOTLOADER_ENTRY)
 #include "stm32f4xx.h"
 #endif
@@ -447,6 +448,8 @@ void eflash_restore()
  *       confirmation on the radio
  *  BATT "ORTX-BATT" reports the battery voltage and charge
  *  STAT "ORTX-STAT" reports the live values of the test page in one line
+ *  TEST "ORTX-TEST ..." test mode for a test bench: frequency, mode, power,
+ *       test signal and limited transmissions (core/usb_test.h)
  *  HEARD the M17 Last Heard log is kept in the flash at CONFIG_LASTHEARD_ADDR
  *       (core/lastheard.h), readable with RANGE
  */
@@ -468,6 +471,12 @@ void eflash_restore()
 #define USB_CAP_BOOT ""
 #endif
 
+#if defined(CONFIG_USB_TEST)
+#define USB_CAP_TEST " TEST"
+#else
+#define USB_CAP_TEST ""
+#endif
+
 #if defined(CONFIG_LASTHEARD_ADDR)
 #define USB_CAP_HEARD " HEARD"
 #else
@@ -476,10 +485,10 @@ void eflash_restore()
 
 #if SECREG_NUM > 0
 #define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW " SET RANGE" \
-                         USB_CAP_BOOT " BATT STAT" USB_CAP_HEARD
+                         USB_CAP_BOOT " BATT STAT" USB_CAP_HEARD USB_CAP_TEST
 #else
 #define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET RANGE" USB_CAP_BOOT \
-                         " BATT STAT" USB_CAP_HEARD
+                         " BATT STAT" USB_CAP_HEARD USB_CAP_TEST
 #endif
 
 #define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1" \
@@ -737,6 +746,13 @@ static bool usbValidText(const char *v, size_t maxLen, bool locator,
  */
 static void usbSetSetting(const char *arg)
 {
+    // Settings may change in test mode, but not during a transmission
+    if(usbTest_transmitting())
+    {
+        usbReply("ERR BUSY");
+        return;
+    }
+
     const char *eq = strchr(arg, '=');
     if(eq == NULL)
     {
@@ -1091,7 +1107,7 @@ static void usbSendStatus()
     else if(opMode == OPMODE_DMR)
         mode = "dmr";
 
-    char   line[320];
+    char   line[448];
     size_t len = 0;
     #define STAT_ADD(...) \
         do { \
@@ -1158,6 +1174,10 @@ static void usbSendStatus()
     #endif
 
     STAT_ADD(" vol=%u", (unsigned) volume);
+    #ifdef CONFIG_USB_TEST
+    if(len < sizeof(line))
+        len += usbTest_statFields(line + len, sizeof(line) - len);
+    #endif
     #undef STAT_ADD
 
     usbReply(line);
@@ -1191,9 +1211,26 @@ static void usbHandleCommand(const char *cmd)
 
     if(strcmp(cmd, "ORTX-STAT") == 0)
     {
+        #ifdef CONFIG_USB_TEST
+        usbTest_touch();
+        #endif
         usbSendStatus();
         return;
     }
+
+    #ifdef CONFIG_USB_TEST
+    if(strncmp(cmd, "ORTX-TEST", 9) == 0)
+    {
+        const char *arg = cmd + 9;
+        while(*arg == ' ')
+            arg++;
+
+        char reply[64];
+        usbTest_command(arg, reply, sizeof(reply));
+        usbReply(reply);
+        return;
+    }
+    #endif
 
 #if defined(BOOTLOADER_ENTRY)
     if(strcmp(cmd, "ORTX-BOOTLOADER") == 0)
