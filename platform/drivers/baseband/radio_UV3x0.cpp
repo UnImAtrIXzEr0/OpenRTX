@@ -235,6 +235,19 @@ static bool fmCompressor()
     #endif
 }
 
+#ifdef CONFIG_CTCSS_TAIL
+/*
+ * Squelch tail elimination of the AT1846S: on in FM when the setting is not
+ * off. The phase shift itself is only selected at the end of a transmission
+ * (radio_startTxTail) and detected only with a tone squelch.
+ */
+static bool tailElimOn(const rtxStatus_t *config)
+{
+    return (config->opMode == OPMODE_FM)
+        && (state.settings.ctcssTail != CTCSS_TAIL_OFF);
+}
+#endif
+
 /*
  * Carrier correction for M17 transmissions, in bias steps of the HR_C6000
  * two-point modulation, from the setting m17DcTrim (10 Hz each).
@@ -328,6 +341,10 @@ void radio_enableRx()
     {
         gpio_setPin(UHF_LNA_EN);
     }
+
+    #ifdef CONFIG_CTCSS_TAIL
+    at1846s.enableTailElim(tailElimOn(config));
+    #endif
 
     if(config->rxToneEn)
     {
@@ -578,6 +595,10 @@ void radio_enableTx()
     {
         at1846s.enableTxCtcss(config->txTone);
     }
+
+    #ifdef CONFIG_CTCSS_TAIL
+    at1846s.enableTailElim(tailElimOn(config));
+    #endif
 
     #ifdef CONFIG_DTMF
     at1846s.enableRxDtmf(false);

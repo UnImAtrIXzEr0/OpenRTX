@@ -219,6 +219,19 @@ public:
     }
 
     /**
+     * Enable or disable the squelch tail elimination function, register 0x30
+     * bit 11 (tail_elim_en). Without it the chip neither shifts the phase of
+     * the transmitted tone (0x4E shift_sel) nor detects a shift in RX
+     * (AT1846S programming guide 1.4).
+     *
+     * @param enable: true to enable the function.
+     */
+    inline void enableTailElim(const bool enable)
+    {
+        maskSetRegister(0x30, 0x0800, enable ? 0x0800 : 0x0000);
+    }
+
+    /**
      * Shift the phase of the transmitted CTCSS tone, for squelch tail
      * elimination at the end of a transmission (register 0x4E, shift_sel).
      *
