@@ -79,7 +79,8 @@ void usbTest_mainTask();
  * Apply the values requested by the host to the radio state. Called by the
  * UI thread with the state mutex held.
  *
- * @param keyEvent: a key was pressed since the last call.
+ * @param keyEvent: a key was newly pressed since the last call (not a release
+ * or a long press of a key held down).
  * @return true when the RTX configuration has to be updated.
  */
 bool usbTest_uiTask(bool keyEvent);

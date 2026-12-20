@@ -76,8 +76,12 @@ void *ui_threadFunc(void *arg)
         pthread_mutex_lock(&state_mutex);   // Lock r/w access to radio state
         ui_updateFSM(&sync_rtx);            // Update UI FSM
         #if defined(CONFIG_USB_TEST)
-        // Values of a host tool in test mode, any key stops its transmission
-        if(usbTest_uiTask(keyEvent))
+        // Values of a host tool in test mode, any key stops its transmission.
+        // Only a new press counts: releasing or holding the ENTER that
+        // confirmed the test mode must not stop the first transmission.
+        bool keyPressed = keyEvent && (kbd_msg.keys != 0)
+                       && (kbd_msg.long_press == 0);
+        if(usbTest_uiTask(keyPressed))
             sync_rtx = true;
         #else
         (void) keyEvent;
