@@ -330,19 +330,28 @@ void radio_enableRx()
     }
 
     #ifdef CONFIG_CTCSS_TAIL
-    // Tail elimination function off in RX until a receive test shows its
-    // effect on the tone squelch; on in TX only for the tail, see
+    // In TX the tail elimination function is on only for the tail, see
     // radio_startTxTail
     at1846s.enableTailElim(false);
+    at1846s.setCtcssPhaseShift(0);
     #endif
 
     if(config->rxToneEn)
     {
         at1846s.enableRxCtcss(config->rxTone);
         #ifdef CONFIG_CTCSS_TAIL
-        // Squelch tail elimination: watch for the phase shift of the tone
-        at1846s.enableRxCtcssShiftDetect(state.settings.ctcssTail
-                                         != CTCSS_TAIL_OFF);
+        // Squelch tail elimination: watch for the phase shift of the tone.
+        // Test (2026-12-20, 19e120b3): with only the function bit and the
+        // detect bit set, no shift was ever flagged. The programming guide
+        // describes shift_sel as the phase "for tx and rx tail elimination",
+        // so the expected shift is selected here as well (not yet verified).
+        bool tail = (state.settings.ctcssTail != CTCSS_TAIL_OFF);
+        at1846s.enableRxCtcssShiftDetect(tail);
+        if(tail)
+        {
+            at1846s.setCtcssPhaseShift(state.settings.ctcssTail);
+            at1846s.enableTailElim(true);
+        }
         #endif
     }
 

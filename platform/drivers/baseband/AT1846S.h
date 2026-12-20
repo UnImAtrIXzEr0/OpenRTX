@@ -267,13 +267,15 @@ public:
 
     /**
      * Check for a CTCSS phase shift in the received tone (flag register
-     * 0x1C, invert_det).
+     * 0x1C, invert_det and ctcss_shift).
      *
      * @return true if a phase shift has been detected.
      */
     inline bool rxCtcssShiftDetected()
     {
-        return (i2c_readReg16(0x1C) & 0x0020) != 0;
+        // 0x1C bit 5 invert_det, bits 4:3 ctcss_shift (0, 120, 180 or 240
+        // degrees detected): either one reports a shift
+        return (i2c_readReg16(0x1C) & 0x0038) != 0;
     }
 
     /**
