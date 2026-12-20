@@ -12,6 +12,10 @@
 #include "core/audio_codec.h"
 #include "interfaces/platform.h"
 #include "interfaces/delays.h"
+#ifdef CONFIG_USB_BUS_EVENTS
+// USB bus resets and suspends since power-on (drivers/usb_vcom.h)
+uint32_t vcom_busEvents();
+#endif
 #include <pthread.h>
 #include <string.h>
 #include <stdlib.h>
@@ -40,10 +44,11 @@ enum stopReason {
     STOP_KEY,
     STOP_LOCKOUT,
     STOP_OFF,
+    STOP_USB,
 };
 
 static const char *stopNames[] = {
-    "none", "time", "cmd", "host", "key", "lockout", "off",
+    "none", "time", "cmd", "host", "key", "lockout", "off", "usb",
 };
 
 enum txState {
@@ -120,6 +125,24 @@ static long long askTime = 0;
 static long long armTime = 0;
 static long long txEnd = 0;
 static int8_t micPeak = -90;
+static uint32_t busEvents = 0;
+
+/*
+ * Values of the last transmission, of any kind, for "ORTX-STAT": mic peak
+ * over the whole transmission, length and, in M17, encoded and clipped
+ * voice frames. Kept until the next transmission ends.
+ */
+struct lastTx {
+    int8_t micPeak;
+    uint32_t ms;
+    uint32_t frames;
+    uint32_t clipped;
+};
+
+static bool txSeen = false;
+static long long txStart = 0;
+static struct lastTx curTx = { -90, 0, 0, 0 };
+static struct lastTx lastTx = { -90, 0, 0, 0 };
 static struct testValues values;
 static struct savedState saved;
 
@@ -505,6 +528,21 @@ void usbTest_mainTask()
             break;
     }
 
+#ifdef CONFIG_USB_BUS_EVENTS
+    // The host reset the port, the cable was pulled or the host went to
+    // sleep: end the test mode at once, a new "on" needs ENTER again
+    uint32_t events = vcom_busEvents();
+    if (events != busEvents) {
+        busEvents = events;
+        if (testState != TEST_STATE_OFF) {
+            endTest(STOP_USB);
+            confirmed = false;
+        }
+    }
+#else
+    (void)busEvents;
+#endif
+
     if (txState == TX_ARMED) {
         if ((now - armTime) >= TX_ARM_DELAY_MS) {
             txEnd = now + (txSec * 1000LL);
@@ -539,6 +577,27 @@ void usbTest_mainTask()
 
         if (level > micPeak)
             micPeak = level;
+
+        if (txSeen == false) {
+            txSeen = true;
+            txStart = now;
+            curTx.micPeak = -90;
+        }
+
+        if (level > curTx.micPeak)
+            curTx.micPeak = level;
+
+        curTx.ms = (uint32_t)(now - txStart);
+        curTx.frames = 0;
+        curTx.clipped = 0;
+        if (status->opMode == OPMODE_M17) {
+            // Counted by the voice encoder since this transmission started
+            curTx.frames = codec_encodedFrames();
+            curTx.clipped = codec_clippedFrames();
+        }
+    } else if (txSeen) {
+        txSeen = false;
+        lastTx = curTx;
     }
 
     keyPress = false;
@@ -716,13 +775,18 @@ size_t usbTest_statFields(char *buf, size_t len)
 
     int n = snprintf(buf, len,
                      " test=%d tfreq=%lu tmode=%s pwr_mw=%lu sig=%s"
-                     " tctcss=%u rctcss=%u txleft_ms=%lu stop=%s mic_pk=%d",
+                     " tctcss=%u rctcss=%u txleft_ms=%lu stop=%s mic_pk=%d"
+                     " last_mic_pk=%d last_ms=%lu last_frames=%lu"
+                     " last_clip=%lu",
                      testVal, (unsigned long)values.freq,
                      modeName(values.mode, values.bandwidth),
                      (unsigned long)values.power, signalName(signal),
                      values.toneEn ? ctcss_tone[values.toneIdx] : 0u,
                      values.rxToneEn ? ctcss_tone[values.rxToneIdx] : 0u,
-                     (unsigned long)left, stopNames[lastStop], (int)micPeak);
+                     (unsigned long)left, stopNames[lastStop], (int)micPeak,
+                     (int)lastTx.micPeak, (unsigned long)lastTx.ms,
+                     (unsigned long)lastTx.frames,
+                     (unsigned long)lastTx.clipped);
     micPeak = -90;
 
     pthread_mutex_unlock(&testMutex);

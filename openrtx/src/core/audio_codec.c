@@ -52,6 +52,7 @@ static uint8_t readPos;
 static uint8_t writePos;
 static uint8_t numElements;
 static uint32_t droppedFrames;
+static uint32_t encodedFrames;
 static uint32_t clippedFrames;
 static uint32_t underruns;
 static uint64_t dataBuffer[BUF_SIZE];
@@ -131,6 +132,11 @@ void codec_stop(const pathId path)
 bool codec_running()
 {
     return running;
+}
+
+uint32_t codec_encodedFrames()
+{
+    return encodedFrames;
 }
 
 uint32_t codec_droppedFrames()
@@ -347,6 +353,7 @@ static void *encodeFunc(void *arg)
         // Data ready flag is rised once all the 16 bytes contain new data.
         uint64_t frame = 0;
         codec2_encode(codec2, ((uint8_t *)&frame), audio.data);
+        encodedFrames += 1;
 
         pthread_mutex_lock(&data_mutex);
 
@@ -549,6 +556,7 @@ static bool startThread(const pathId path, void *(*func)(void *),
     writePos = 0;
     numElements = 0;
     droppedFrames = 0;
+    encodedFrames = 0;
     clippedFrames = 0;
     underruns = 0;
     reqStop = false;

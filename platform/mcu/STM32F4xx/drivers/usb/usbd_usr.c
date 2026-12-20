@@ -31,6 +31,9 @@
 
 #include <stdio.h>
 
+/* USB bus resets and suspends since power-on, read by vcom_busEvents() */
+volatile uint32_t usbBusEvents = 0;
+
 USBD_Usr_cb_TypeDef USR_cb =
 {
   USBD_USR_Init,
@@ -49,11 +52,15 @@ void USBD_USR_Init(void) { }
 void USBD_USR_DeviceReset(uint8_t speed )
 {
     (void) speed;
+    usbBusEvents = usbBusEvents + 1;
 }
 
 void USBD_USR_DeviceConfigured (void) { }
 
-void USBD_USR_DeviceSuspended(void) { }
+void USBD_USR_DeviceSuspended(void)
+{
+    usbBusEvents = usbBusEvents + 1;
+}
 
 void USBD_USR_DeviceResumed(void) { }
 

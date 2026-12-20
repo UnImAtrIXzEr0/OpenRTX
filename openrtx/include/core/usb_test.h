@@ -36,7 +36,9 @@ extern "C" {
  *  - on a hard TX lockout (rx-only channel, transmit time limit).
  * It ends the same way as releasing the PTT, so the CTCSS tail elimination
  * still works. A stopped transmission never restarts by itself. The test mode
- * ends after USB_TEST_IDLE_MS without any command.
+ * ends after USB_TEST_IDLE_MS without any command, and at once (stop=usb) on
+ * a USB bus reset or suspend (host reset the port, cable pulled, host asleep)
+ * where CONFIG_USB_BUS_EVENTS is set: then "on" needs ENTER again.
  */
 
 #define USB_TEST_TX_MAX_S 30
@@ -115,7 +117,9 @@ bool usbTest_transmitting();
 /**
  * Append the test mode keys to an "ORTX-STAT" line, among them mic_pk, the
  * highest mic level in dB of all transmissions since the last call (-90 if
- * none), which is then reset.
+ * none), which is then reset, and the values of the last transmission that
+ * ended, of any kind: last_mic_pk (its mic peak in dB), last_ms (its length),
+ * last_frames and last_clip (M17 voice frames encoded and clipped, 0 in FM).
  *
  * @param buf: where to write, starting with a space.
  * @param len: space left in the buffer.

@@ -120,6 +120,9 @@ extern const struct Adc adc1;
  */
 #define CONFIG_USB_TEST
 
+// USB bus resets and suspends end the test mode (drivers/usb_vcom.h)
+#define CONFIG_USB_BUS_EVENTS
+
 /* "ORTX-SMS": send an M17 SMS from a host tool over USB */
 #define CONFIG_USB_SMS
 

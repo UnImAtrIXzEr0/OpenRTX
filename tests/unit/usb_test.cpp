@@ -7,7 +7,8 @@
 /*
  * Test mode for host tools (core/usb_test.c) with simulated time, PTT and
  * RTX status: confirmation, command checks, the start of a transmission and
- * every way it ends, restore of the radio state.
+ * every way it ends, restore of the radio state, USB bus events and the
+ * values of the last transmission.
  */
 
 #include <catch2/catch_test_macros.hpp>
@@ -29,6 +30,9 @@ static bool ptt = false;
 static bool hostPtt = false;
 static rtxStatus_t rtxStatus;
 static hwInfo_t hwInfo;
+static uint32_t busEvents = 0;
+static uint32_t encFrames = 0;
+static uint32_t clipFrames = 0;
 
 /*
  * Band limits of a VHF/UHF radio, set before any test case runs (Catch2 may
@@ -83,6 +87,21 @@ int8_t codec_micLevelDb()
 int8_t rtx_fmMicLevelDb()
 {
     return -12;
+}
+
+uint32_t vcom_busEvents()
+{
+    return busEvents;
+}
+
+uint32_t codec_encodedFrames()
+{
+    return encFrames;
+}
+
+uint32_t codec_clippedFrames()
+{
+    return clipFrames;
 }
 }
 
@@ -397,4 +416,71 @@ TEST_CASE("USB test mode restores the radio state", "[usbtest]")
     usbTest_shutdown();
     REQUIRE(state.channel.rx_frequency == 145500000);
     REQUIRE(usbTest_active() == false);
+}
+
+TEST_CASE("USB test mode ends on a USB bus reset", "[usbtest]")
+{
+    startOn();
+    REQUIRE(cmd("tx 30") == "OK tx 30");
+    run(200, 500);
+    REQUIRE(hostPtt);
+
+    busEvents++;
+    run(10);
+    REQUIRE(hostPtt == false);
+    REQUIRE(usbTest_active() == false);
+    REQUIRE(stat().find("test=0") != std::string::npos);
+    REQUIRE(stat().find("stop=usb") != std::string::npos);
+
+    // ENTER needed again
+    REQUIRE(cmd("on") == "OK ask");
+    usbTest_answer(true);
+    run(10);
+    REQUIRE(usbTest_active());
+
+    // A bus event while the test mode is off changes nothing later
+    cmd("off");
+    run(10);
+    busEvents++;
+    run(10);
+    REQUIRE(cmd("on") == "OK on");
+    run(10);
+    REQUIRE(usbTest_active());
+    cmd("off");
+    run(10);
+}
+
+TEST_CASE("USB test reports the last transmission", "[usbtest]")
+{
+    startOn();
+    REQUIRE(stat().find(" last_mic_pk=") != std::string::npos);
+
+    // FM: mic peak and length, no frames
+    REQUIRE(cmd("tx 1") == "OK tx 1");
+    run(1500, 500);
+    REQUIRE(hostPtt == false);
+    std::string s = stat();
+    REQUIRE(s.find(" last_mic_pk=-12 ") != std::string::npos);
+    REQUIRE(s.find(" last_frames=0 last_clip=0") != std::string::npos);
+    size_t p = s.find(" last_ms=");
+    REQUIRE(p != std::string::npos);
+    long ms = std::stol(s.substr(p + 9));
+    REQUIRE(ms >= 900);
+    REQUIRE(ms <= 1100);
+
+    // M17: frames and clipped frames of the voice encoder
+    rtxStatus.opMode = OPMODE_M17;
+    encFrames = 50;
+    clipFrames = 3;
+    REQUIRE(cmd("tx 1") == "OK tx 1");
+    run(1500, 500);
+    s = stat();
+    REQUIRE(s.find(" last_mic_pk=-20 ") != std::string::npos);
+    REQUIRE(s.find(" last_frames=50 last_clip=3") != std::string::npos);
+
+    // Kept until the next transmission ends
+    run(1000, 500);
+    REQUIRE(stat().find(" last_frames=50 last_clip=3") != std::string::npos);
+    cmd("off");
+    run(10);
 }

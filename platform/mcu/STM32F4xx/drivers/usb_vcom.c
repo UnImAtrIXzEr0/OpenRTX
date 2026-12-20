@@ -205,6 +205,14 @@ int vcom_init()
     return 0;
 }
 
+// Counted in the user callbacks of the USB stack (usbd_usr.c)
+extern volatile uint32_t usbBusEvents;
+
+uint32_t vcom_busEvents()
+{
+    return usbBusEvents;
+}
+
 ssize_t vcom_writeBlock(const void* buf, size_t len)
 {
     txDone = false;
