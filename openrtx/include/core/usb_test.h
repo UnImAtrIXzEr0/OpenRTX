@@ -8,6 +8,7 @@
 #define USB_TEST_H
 
 #include <stdint.h>
+#include "hwconfig.h"
 #include <stdbool.h>
 #include <stddef.h>
 
