@@ -1419,6 +1419,11 @@ lastheard_test = executable('lastheard_test',
 # Test mode for host tools over USB, with simulated time, PTT and RTX status
 usb_test_defs = ['-DCONFIG_USB_TEST', '-DCONFIG_TX_PWR_SUB_1W',
                  '-DCONFIG_FM_TEST_SIGNALS', '-DCONFIG_FM_MIC_LEVEL']
+data_conversion_test = executable('data_conversion_test',
+                                  sources : ['openrtx/src/core/data_conversion.c',
+                                             'tests/unit/data_conversion.cpp'],
+                                  kwargs  : unit_test_opts)
+
 usb_test_test = executable('usb_test_test',
                            sources : ['openrtx/src/core/usb_test.c',
                                       'tests/unit/usb_test.cpp'],
@@ -1471,3 +1476,4 @@ test('DTMF Test', dtmf_test)
 test('Device Memory Power Loss Test', devmem_test)
 test('M17 Last Heard Log Test', lastheard_test)
 test('USB Test Mode Test', usb_test_test)
+test('Data Conversion Test', data_conversion_test)

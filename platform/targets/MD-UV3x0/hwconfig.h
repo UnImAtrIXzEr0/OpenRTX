@@ -120,6 +120,13 @@ extern const struct Adc adc1;
  */
 #define CONFIG_USB_TEST
 
+/*
+ * M17 TX baseband DC trim (setting "m17_dc" over USB, 1/4 PWM step each):
+ * cancels the DC offset of the analog path from the PWM output to the
+ * HR_C6000 line input, which shifts the carrier by about 300 Hz in M17.
+ */
+#define CONFIG_M17_DC_TRIM
+
 /* Channels saved on the radio: 64 slots in 3 flash sectors from this address,
  * at the end of the (unused) DMR user database area */
 #define CONFIG_DEVMEM

@@ -96,6 +96,16 @@ public:
     void invertPhase(const bool status);
 
     /**
+     * Shift the baseband output by a constant, to cancel a DC offset of the
+     * analog modulation path, which moves the carrier during M17
+     * transmissions. Takes effect from the next call to start().
+     *
+     * @param quarterLsb: offset in steps of a quarter of the 8-bit PWM output
+     * step, positive raises the output.
+     */
+    void setDcOffset(const int8_t quarterLsb);
+
+    /**
      * Get the number of baseband blocks that were not ready in time, since
      * the modulator was last started. Each of them was at least partly
      * played before being fully written, corrupting the frame on air.
@@ -133,6 +143,7 @@ private:
     pathId                       outPath;          ///< Baseband output path ID.
     bool                         txRunning;        ///< Transmission running.
     bool                         invPhase;        ///< Invert signal phase
+    float                        dcOffset;        ///< Output offset, 16-bit units
     uint32_t                     lateCount;       ///< Blocks not ready in time
 
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)

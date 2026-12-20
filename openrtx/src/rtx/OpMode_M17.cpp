@@ -646,6 +646,9 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         // of being transmitted as a slowly decaying frequency offset at the
         // start of the preamble.
         modulator.invertPhase(invertTxPhase);
+#ifdef CONFIG_M17_DC_TRIM
+        modulator.setDcOffset(state.settings.m17DcTrim);
+#endif
         modulator.start();
         radio_enableTx();
         modulator.sendPreamble();
@@ -841,6 +844,9 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
 
         // Baseband output first, as for voice: see txState()
         modulator.invertPhase(invertTxPhase);
+#ifdef CONFIG_M17_DC_TRIM
+        modulator.setDcOffset(state.settings.m17DcTrim);
+#endif
         modulator.start();
         radio_enableTx();
         // A packet is short, often a single frame right after the LSF:

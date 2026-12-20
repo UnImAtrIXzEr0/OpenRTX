@@ -39,6 +39,7 @@ void Modulator::init()
     baseband_buffer = std::make_unique< int16_t[] >(2 * FRAME_SAMPLES);
     idleBuffer      = baseband_buffer.get();
     txRunning       = false;
+    dcOffset        = 0.0f;
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     pwmComp.reset();
     basebandCold = true;
@@ -70,6 +71,10 @@ bool Modulator::start()
     outPath = audioPath_request(SOURCE_MCU, SINK_RTX, PRIO_TX);
     if(outPath < 0)
         return false;
+
+    // Idle at the center level, offset included, until the first block
+    for(size_t i = 0; i < 2 * FRAME_SAMPLES; i++)
+        baseband_buffer[i] = static_cast< int16_t >(dcOffset);
 
     outStream = audioStream_start(outPath, baseband_buffer.get(),
                                   2*FRAME_SAMPLES, TX_SAMPLE_RATE,
@@ -193,6 +198,12 @@ void Modulator::invertPhase(const bool status)
     invPhase = status;
 }
 
+void Modulator::setDcOffset(const int8_t quarterLsb)
+{
+    // One step of the 8-bit PWM output is 256 units of the 16-bit samples
+    dcOffset = static_cast< float >(quarterLsb) * 64.0f;
+}
+
 
 void Modulator::symbolsToBaseband()
 {
@@ -211,6 +222,9 @@ void Modulator::symbolsToBaseband()
         elem          = pwmComp(elem);
         #endif
         if(invPhase) elem = 0.0f - elem;    // Invert signal phase
+        elem += dcOffset;
+        if(elem > 32767.0f)  elem = 32767.0f;
+        if(elem < -32768.0f) elem = -32768.0f;
         idleBuffer[i] = static_cast< int16_t >(elem);
     }
 }

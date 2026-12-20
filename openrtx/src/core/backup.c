@@ -585,6 +585,13 @@ static const struct usbSetting usbSettings[] =
 #endif
     { "ctcss_tail",    US_INT,  0,   CTCSS_TAIL_240 },
 #endif
+#ifdef CONFIG_M17_DC_TRIM
+// Index 36 follows "ctcss_tail"
+#ifndef CONFIG_CTCSS_TAIL
+#error "CONFIG_M17_DC_TRIM needs CONFIG_CTCSS_TAIL for the USB setting indices"
+#endif
+    { "m17_dc",        US_INT,  -64, 63  },
+#endif
 };
 
 #define USB_SETTING_META 20
@@ -632,6 +639,9 @@ static int usbSettingGet(size_t idx, const struct settings *s)
 #ifdef CONFIG_CTCSS_TAIL
         case 35: return s->ctcssTail;
 #endif
+#ifdef CONFIG_M17_DC_TRIM
+        case 36: return s->m17DcTrim;
+#endif
         default: return 0;
     }
 }
@@ -676,6 +686,9 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
 #endif
 #ifdef CONFIG_CTCSS_TAIL
         case 35: s->ctcssTail       = v; break;
+#endif
+#ifdef CONFIG_M17_DC_TRIM
+        case 36: s->m17DcTrim       = v; break;
 #endif
         default: break;
     }
