@@ -235,19 +235,6 @@ static bool fmCompressor()
     #endif
 }
 
-#ifdef CONFIG_CTCSS_TAIL
-/*
- * Squelch tail elimination of the AT1846S: on in FM when the setting is not
- * off. The phase shift itself is only selected at the end of a transmission
- * (radio_startTxTail) and detected only with a tone squelch.
- */
-static bool tailElimOn(const rtxStatus_t *config)
-{
-    return (config->opMode == OPMODE_FM)
-        && (state.settings.ctcssTail != CTCSS_TAIL_OFF);
-}
-#endif
-
 /*
  * Carrier correction for M17 transmissions, in bias steps of the HR_C6000
  * two-point modulation, from the setting m17DcTrim (10 Hz each).
@@ -343,7 +330,10 @@ void radio_enableRx()
     }
 
     #ifdef CONFIG_CTCSS_TAIL
-    at1846s.enableTailElim(tailElimOn(config));
+    // Tail elimination function off in RX until a receive test shows its
+    // effect on the tone squelch; on in TX only for the tail, see
+    // radio_startTxTail
+    at1846s.enableTailElim(false);
     #endif
 
     if(config->rxToneEn)
@@ -597,7 +587,8 @@ void radio_enableTx()
     }
 
     #ifdef CONFIG_CTCSS_TAIL
-    at1846s.enableTailElim(tailElimOn(config));
+    // Off for the transmission itself, only the tail turns it on
+    at1846s.enableTailElim(false);
     #endif
 
     #ifdef CONFIG_DTMF
@@ -733,7 +724,13 @@ void radio_startTxTail(const uint8_t shift)
     if((radioStatus != TX) || (config->txToneEn == 0))
         return;
 
+    // Measured on an RT3S (test bench, 2026-12-20): with the tail
+    // elimination function (0x30 bit 11) on during the whole transmission,
+    // the CTCSS tone was only sent while a phase shift was selected. So it is
+    // turned on here, with the shift, for the tail only; radio_enableRx and
+    // radio_enableTx turn it off again.
     at1846s.setCtcssPhaseShift(shift);
+    at1846s.enableTailElim(true);
 }
 
 bool radio_checkRxTail()
