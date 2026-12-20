@@ -132,9 +132,9 @@ static inline void setPktError(struct pktDesc *pkt, int error)
 OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     extendedCall(false), rxFrameSeen(false), streamEnded(false),
-    invertTxPhase(false), invertRxPhase(false), txLateBlocks(0),
-    txDroppedFrames(0), txClippedFrames(0), txClipTicks(0), rxUnderruns(0),
-    rxDroppedFrames(0), rxGlitchTicks(0), currRxPkt(nullptr),
+    lastRxType(FrameType::UNKNOWN), invertTxPhase(false), invertRxPhase(false),
+    txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txClipTicks(0),
+    rxUnderruns(0), rxDroppedFrames(0), rxGlitchTicks(0), currRxPkt(nullptr),
     currTxPkt(nullptr), csmaStart(0), csmaSlot(0), csmaRand(0x4D3137)
 {
 }
@@ -372,13 +372,22 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
         locked = lock;
         rxFrameSeen = false;
         streamEnded = false;
+        lastRxType = FrameType::UNKNOWN;
+        rxConceal.reset();
         rxQualityRestart();
     }
 
     if (locked) {
         // Process new data
         if (newData) {
-            auto type = decoder.decodeFrame(demodulator.getSoftFrame());
+            // The demodulator keeps the frame timing through a fade: a frame
+            // whose sync word is damaged, in a stream or BERT transmission,
+            // is decoded as one more frame of it
+            auto type = decoder.decodeFrame(demodulator.getSoftFrame(),
+                                            lastRxType);
+            bool cont = (type == FrameType::STREAM)
+                     || (type == FrameType::BERT);
+            lastRxType = cont ? type : FrameType::UNKNOWN;
 
             // A new LSF ends the stream received so far (M17 spec, stream
             // mode), as when a station follows another one without its EOT
@@ -390,6 +399,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 rxClearTransmission(status);
                 rxQualityRestart();
                 streamEnded = false;
+                rxConceal.reset();
             }
 
             rxFrameSeen = true;
@@ -505,9 +515,16 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                                           true);
                     }
 
+                    // A frame that could not be decoded is replaced by the
+                    // previous one, then by silence (M17 spec, lost frames):
+                    // the decoder keeps its timing without repeating a
+                    // syllable through a whole fade
                     StreamFrame sf = decoder.getStreamFrame();
-                    codec_pushFrame(sf.data(), false);
-                    codec_pushFrame(sf.data() + 8, false);
+                    auto action = rxConceal.next(decoder.streamFrameValid());
+                    bool silent = (action == VoiceConcealment::Action::SILENCE);
+                    codec_pushFrame(silent ? silenceFrame : sf.data(), false);
+                    codec_pushFrame(silent ? silenceFrame : sf.data() + 8,
+                                    false);
                 }
 
                 // The stream ends at the frame whose frame number has its
@@ -518,8 +535,9 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                     if (sf.isLastFrame())
                         streamEnded = true;
                 }
+
                 // Handle incoming packet frame; CAN and callsign filters apply
-                else if ((type == FrameType::PACKET) && canMatch && callMatch) {
+                if ((type == FrameType::PACKET) && canMatch && callMatch) {
                     PacketFrame pf = decoder.getPacketFrame();
 
                     // Claim an RX descriptor on the first frame of

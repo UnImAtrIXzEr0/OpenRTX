@@ -21,6 +21,7 @@
 #include "protocols/M17/Datatypes.hpp"
 #include "protocols/M17/LinkSetupFrame.hpp"
 #include "protocols/M17/Utils.hpp"
+#include "protocols/M17/VoiceConcealment.hpp"
 
 using namespace M17;
 
@@ -546,4 +547,50 @@ TEST_CASE("Only Codec 2 3200 voice streams are played as voice", "[m17][lsf]")
     type.value = 0x1000 | 0x0004;
     lsf.setType(type);
     REQUIRE(lsf.isVoiceStream() == false);
+}
+
+TEST_CASE("Decoder takes a frame with a damaged sync word as expected",
+          "[m17][decoder]")
+{
+    FrameDecoder dec;
+    feedTestLsf(dec);
+
+    FrameEncoder enc;
+    payload_t payload;
+    payload.fill(0x5A);
+    frame_t frame;
+    enc.encodeStreamFrame(payload, frame, false);
+
+    // Five sync bits wrong, more than four from every sync word: no frame
+    // type recognized
+    frame[1] ^= 0x1F;
+    softFrame_t soft = softBits(frame);
+    REQUIRE(dec.decodeFrame(soft) == FrameType::UNKNOWN);
+
+    // In a stream, decoded as a stream frame, its payload checks decide
+    REQUIRE(dec.decodeFrame(soft, FrameType::STREAM) == FrameType::STREAM);
+    REQUIRE(dec.streamFrameValid());
+    REQUIRE(memcmp(dec.getStreamFrame().data(), payload.data(), payload.size())
+            == 0);
+
+    // Other expected types are not decoded
+    REQUIRE(dec.decodeFrame(soft, FrameType::LINK_SETUP) == FrameType::UNKNOWN);
+}
+
+TEST_CASE("Lost voice frames are repeated twice, then silenced",
+          "[m17][decoder][concealment]")
+{
+    using Action = VoiceConcealment::Action;
+    VoiceConcealment c;
+
+    REQUIRE(c.next(true) == Action::PLAY);
+    REQUIRE(c.next(false) == Action::REPEAT);
+    REQUIRE(c.next(false) == Action::REPEAT);
+    REQUIRE(c.next(false) == Action::SILENCE);
+    REQUIRE(c.next(false) == Action::SILENCE);
+    REQUIRE(c.next(true) == Action::PLAY);
+    REQUIRE(c.next(false) == Action::REPEAT);
+
+    c.reset();
+    REQUIRE(c.next(false) == Action::REPEAT);
 }

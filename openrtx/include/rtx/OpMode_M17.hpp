@@ -14,6 +14,7 @@
 #include "protocols/M17/MetaText.hpp"
 #include "protocols/M17/PacketDeframer.hpp"
 #include "protocols/M17/PacketFramer.hpp"
+#include "protocols/M17/VoiceConcealment.hpp"
 #include "core/audio_path.h"
 #include "core/ringbuf.hpp"
 #include "OpMode.hpp"
@@ -194,6 +195,8 @@ private:
     bool extendedCall;               ///< Extended callsign data received
     bool rxFrameSeen;                ///< A frame was decoded in this lock
     bool streamEnded;                ///< Last stream frame received
+    M17::FrameType lastRxType;       ///< Last frame type in this lock
+    M17::VoiceConcealment rxConceal; ///< Lost voice frame handling
     bool invertTxPhase;              ///< TX signal phase inversion setting.
     bool invertRxPhase;              ///< RX signal phase inversion setting.
     pathId rxAudioPath;              ///< Audio path ID for RX
