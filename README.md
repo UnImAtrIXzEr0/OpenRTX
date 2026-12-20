@@ -60,7 +60,7 @@ too, but nobody has tested them in this fork. The per-radio table is in the
 
 | Radio | Status in this fork |
 | --- | --- |
-| Retevis RT3S (MD-UV3x0, with M17 hardware mod) | **Tested** on one radio, see the table below |
+| Retevis RT3S (MD-UV3x0, with M17 hardware mod; presumably the MD-UV380 type with GPS) | **Tested** on one radio, see the table below |
 | TYT MD-UV380 / MD-UV390 | Same firmware image as the RT3S; not tested on these radios by us |
 | Baofeng DM-1701 / Retevis RT84 | **Experimental**: builds, shares the MD-UV3x0 radio and audio drivers, not tested on hardware |
 | All other OpenRTX targets | Built by CI only, untested. Prefer the [official OpenRTX releases](https://github.com/OpenRTX/OpenRTX/releases) |
@@ -81,7 +81,6 @@ Legend:
 - ✅ **Tested**: tested on hardware (Retevis RT3S, one unit), with build and date.
 - 🔧 **Built**: builds and passes CI (and unit tests where they exist), not tested on a radio yet.
 - ⚠️ **Limited**: works, but with a known limitation (see [Known limitations](#known-limitations)).
-- ❓ **To confirm**: probably tested in daily use, but no dated test record yet.
 
 Measurements were made with an RTL-SDR (IQ recordings, not level- or frequency-calibrated, so
 only deviations, tones and frequency *differences* are meaningful), a tinySA Ultra and a
@@ -95,7 +94,7 @@ multimeter.
 | M17 mic gain (6-31 dB, default 30) and mic filter | ✅ | test61, 20 Dec: at 31 dB one clipped frame in 27 s, default 30 without clipping |
 | M17 carrier correction (`m17_dc`, default -33) | ✅ | test61, 20 Dec, M17 carrier vs FM carrier: +4/+5/+7 Hz at 435 MHz, 0/+5/-14 Hz at 145.5 MHz (before: about +330..+380 Hz). Default measured on **one** radio only |
 | HR_C6000 M17 input kept on in RX (TX start offset roughly halved) | ✅ | test25, 14 Dec: no RX noise, start offset roughly halved |
-| Remote callsign hold, FROM label, meta text | ❓ | In use with the test builds since 14 Dec, no dated test record |
+| Remote callsign hold, FROM label, meta text | ✅ | Daily use with the test builds, 14-20 Dec (owner's check, no single dated test) |
 | Position: locator, distance, sending own locator | ✅ | Dec 14 (PR #19), via ECHO |
 | Destinations: reflectors and stations, link/unlink/ECHO/INFO from the radio | ✅ / 🔧 | Destination selection tested via hotspot (test30, 15 Dec). F1 + knob shortcut and Destinations tabs: built, not tested |
 | M17 SMS: channel access, 480 ms packet preamble, templates, echo mark, inbox in flash | ✅ / 🔧 | Sending and echo via hotspot tested (test34, 15 Dec). Power-fail safe storage (PR #52): built |
@@ -115,7 +114,7 @@ multimeter.
 | CTCSS | ✅ | IQ test34, 15 Dec: 67.0 Hz, 363 Hz deviation, clean |
 | DTMF send (A-D on keys, stored sequences) | ✅ | IQ test34, 15 Dec: tone frequencies exact. DTMF receive display: not verified |
 | Pre-/de-emphasis setting (double / single / off) | ⚠️ | Measurement (test34) recommends **single**, but the default is still **double** |
-| VFO repeater shift, auto shift | ❓ | FM via repeater used during the test builds (Dec 14-19), no dated test record |
+| VFO repeater shift, auto shift | ✅ | FM via repeater during the test builds, 14-20 Dec (owner's check, no single dated test) |
 | Settings > Audio: FM compressor, mic AGC | ✅ | test61, 20 Dec, same speech sample: compressor point 11 gives 1.75 kHz with quiet parts strongly raised; AGC level 4 gives 1.21 kHz, hardly any effect |
 | CTCSS tail elimination, TX (phase shift in the last 200 ms) | ✅ | test63, 20 Dec, bench: tone present for the whole transmission, shift 200 ms before the end at all settings (120/180/240). *test-build-all only* |
 | CTCSS tail elimination, RX (mute on the shift of the received tone, max 400 ms) | 🔧 | test64/65, 20 Dec: mute worked, then stayed latched or got lost at the shift. Fixed in test66 (*test-build-all only*), retest pending |
@@ -126,7 +125,7 @@ multimeter.
 | Feature | Status | Evidence |
 | --- | --- | --- |
 | TX power 0.1 / 0.2 / 0.5 / 1 / 2.5 / 5 W | ✅ | 14 Dec, 435 MHz, full battery: 0.11 / 0.18 / 0.49 / 1.00 / 2.50 / 4.80 W |
-| Volume knob range, channel knob, FM gains after M17 | ❓ | In use since Dec 14, no dated test record |
+| Volume knob range, channel knob, FM gains after M17 | ✅ | Daily use, 14-20 Dec (owner's check, no single dated test) |
 | RSSI calibrated per band, linear dBm meter, squelch in dBm | ✅ / 🔧 | Calibration against tinySA, 16-17 Dec (one radio). Squelch in dBm partly tested (test47) |
 | Battery: measured Li-ion curve, voltage correction, icon / percent | ✅ | test55, 19 Dec: 8.31 V shown at 8.355 V (multimeter); ~45 mV pack-dependent offset |
 | Backlight dimming and standby brightness | ⚠️ | 11 steps, lowest step 9.1 % (a finer IrDA-based dimming was tried and reverted, test56) |
@@ -134,8 +133,8 @@ multimeter.
 | Scan, channel lists without DMR channels, banks | ✅ | test27, 14 Dec |
 | Device Memory: channels saved on the radio, editable | ✅ / 🔧 | test27, 14 Dec. Power-fail safe journal (PR #52): built |
 | PTT inside a menu leaves the menu and transmits | 🔧 | Built (test32+) |
-| Calm main screen, macro tiles, menus regrouped, knob changes values in settings | ❓ | In daily use since test24-test55 (14-19 Dec); knob behaviour of test55 not in a test record |
-| Boot splash and About screen of this fork | ❓ | Shown on every test build |
+| Calm main screen, macro tiles, menus regrouped, knob changes values in settings | ✅ | Daily use, test24-test66 (14-20 Dec; owner's check, no single dated test) |
+| Boot splash and About screen of this fork | ✅ | Shown on every test build, test17-test66 |
 
 ### Measuring and USB
 
