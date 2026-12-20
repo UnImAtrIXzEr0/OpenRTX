@@ -1174,6 +1174,10 @@ static void usbSendStatus()
              (unsigned) q.badFrames, (unsigned long) q.bertBits,
              (unsigned long) q.bertErrors,
              (unsigned long) codec_clippedFrames());
+    // BERT since power-on, over every new lock (fades) and resync
+    STAT_ADD(" bert_bits_sum=%lu bert_err_sum=%lu bert_locks=%lu",
+             (unsigned long) q.bertBitsSum, (unsigned long) q.bertErrorsSum,
+             (unsigned long) q.bertLocks);
     #endif
 
     #ifdef CONFIG_CTCSS_TAIL

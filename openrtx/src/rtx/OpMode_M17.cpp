@@ -80,6 +80,15 @@ static volatile struct m17RxQuality rxQuality = { false, -1, 0, 0, false, 0, 0 }
 static uint32_t rxErrorBits = 0;   // Bit errors of the accepted frames
 static uint32_t rxCheckedBits = 0; // Coded bits of the accepted frames
 
+// BERT counters since power-on: the checker restarts with every new lock of
+// the demodulator, which a fade causes in a long BERT transmission
+static uint32_t bertBitsSum = 0;
+static uint32_t bertErrorsSum = 0;
+static uint32_t bertLocks = 0;
+static uint32_t bertPrevBits = 0; // Checker values already added
+static uint32_t bertPrevErrors = 0;
+static bool bertPrevLocked = false;
+
 void rtx_m17RxQuality(struct m17RxQuality *quality)
 {
     quality->locked = rxQuality.locked;
@@ -89,6 +98,9 @@ void rtx_m17RxQuality(struct m17RxQuality *quality)
     quality->bertLocked = rxQuality.bertLocked;
     quality->bertBits = rxQuality.bertBits;
     quality->bertErrors = rxQuality.bertErrors;
+    quality->bertBitsSum = bertBitsSum;
+    quality->bertErrorsSum = bertErrorsSum;
+    quality->bertLocks = bertLocks;
 }
 
 // Add a BERT frame: channel bit errors as for the stream frames, plus the
@@ -104,6 +116,30 @@ static void rxQualityAddBert(const FrameDecoder &decoder)
     rxQuality.bertLocked = prbs.isLocked();
     rxQuality.bertBits = prbs.bits();
     rxQuality.bertErrors = prbs.errors();
+
+    // Add what the checker counted since the last frame
+    uint32_t bits = prbs.bits();
+    uint32_t errors = prbs.errors();
+    if ((bits < bertPrevBits) || (errors < bertPrevErrors)) {
+        bertPrevBits = 0;
+        bertPrevErrors = 0;
+    }
+    bertBitsSum += bits - bertPrevBits;
+    bertErrorsSum += errors - bertPrevErrors;
+    bertPrevBits = bits;
+    bertPrevErrors = errors;
+
+    if (prbs.isLocked() && (bertPrevLocked == false))
+        bertLocks++;
+    bertPrevLocked = prbs.isLocked();
+}
+
+// The decoder and its BERT checker were reset: count from zero again
+static void bertSumRestart()
+{
+    bertPrevBits = 0;
+    bertPrevErrors = 0;
+    bertPrevLocked = false;
 }
 
 // Add a decoded stream frame to the receive quality of this transmission
@@ -369,6 +405,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
         audioPath_release(rxAudioPath);
 
         decoder.reset();
+        bertSumRestart();
         locked = lock;
         rxFrameSeen = false;
         streamEnded = false;

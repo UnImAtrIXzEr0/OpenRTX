@@ -193,13 +193,18 @@ int8_t rtx_fmRxToneDetected();
  * read from the UI.
  */
 struct m17RxQuality {
-    bool locked;         ///< Demodulator locked on a transmission.
-    int16_t berPermille; ///< Channel bit error rate, -1 if not measured yet.
-    uint16_t frames;     ///< Stream frames of the current/last transmission.
-    uint16_t badFrames;  ///< Of which rejected for too many bit errors.
-    bool bertLocked;     ///< BERT frames received, PRBS9 sequence found.
-    uint32_t bertBits;   ///< BERT payload bits checked.
-    uint32_t bertErrors; ///< Of which wrong after the error correction.
+    bool locked;            ///< Demodulator locked on a transmission.
+    int16_t berPermille;    ///< Channel bit error rate, -1 if not measured yet.
+    uint16_t frames;        ///< Stream frames of the current/last transmission.
+    uint16_t badFrames;     ///< Of which rejected for too many bit errors.
+    bool bertLocked;        ///< BERT frames received, PRBS9 sequence found.
+    uint32_t bertBits;      ///< BERT payload bits checked.
+    uint32_t bertErrors;    ///< Of which wrong after the error correction.
+    uint32_t bertBitsSum;   ///< BERT bits checked since power-on, over all
+                            ///< transmissions and resynchronisations.
+    uint32_t bertErrorsSum; ///< Of which wrong, since power-on.
+    uint32_t bertLocks;     ///< PRBS9 locks found since power-on: more than
+                            ///< one per transmission means resyncs.
 };
 
 /**
