@@ -47,7 +47,7 @@ The easiest way to flash and back up the radio is [qRTX](#qrtx).
 
 | Branch | Content |
 | --- | --- |
-| `master` | Released fork state: upstream OpenRTX v0.5.0 (+2 upstream commits) plus the fork work. |
+| `master` | Fork state after the hardware tests: upstream OpenRTX v0.5.0 (+2 upstream commits) plus the fork work. |
 | `claude/test-build-all` | Integration branch. Every successful build is published as a test pre-release. |
 | `claude/*` | Work branches of single features (pull requests). |
 
@@ -72,9 +72,7 @@ too, but nobody has tested them in this fork. The per-radio table is in the
   Keep one row per feature, and always name the build and date of a test.
 -->
 
-**Status as of test build `test66` (`claude/test-build-all` at `e1dd19fc`, 20 Dec 2026).**
-`master` holds the state of `test55` (`7d4c294c`); rows marked *test-build-all only* are not on
-`master` yet.
+**Status as of `master` at `b8f2d3c7` (= test build `test69`, `1cb2c051`, 20 Dec 2026).**
 
 Legend:
 
@@ -99,11 +97,13 @@ multimeter.
 | Destinations: reflectors and stations, link/unlink/ECHO/INFO from the radio | ✅ / 🔧 | Destination selection tested via hotspot (test30, 15 Dec). F1 + knob shortcut and Destinations tabs: built, not tested |
 | M17 SMS: channel access, 480 ms packet preamble, templates, echo mark, inbox in flash | ✅ / 🔧 | Sending and echo via hotspot tested (test34, 15 Dec). Power-fail safe storage (PR #52): built |
 | Persistent Last Heard log in flash (time, duration, dBm, destination) | 🔧 | Built (test53+), not tested |
-| RX: LSF assembled only from LICH segments of one superframe (late entry fix) | 🔧 | test62+, *test-build-all only*. Unit tests. Also proposed upstream (OpenRTX#627) |
-| RX: stream end per spec (EOS, lock lost after 6 missed syncs) | 🔧 | test62+, *test-build-all only* |
+| RX: LSF assembled only from LICH segments of one superframe (late entry fix) | 🔧 | test62+. Unit tests. Also proposed upstream (OpenRTX#627) |
+| RX: stream end per spec (EOS, lock lost after 6 missed syncs) | 🔧 | test62+ |
 | BERT receive (Test Page counts bit errors) | ✅ | test61, 20 Dec: USRP B210 as source over ~1 m of air, receiver locked from about -93 dBm (435 MHz) / -86 dBm (145.5 MHz), 0 errors in 39 373 bits after FEC. Lock only on an LSF at the start, so this is an acquisition threshold, not a sensitivity figure |
-| BERT as in the spec (no LSF, preamble + BERT frames) | 🔧 | test62+, *test-build-all only*: not tested yet |
-| Only Codec 2 3200 voice streams are played as voice | 🔧 | test62+, *test-build-all only* |
+| BERT as in the spec (no LSF, preamble + BERT frames) | 🔧 | test62+: not tested yet |
+| Only Codec 2 3200 voice streams are played as voice | 🔧 | test62+ |
+| RX fade handling: damaged sync decoded while locked, lost voice frames concealed (max 80 ms), BERT resync per spec | 🔧 | test68+ |
+| BERT totals since power-on in `ORTX-STAT` | 🔧 | test69 |
 
 ### FM
 
@@ -113,11 +113,11 @@ multimeter.
 | 200 ms TX pre-roll + mic band-pass (TX start) | ✅ | IQ test39/40, 16 Dec |
 | CTCSS | ✅ | IQ test34, 15 Dec: 67.0 Hz, 363 Hz deviation, clean |
 | DTMF send (A-D on keys, stored sequences) | ✅ | IQ test34, 15 Dec: tone frequencies exact. DTMF receive display: not verified |
-| Pre-/de-emphasis setting (double / single / off) | ⚠️ | Measurement (test34) recommends **single**, but the default is still **double** |
+| Pre-/de-emphasis setting (double / single / off), default **single** | ✅ / 🔧 | Measurement (test34) recommends single. New default since test67 (stored values are kept; double stays selectable): built |
 | VFO repeater shift, auto shift | ✅ | FM via repeater during the test builds, 14-20 Dec (owner's check, no single dated test) |
 | Settings > Audio: FM compressor, mic AGC | ✅ | test61, 20 Dec, same speech sample: compressor point 11 gives 1.75 kHz with quiet parts strongly raised; AGC level 4 gives 1.21 kHz, hardly any effect |
-| CTCSS tail elimination, TX (phase shift in the last 200 ms) | ✅ | test63, 20 Dec, bench: tone present for the whole transmission, shift 200 ms before the end at all settings (120/180/240). *test-build-all only* |
-| CTCSS tail elimination, RX (mute on the shift of the received tone, max 400 ms) | 🔧 | test64/65, 20 Dec: mute worked, then stayed latched or got lost at the shift. Fixed in test66 (*test-build-all only*), retest pending |
+| CTCSS tail elimination, TX (phase shift in the last 200 ms) | ✅ | test63, 20 Dec, bench: tone present for the whole transmission, shift 200 ms before the end at all settings (120/180/240) |
+| CTCSS tail elimination, RX (mute on the shift of the received tone, max 400 ms) | 🔧 | test64/65, 20 Dec: mute worked, then stayed latched or got lost at the shift. Fixed in test66, retest pending |
 | Mic level bar while transmitting | 🔧 | FM bar fix not confirmed on hardware |
 
 ### Radio, display, battery
@@ -145,9 +145,11 @@ multimeter.
 | USB host protocol for qRTX: codeplug, full backup/restore, firmware backup, `ORTX-GET` / `ORTX-SET`, `ORTX-BATT`, `ORTX-BOOTLOADER` | ✅ | Backup, firmware update and bootloader entry over qRTX tested (test34, 15 Dec) |
 | Restore verified by read-back (PR #52) | 🔧 | Built |
 | `ORTX-STAT` live values | ✅ | Read by the test bench scripts, test58-test61 |
-| `ORTX-TEST` test mode for a test bench (TX only after ENTER on the radio, max 1 W, max 30 s) | ✅ | test bench 20 Dec, test58-test61 |
-| `ORTX-TEST rxctcss`: tone squelch of the test channel | ✅ | Used for the RX tail tests, test63-test65, 20 Dec. *test-build-all only* |
-| `ORTX-SMS`: send an M17 SMS from a host tool | ✅ | test64, 20 Dec, bench: sent in 1.2-1.5 s. *test-build-all only*. Reading received SMS over USB: not built yet |
+| `ORTX-TEST` test mode for a test bench (lower-case commands, TX only after ENTER on the radio, max 1 W, max 30 s) | ✅ | test bench 20 Dec, test58-test61 |
+| `ORTX-TEST`: a USB bus reset ends the test mode; last transmission (`last_*`) in `ORTX-STAT` | 🔧 | test67 / test69 |
+| `ORTX-TEST rxctcss`: tone squelch of the test channel | ✅ | Used for the RX tail tests, test63-test65, 20 Dec |
+| `ORTX-SMS`: send an M17 SMS from a host tool | ✅ | test64, 20 Dec, bench: sent in 1.2-1.5 s |
+| `ORTX-SMS list / info / read`: read the inbox over USB; received text kept as UTF-8 | 🔧 | test67 / test69 |
 
 ## Known limitations
 
@@ -158,9 +160,7 @@ multimeter.
   reference on 14 Dec.
 - **FM 25 kHz** reaches only about **3.5 kHz deviation**, not 5 kHz, even at 0 dB mic gain
   (measured test61, 20 Dec).
-- **Pre-emphasis** defaults to *double*; the measurements recommend *single*
-  (Settings > Audio > Microphone).
-- **CTCSS tail elimination on receive** (test66) and the **M17 receive fixes** (test62+) are not tested yet.
+- **CTCSS tail elimination on receive** (test66) and the **M17 receive fixes** (test62-test69) are not tested yet.
 - **BERT** since test62 follows the spec and cannot be received by older builds of this fork.
 - **Mic and USB share a jack**: the microphone does not work while the USB cable is plugged in.
 - **SMS via hotspot** needs modem firmware that knows the M17 packet sync (for example
