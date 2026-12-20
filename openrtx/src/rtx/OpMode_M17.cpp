@@ -65,6 +65,17 @@ static bool txTestIsTone()
 }
 
 // Receive quality for the test page, written by the RTX thread
+/*
+ * A transmission is requested by the PTT, unless the UI blocks it, or by a
+ * host tool in test mode, which only the hard lockout blocks.
+ */
+static bool pttTxRequest(const rtxStatus_t *status)
+{
+    bool ptt = platform_getPttStatus() && (status->pttDisable == 0);
+    bool host = rtx_hostPtt() && (status->txDisable == 0);
+    return ptt || host;
+}
+
 static volatile struct m17RxQuality rxQuality = { false, -1, 0, 0, false, 0, 0 };
 static uint32_t rxErrorBits = 0;   // Bit errors of the accepted frames
 static uint32_t rxCheckedBits = 0; // Coded bits of the accepted frames
@@ -305,7 +316,7 @@ void OpMode_M17::offState(rtxStatus_t *const status)
         return;
     }
 
-    if (platform_getPttStatus() && (status->pttDisable == 0)) {
+    if (pttTxRequest(status)) {
         startTx = true;
         status->opStatus = TX;
         return;
@@ -543,7 +554,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
     // Leave RX to transmit: on PTT, unless it is blocked, or for a packet
     // once the channel is free
-    bool pttTx = platform_getPttStatus() && (status->pttDisable == 0);
+    bool pttTx = pttTxRequest(status);
     bool pktTx = false;
     if ((pttTx == false) && (currTxPkt != nullptr)) {
         pktTx = pktChannelAccess(lock);
@@ -674,7 +685,8 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     codec_popFrame(dataFrame.data() + 8, true);
 
     // TX ends on PTT release or on a hard lockout (transmit time limit)
-    if ((platform_getPttStatus() == false) || status->txDisable) {
+    bool pttAny = platform_getPttStatus() || rtx_hostPtt();
+    if ((pttAny == false) || status->txDisable) {
         lastFrame = true;
         startRx = true;
         status->opStatus = OFF;

@@ -211,6 +211,20 @@ struct m17RxQuality {
 void rtx_m17RxQuality(struct m17RxQuality *quality);
 
 /**
+ * Start or end a transmission on request of a host tool over USB (test mode,
+ * "ORTX-TEST TX"). It acts like the PTT, also when the UI blocks the PTT,
+ * but never against a hard TX lockout (txDisable). Thread-safe.
+ *
+ * @param on: true to transmit.
+ */
+void rtx_setHostPtt(bool on);
+
+/**
+ * @return true while a host tool requests a transmission.
+ */
+bool rtx_hostPtt();
+
+/**
  * Get current status of the RX squelch. This function is thread-safe and can
  * be called also from threads other than the one running the RTX task.
  * @return true if RX squelch is open.
