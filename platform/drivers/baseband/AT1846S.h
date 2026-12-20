@@ -219,6 +219,19 @@ public:
     }
 
     /**
+     * Enable or disable the squelch tail elimination function, register 0x30
+     * bit 11 (tail_elim_en). Without it the chip neither shifts the phase of
+     * the transmitted tone (0x4E shift_sel) nor detects a shift in RX
+     * (AT1846S programming guide 1.4).
+     *
+     * @param enable: true to enable the function.
+     */
+    inline void enableTailElim(const bool enable)
+    {
+        maskSetRegister(0x30, 0x0800, enable ? 0x0800 : 0x0000);
+    }
+
+    /**
      * Shift the phase of the transmitted CTCSS tone, for squelch tail
      * elimination at the end of a transmission (register 0x4E, shift_sel).
      *
@@ -254,13 +267,47 @@ public:
 
     /**
      * Check for a CTCSS phase shift in the received tone (flag register
-     * 0x1C, invert_det).
+     * 0x1C, invert_det and ctcss_shift).
      *
      * @return true if a phase shift has been detected.
      */
     inline bool rxCtcssShiftDetected()
     {
-        return (i2c_readReg16(0x1C) & 0x0020) != 0;
+        return ctcssShiftInFlags(readCtcssFlags());
+    }
+
+    /**
+     * Read the CTCSS/CDCSS flag register 0x1C.
+     *
+     * @return register value.
+     */
+    inline uint16_t readCtcssFlags()
+    {
+        return i2c_readReg16(0x1C);
+    }
+
+    /**
+     * @param flags: value of register 0x1C.
+     * @return true if it reports a CTCSS phase shift: bit 5 invert_det or
+     * bits 4:3 ctcss_shift (0, 120, 180 or 240 degrees detected).
+     */
+    static inline bool ctcssShiftInFlags(const uint16_t flags)
+    {
+        return (flags & 0x0038) != 0;
+    }
+
+    /**
+     * Also detect the RX tone on CTCSS1 (0x4A, 0x3A bit 0), next to the
+     * CTCSS2 detection of enableRxCtcss(). The programming guide gives 0x4A
+     * as the CTCSS1 frequency "for tx and rx"; the phase shift detection of
+     * the tail elimination is assumed to work on CTCSS1 (not verified).
+     *
+     * @param freq: CTCSS tone frequency.
+     */
+    void enableRxCtcss1(const tone_t freq)
+    {
+        i2c_writeReg16(0x4A, freq*10);          // Set CTCSS1 frequency reg.
+        maskSetRegister(0x3A, 0x0001, 0x0001);  // CTCSS1 freq. detection
     }
 
     /**

@@ -19,6 +19,8 @@
 #include "protocols/M17/Utils.hpp"
 #include "protocols/M17/DSP.hpp"
 #include "protocols/M17/FrameDecoder.hpp"
+#include "protocols/M17/FrameEncoder.hpp"
+#include "protocols/M17/Prbs9.hpp"
 #include "protocols/M17/Synchronizer.hpp"
 #include "core/fir.hpp"
 #include "M17Signal.hpp"
@@ -294,10 +296,26 @@ TEST_CASE("Demodulator releases the lock at the end of a transmission",
     REQUIRE(release - tx.end < FRAME_SAMPLES / 2);
 }
 
+TEST_CASE("Demodulator releases the lock of a faded transmission after 240 ms",
+          "[m17][demodulator]")
+{
+    // No EOT frame: the stream ends when no stream frame has been received
+    // for six frame periods (M17 spec, stream mode)
+    std::vector<int8_t> symbols;
+    Transmission tx = appendTransmission(symbols,
+                                         M17Signal::voiceFrames(10, false));
+    symbols.insert(symbols.end(), 4800, 0);
+    auto transitions = lockTransitions(M17Signal::rrcBaseband(symbols));
+
+    REQUIRE(transitions.size() == 2);
+    REQUIRE(transitions[1] > tx.end + 5 * FRAME_SAMPLES);
+    REQUIRE(transitions[1] < tx.end + 6 * FRAME_SAMPLES + FRAME_SAMPLES / 2);
+}
+
 TEST_CASE("Demodulator stays locked through the packet frames of an SMS",
           "[m17][demodulator]")
 {
-    // 12 packet frames, more than the five missed syncs ending a lock
+    // 12 packet frames, more than the six missed syncs ending a lock
     std::vector<int8_t> symbols;
     auto frames = M17Signal::smsFrames(12, 'a');
     Transmission tx = appendTransmission(symbols, frames);
@@ -421,6 +439,116 @@ TEST_CASE("Demodulator receives an SMS starting during a false lock",
     REQUIRE(transitions[2] > tx.lsfStart);
     REQUIRE(transitions[2] < tx.lsfStart + FRAME_SAMPLES);
     REQUIRE(transitions[3] > tx.end);
+}
+
+/**
+ * Symbols of a BERT transmission as the M17 spec defines it: a preamble
+ * starting with -3, the BERT frames, no LSF, and an EOT frame.
+ *
+ * @param numFrames: number of BERT frames.
+ * @param skip: frames left out at the start, preamble included when not
+ * zero, as for a receiver tuning in during the transmission.
+ * @return the symbols, after 50 ms of silence.
+ */
+static std::vector<int8_t> bertSymbols(const size_t numFrames,
+                                       const size_t skip)
+{
+    M17::FrameEncoder enc;
+    M17::Prbs9Generator gen;
+    std::vector<int8_t> symbols(1200, 0);
+
+    if (skip == 0) {
+        for (size_t i = 0; i < M17::FRAME_SYMBOLS; i++)
+            symbols.push_back((i % 2 == 0) ? -3 : +3);
+    }
+
+    M17::frame_t frame;
+    for (size_t f = 0; f < numFrames; f++) {
+        enc.encodeBertFrame(gen, frame);
+        if (f >= skip)
+            M17Signal::appendFrame(symbols, frame);
+    }
+
+    enc.encodeEotFrame(frame);
+    M17Signal::appendFrame(symbols, frame);
+    symbols.insert(symbols.end(), 400, 0);
+
+    return symbols;
+}
+
+/**
+ * Count the BERT frames decoded while locked, as OpMode_M17 does.
+ *
+ * @param baseband: 24 kHz baseband.
+ * @param decoder: frame decoder, holding the PRBS9 check afterwards.
+ * @return the number of BERT frames.
+ */
+static size_t bertFrames(const std::vector<int16_t> &baseband,
+                         M17::FrameDecoder &decoder)
+{
+    M17::Demodulator demod;
+    demod.init();
+    decoder.reset();
+
+    size_t count = 0;
+    auto last = M17::FrameType::UNKNOWN;
+    for (size_t i = 0; i < baseband.size(); i++) {
+        bool ready = demod.sample(baseband[i]);
+        if (!ready || !demod.isLocked())
+            continue;
+
+        // As OpMode_M17: a frame with a damaged sync word, after a BERT one
+        auto type = decoder.decodeFrame(demod.getSoftFrame(), last);
+        last = (type == M17::FrameType::BERT) ? type : M17::FrameType::UNKNOWN;
+        if (type == M17::FrameType::BERT)
+            count++;
+    }
+
+    demod.terminate();
+    return count;
+}
+
+TEST_CASE("Demodulator locks on a BERT transmission without an LSF",
+          "[m17][demodulator][bert]")
+{
+    M17::FrameDecoder decoder;
+    auto baseband = M17Signal::rrcBaseband(bertSymbols(20, 0));
+
+    // Locked on the first BERT syncword: all frames counted, no errors
+    REQUIRE(bertFrames(baseband, decoder) == 20);
+    REQUIRE(decoder.bertChecker().isLocked());
+    REQUIRE(decoder.bertChecker().errors() == 0);
+}
+
+TEST_CASE("Demodulator locks on a BERT transmission joined midway",
+          "[m17][demodulator][bert]")
+{
+    // No preamble, the first frames missed: the lock is taken on the first
+    // BERT syncword received and the PRBS9 check synchronises by itself
+    M17::FrameDecoder decoder;
+    auto baseband = M17Signal::rrcBaseband(bertSymbols(20, 7));
+
+    REQUIRE(bertFrames(baseband, decoder) >= 12);
+    REQUIRE(decoder.bertChecker().isLocked());
+    REQUIRE(decoder.bertChecker().errors() == 0);
+}
+
+TEST_CASE("BERT frames with a damaged sync word are still counted",
+          "[m17][demodulator][bert]")
+{
+    // The last five sync symbols of the eleventh frame at the inner level,
+    // five bits wrong and more than four from any sync word: the frame is
+    // not recognized by its sync word, but decoded at its place
+    std::vector<int8_t> symbols = bertSymbols(20, 0);
+    size_t start = 1200 + M17::FRAME_SYMBOLS + 10 * M17::FRAME_SYMBOLS;
+    for (size_t i = 3; i < 8; i++)
+        symbols[start + i] /= 3;
+
+    M17::FrameDecoder decoder;
+    auto baseband = M17Signal::rrcBaseband(symbols);
+    REQUIRE(bertFrames(baseband, decoder) == 20);
+    REQUIRE(decoder.bertChecker().isLocked());
+    REQUIRE(decoder.bertChecker().errors() == 0);
 }
 
 TEST_CASE("Demodulator maintains lock across multiple consecutive stream frames",

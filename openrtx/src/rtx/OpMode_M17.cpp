@@ -65,9 +65,29 @@ static bool txTestIsTone()
 }
 
 // Receive quality for the test page, written by the RTX thread
+/*
+ * A transmission is requested by the PTT, unless the UI blocks it, or by a
+ * host tool in test mode, which only the hard lockout blocks.
+ */
+static bool pttTxRequest(const rtxStatus_t *status)
+{
+    bool ptt = platform_getPttStatus() && (status->pttDisable == 0);
+    bool host = rtx_hostPtt() && (status->txDisable == 0);
+    return ptt || host;
+}
+
 static volatile struct m17RxQuality rxQuality = { false, -1, 0, 0, false, 0, 0 };
 static uint32_t rxErrorBits = 0;   // Bit errors of the accepted frames
 static uint32_t rxCheckedBits = 0; // Coded bits of the accepted frames
+
+// BERT counters since power-on: the checker restarts with every new lock of
+// the demodulator, which a fade causes in a long BERT transmission
+static uint32_t bertBitsSum = 0;
+static uint32_t bertErrorsSum = 0;
+static uint32_t bertLocks = 0;
+static uint32_t bertPrevBits = 0; // Checker values already added
+static uint32_t bertPrevErrors = 0;
+static bool bertPrevLocked = false;
 
 void rtx_m17RxQuality(struct m17RxQuality *quality)
 {
@@ -78,6 +98,9 @@ void rtx_m17RxQuality(struct m17RxQuality *quality)
     quality->bertLocked = rxQuality.bertLocked;
     quality->bertBits = rxQuality.bertBits;
     quality->bertErrors = rxQuality.bertErrors;
+    quality->bertBitsSum = bertBitsSum;
+    quality->bertErrorsSum = bertErrorsSum;
+    quality->bertLocks = bertLocks;
 }
 
 // Add a BERT frame: channel bit errors as for the stream frames, plus the
@@ -93,6 +116,30 @@ static void rxQualityAddBert(const FrameDecoder &decoder)
     rxQuality.bertLocked = prbs.isLocked();
     rxQuality.bertBits = prbs.bits();
     rxQuality.bertErrors = prbs.errors();
+
+    // Add what the checker counted since the last frame
+    uint32_t bits = prbs.bits();
+    uint32_t errors = prbs.errors();
+    if ((bits < bertPrevBits) || (errors < bertPrevErrors)) {
+        bertPrevBits = 0;
+        bertPrevErrors = 0;
+    }
+    bertBitsSum += bits - bertPrevBits;
+    bertErrorsSum += errors - bertPrevErrors;
+    bertPrevBits = bits;
+    bertPrevErrors = errors;
+
+    if (prbs.isLocked() && (bertPrevLocked == false))
+        bertLocks++;
+    bertPrevLocked = prbs.isLocked();
+}
+
+// The decoder and its BERT checker were reset: count from zero again
+static void bertSumRestart()
+{
+    bertPrevBits = 0;
+    bertPrevErrors = 0;
+    bertPrevLocked = false;
 }
 
 // Add a decoded stream frame to the receive quality of this transmission
@@ -120,7 +167,8 @@ static inline void setPktError(struct pktDesc *pkt, int error)
 
 OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
-    extendedCall(false), invertTxPhase(false), invertRxPhase(false),
+    extendedCall(false), rxFrameSeen(false), streamEnded(false),
+    lastRxType(FrameType::UNKNOWN), invertTxPhase(false), invertRxPhase(false),
     txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txClipTicks(0),
     rxUnderruns(0), rxDroppedFrames(0), rxGlitchTicks(0), currRxPkt(nullptr),
     currTxPkt(nullptr), csmaStart(0), csmaSlot(0), csmaRand(0x4D3137)
@@ -305,7 +353,7 @@ void OpMode_M17::offState(rtxStatus_t *const status)
         return;
     }
 
-    if (platform_getPttStatus() && (status->pttDisable == 0)) {
+    if (pttTxRequest(status)) {
         startTx = true;
         status->opStatus = TX;
         return;
@@ -357,23 +405,41 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
         audioPath_release(rxAudioPath);
 
         decoder.reset();
+        bertSumRestart();
         locked = lock;
-
-        // New transmission: measure its receive quality from scratch
-        rxQuality.berPermille = -1;
-        rxQuality.frames = 0;
-        rxQuality.badFrames = 0;
-        rxQuality.bertLocked = false;
-        rxQuality.bertBits = 0;
-        rxQuality.bertErrors = 0;
-        rxErrorBits = 0;
-        rxCheckedBits = 0;
+        rxFrameSeen = false;
+        streamEnded = false;
+        lastRxType = FrameType::UNKNOWN;
+        rxConceal.reset();
+        rxQualityRestart();
     }
 
     if (locked) {
         // Process new data
         if (newData) {
-            auto type = decoder.decodeFrame(demodulator.getSoftFrame());
+            // The demodulator keeps the frame timing through a fade: a frame
+            // whose sync word is damaged, in a stream or BERT transmission,
+            // is decoded as one more frame of it
+            auto type = decoder.decodeFrame(demodulator.getSoftFrame(),
+                                            lastRxType);
+            bool cont = (type == FrameType::STREAM)
+                     || (type == FrameType::BERT);
+            lastRxType = cont ? type : FrameType::UNKNOWN;
+
+            // A new LSF ends the stream received so far (M17 spec, stream
+            // mode), as when a station follows another one without its EOT
+            // frame being received: the data of the previous one must not
+            // be kept, such as its extended callsign.
+            if ((type == FrameType::LINK_SETUP) && rxFrameSeen) {
+                codec_stop(rxAudioPath);
+                audioPath_release(rxAudioPath);
+                rxClearTransmission(status);
+                rxQualityRestart();
+                streamEnded = false;
+                rxConceal.reset();
+            }
+
+            rxFrameSeen = true;
             if (type == FrameType::STREAM)
                 rxQualityAddFrame(decoder);
             else if (type == FrameType::BERT)
@@ -456,12 +522,15 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 bool callMatch = (Callsign(status->source_address) == dst)
                               || dst.isSpecial();
 
-                // Open audio path only for stream frames with matching
-                // CAN/callsign, and only on one whose payload was decoded: a
+                // Open audio path only for stream frames of a voice stream
+                // (M17 spec: Data and Voice+Data streams are not played as
+                // 3200 bit/s voice) with matching CAN/callsign, and only on
+                // one whose payload was decoded: a
                 // rejected frame repeats the previous one, and before the
                 // first accepted frame there is none to repeat.
                 uint8_t pthSts = audioPath_getStatus(rxAudioPath);
-                if ((pthSts == PATH_CLOSED) && (canMatch == true)
+                if ((pthSts == PATH_CLOSED) && (streamEnded == false)
+                    && lsf.isVoiceStream() && (canMatch == true)
                     && (callMatch == true) && (type == FrameType::STREAM)
                     && decoder.streamFrameValid()) {
                     rxAudioPath = audioPath_request(SOURCE_MCU, SINK_SPK,
@@ -469,8 +538,11 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                     pthSts = audioPath_getStatus(rxAudioPath);
                 }
 
-                // Extract audio data and sent it to codec
-                if ((type == FrameType::STREAM) && (pthSts == PATH_OPEN)) {
+                // Extract audio data and sent it to codec, up to the frame
+                // marked as the last one of the stream: what follows until
+                // the EOT frame or the loss of the lock is not played
+                if ((type == FrameType::STREAM) && (pthSts == PATH_OPEN)
+                    && (streamEnded == false)) {
                     // (re)start codec2 module if not already up
                     if (codec_running() == false) {
                         codec_setRxConfig(state.settings.m17RxLevel,
@@ -480,12 +552,29 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                                           true);
                     }
 
+                    // A frame that could not be decoded is replaced by the
+                    // previous one, then by silence (M17 spec, lost frames):
+                    // the decoder keeps its timing without repeating a
+                    // syllable through a whole fade
                     StreamFrame sf = decoder.getStreamFrame();
-                    codec_pushFrame(sf.data(), false);
-                    codec_pushFrame(sf.data() + 8, false);
+                    auto action = rxConceal.next(decoder.streamFrameValid());
+                    bool silent = (action == VoiceConcealment::Action::SILENCE);
+                    codec_pushFrame(silent ? silenceFrame : sf.data(), false);
+                    codec_pushFrame(silent ? silenceFrame : sf.data() + 8,
+                                    false);
                 }
+
+                // The stream ends at the frame whose frame number has its
+                // most significant bit set (M17 spec, stream mode). Only an
+                // accepted frame counts: a rejected one repeats the previous.
+                if ((type == FrameType::STREAM) && decoder.streamFrameValid()) {
+                    StreamFrame sf = decoder.getStreamFrame();
+                    if (sf.isLastFrame())
+                        streamEnded = true;
+                }
+
                 // Handle incoming packet frame; CAN and callsign filters apply
-                else if ((type == FrameType::PACKET) && canMatch && callMatch) {
+                if ((type == FrameType::PACKET) && canMatch && callMatch) {
                     PacketFrame pf = decoder.getPacketFrame();
 
                     // Claim an RX descriptor on the first frame of
@@ -543,7 +632,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
     // Leave RX to transmit: on PTT, unless it is blocked, or for a packet
     // once the channel is free
-    bool pttTx = platform_getPttStatus() && (status->pttDisable == 0);
+    bool pttTx = pttTxRequest(status);
     bool pktTx = false;
     if ((pttTx == false) && (currTxPkt != nullptr)) {
         pktTx = pktChannelAccess(lock);
@@ -562,21 +651,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
     // Force invalidation of LSF data as soon as lock is lost (for whatever cause)
     if (locked == false) {
-        status->lsfOk = false;
-        dataValid = false;
-        extendedCall = false;
-        status->M17_meta_text[0] = '\0';
-        status->M17_link[0] = '\0';
-        status->M17_refl[0] = '\0';
-        status->M17_gnssValid = false;
-
-        metaText.reset();
-
-        // A packet cut short can no longer complete: hand its descriptor back
-        if (currRxPkt != nullptr) {
-            setPktError(currRxPkt, -EIO);
-            currRxPkt = nullptr;
-        }
+        rxClearTransmission(status);
 
         // Let the codec play the audio already queued, unless leaving RX
         if ((status->opStatus != RX) || codec_queueEmpty(rxAudioPath)) {
@@ -584,6 +659,38 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
             audioPath_release(rxAudioPath);
         }
     }
+}
+
+void OpMode_M17::rxClearTransmission(rtxStatus_t *const status)
+{
+    status->lsfOk = false;
+    dataValid = false;
+    extendedCall = false;
+    status->M17_meta_text[0] = '\0';
+    status->M17_link[0] = '\0';
+    status->M17_refl[0] = '\0';
+    status->M17_gnssValid = false;
+
+    metaText.reset();
+
+    // A packet cut short can no longer complete: hand its descriptor back
+    if (currRxPkt != nullptr) {
+        setPktError(currRxPkt, -EIO);
+        currRxPkt = nullptr;
+    }
+}
+
+void OpMode_M17::rxQualityRestart()
+{
+    // New transmission: measure its receive quality from scratch
+    rxQuality.berPermille = -1;
+    rxQuality.frames = 0;
+    rxQuality.badFrames = 0;
+    rxQuality.bertLocked = false;
+    rxQuality.bertBits = 0;
+    rxQuality.bertErrors = 0;
+    rxErrorBits = 0;
+    rxCheckedBits = 0;
 }
 
 void OpMode_M17::txState(rtxStatus_t *const status)
@@ -634,18 +741,23 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         // center level then settles while the carrier is still off, instead
         // of being transmitted as a slowly decaying frequency offset at the
         // start of the preamble.
-        modulator.invertPhase(invertTxPhase);
-        modulator.start();
-        radio_enableTx();
-        modulator.sendPreamble();
-
-        // Test signals: the tones replace LSF and stream frames, BERT frames
-        // follow the LSF so that receivers lock on as on a voice call
+        // Test signals: the tones replace LSF and stream frames. A BERT
+        // transmission has no LSF: its preamble, of the BERT polarity, is
+        // followed by the first BERT frame (M17 spec, BERT mode). The
+        // preamble then lasts one block more, to keep the 200ms of preamble
+        // and LSF the encoder queue below is timed for.
         txTest = testSignalIsM17(status->testSignal) ?
                      status->testSignal :
                      static_cast<uint8_t>(TEST_OFF);
         bertSequence.reset();
-        if (txTestIsTone() == false)
+        bool bert = (txTest == TEST_M17_BERT);
+
+        modulator.invertPhase(invertTxPhase);
+        modulator.start();
+        radio_enableTx();
+        modulator.sendPreamble(bert ? 5 : 4, bert);
+
+        if ((txTestIsTone() == false) && (bert == false))
             modulator.sendFrame(m17Frame);
 
         // The encoder ran during the 200ms of preamble and LSF, filling its
@@ -674,7 +786,8 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     codec_popFrame(dataFrame.data() + 8, true);
 
     // TX ends on PTT release or on a hard lockout (transmit time limit)
-    if ((platform_getPttStatus() == false) || status->txDisable) {
+    bool pttAny = platform_getPttStatus() || rtx_hostPtt();
+    if ((pttAny == false) || status->txDisable) {
         lastFrame = true;
         startRx = true;
         status->opStatus = OFF;

@@ -152,8 +152,8 @@ private:
     void reset();
 
     /**
-     * State handler function for DemodState::UNLOCKED: search for an LSF or
-     * stream syncword to acquire a lock on.
+     * State handler function for DemodState::UNLOCKED: search for an LSF,
+     * stream or BERT syncword to acquire a lock on.
      */
     void unlockedState();
 
@@ -234,6 +234,7 @@ private:
     uint32_t                       sampleIndex;     ///< Sample index, from 0 to (SAMPLES_PER_SYMBOL - 1)
     uint32_t                       samplingPoint;   ///< Symbol sampling point
     int8_t                         syncSign;        ///< Sign of the last syncword correlation peak
+    bool                           bertAcquired;    ///< Lock acquired on a BERT syncword
     uint32_t                       sampleCount;     ///< Free-running sample counter
     uint8_t                        missedSyncs;     ///< Missed syncs left before the lock is lost
     bool                           lastSyncValid;   ///< Signs of the last syncword are valid
@@ -243,6 +244,7 @@ private:
 
     Correlator   < SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL > correlator;
     Synchronizer < SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL > lsfSync   {{ +3, +3, +3, +3, -3, -3, +3, -3 }};
+    Synchronizer < SYNCWORD_SYMBOLS, SAMPLES_PER_SYMBOL > bertSync  {{ -3, +3, -3, -3, +3, +3, +3, +3 }};
     Iir          < 3 >                                        sampleFilter{sfNum, sfDen};
     DevEstimator                                              devEstimator;
     ClockRecovery< SAMPLES_PER_SYMBOL >                       clockRec;

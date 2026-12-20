@@ -122,3 +122,70 @@ TEST_CASE("PRBS9 checker locks mid-sequence and counts errors", "[m17][bert]")
     REQUIRE(checker.errors() == 2);
     REQUIRE(checker.bits() > BERT_BITS);
 }
+
+/**
+ * Pack the next bits of a PRBS9 sequence into a frame payload.
+ *
+ * @param gen: sequence generator.
+ * @param bits: payload, MSB first.
+ */
+static void nextFrame(Prbs9Generator &gen,
+                      std::array<uint8_t, BERT_PAYLOAD_BYTES> &bits)
+{
+    bits.fill(0);
+    for (size_t i = 0; i < BERT_BITS; i++)
+        if (gen.next())
+            bits[i / 8] |= (0x80 >> (i % 8));
+}
+
+TEST_CASE("PRBS9 checker keeps its lock below 25 errors in 128 bits",
+          "[m17][bert]")
+{
+    Prbs9Generator gen;
+    std::array<uint8_t, BERT_PAYLOAD_BYTES> bits;
+    Prbs9Checker checker;
+
+    nextFrame(gen, bits);
+    checker.checkFrame(bits.data(), BERT_BITS);
+    REQUIRE(checker.isLocked());
+
+    // 24 errors within the first 128 bits of a frame: still locked, all
+    // of them counted
+    nextFrame(gen, bits);
+    for (size_t i = 0; i < 24; i++)
+        bits[i / 2] ^= (i % 2) ? 0x01 : 0x80;
+    checker.checkFrame(bits.data(), BERT_BITS);
+    REQUIRE(checker.isLocked());
+    REQUIRE(checker.errors() == 24);
+}
+
+TEST_CASE("PRBS9 checker synchronises again after a missed frame",
+          "[m17][bert]")
+{
+    // M17 spec, BERT resynchronization: at 25 errors among the last 128
+    // bits the synchronisation starts anew; bits received while it runs are
+    // not counted.
+    Prbs9Generator gen;
+    std::array<uint8_t, BERT_PAYLOAD_BYTES> bits;
+    Prbs9Checker checker;
+
+    nextFrame(gen, bits);
+    checker.checkFrame(bits.data(), BERT_BITS);
+    REQUIRE(checker.isLocked());
+
+    // One frame lost: the sequence slips by a whole frame
+    nextFrame(gen, bits);
+    for (int f = 0; f < 3; f++) {
+        nextFrame(gen, bits);
+        checker.checkFrame(bits.data(), BERT_BITS);
+    }
+
+    REQUIRE(checker.isLocked());
+    REQUIRE(checker.errors() == 25);
+
+    // Locked again on the sequence: no further errors
+    uint32_t errors = checker.errors();
+    nextFrame(gen, bits);
+    checker.checkFrame(bits.data(), BERT_BITS);
+    REQUIRE(checker.errors() == errors);
+}

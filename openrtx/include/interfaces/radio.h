@@ -78,9 +78,25 @@ void radio_startTxTail(const uint8_t shift);
 /**
  * CTCSS squelch tail elimination, only on targets defining CONFIG_CTCSS_TAIL.
  *
- * @return true if a phase shift of the received CTCSS tone is detected.
+ * @return phase shift state of the received CTCSS tone as reported by the
+ * baseband chip, 0 for none; a change of the value means a new shift.
  */
-bool radio_checkRxTail();
+uint8_t radio_checkRxTail();
+
+/**
+ * CTCSS squelch tail elimination, only on targets defining CONFIG_CTCSS_TAIL:
+ * re-arm the detection of a phase shift after the received tone is gone.
+ */
+void radio_rearmRxTail();
+
+/**
+ * CTCSS squelch tail elimination, only on targets defining CONFIG_CTCSS_TAIL:
+ * raw CTCSS flags of the baseband chip as last read by radio_checkRxTail(),
+ * for diagnostics.
+ *
+ * @return raw flag register value.
+ */
+uint16_t radio_rxTailFlags();
 
 /**
  * FM TX mic level, only on targets defining CONFIG_FM_MIC_LEVEL: the level

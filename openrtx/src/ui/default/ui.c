@@ -73,6 +73,7 @@
 #include "core/beeps.h"
 #include "core/messages.h"
 #include "core/backup.h"
+#include "core/usb_test.h"
 
 /* UI main screen functions, their implementation is in "ui_main.c" */
 extern void _ui_drawMainBackground();
@@ -771,6 +772,96 @@ static bool _ui_fsmBootloaderAsk()
     return true;
 }
 #endif
+
+#if defined(CONFIG_USB_TEST)
+static bool usbTestAskShown = false;
+static bool _ui_exitStandby(long long now);
+
+/*
+ * Confirmation of the test mode requested by a host tool over USB
+ * ("ORTX-TEST ON"), drawn over any screen while it is asked.
+ */
+static void _ui_drawUsbTestAsk()
+{
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "PC test mode");
+
+    point_t line = layout.line2_pos;
+    gfx_print(line, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
+              "Allow PC to transmit?");
+    line.y += 18;
+    gfx_print(line, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
+              "Max 1 W, 30 s per TX,");
+    line.y += 12;
+    gfx_print(line, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
+              "any key stops it");
+    line.y += 18;
+    gfx_print(line, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
+              "ENT Yes   ESC No");
+}
+
+/*
+ * Handles a pending test mode request: shows the confirmation screen and
+ * takes all keys while it is shown. Returns true while the request is
+ * pending, the normal UI then does nothing.
+ */
+static bool _ui_fsmUsbTestAsk()
+{
+    if(usbTest_asking() == false)
+    {
+        if(usbTestAskShown)
+        {
+            usbTestAskShown = false;
+            redraw_needed   = true;
+        }
+
+        return false;
+    }
+
+    if(usbTestAskShown == false)
+    {
+        usbTestAskShown = true;
+        _ui_exitStandby(getTick());
+        redraw_needed = true;
+    }
+
+    // The PTT declines: the radio must not start a test while transmitting
+    if(platform_getPttStatus())
+    {
+        usbTest_answer(false);
+        redraw_needed = true;
+        return true;
+    }
+
+    while(evQueue_wrPos != evQueue_rdPos)
+    {
+        event_t event = evQueue[evQueue_rdPos];
+        evQueue_rdPos = (evQueue_rdPos + 1) % MAX_NUM_EVENTS;
+
+        if(event.type != EVENT_KBD)
+            continue;
+
+        kbd_msg_t msg;
+        msg.value = event.payload;
+        if(msg.keys & KEY_ENTER)
+        {
+            usbTest_answer(true);
+            redraw_needed = true;
+            break;
+        }
+        else if(msg.keys & KEY_ESC)
+        {
+            usbTest_answer(false);
+            redraw_needed = true;
+            break;
+        }
+    }
+
+    return true;
+}
+#endif
+
 
 static void _ui_drawLowBatteryScreen()
 {
@@ -3786,6 +3877,14 @@ static void _ui_testSignalTask(bool *sync_rtx)
     static bool wasTx = false;
     bool tx = (rtx_getStatus()->opStatus == TX);
 
+    // The USB test mode sets the test signal itself and restores it when it
+    // ends: the timeout of the test page must not turn it off meanwhile.
+    if(usbTest_active())
+    {
+        wasTx = tx;
+        return;
+    }
+
     if(state.testSignal != TEST_OFF)
     {
         bool done    = wasTx && (tx == false);
@@ -3862,6 +3961,12 @@ void ui_updateFSM(bool *sync_rtx)
 #if defined(BOOTLOADER_ENTRY)
     // A host tool asked to switch to the bootloader: only that is handled
     if(_ui_fsmBootloaderAsk())
+        return;
+#endif
+
+#if defined(CONFIG_USB_TEST)
+    // A host tool asked for the test mode: only that is handled
+    if(_ui_fsmUsbTestAsk())
         return;
 #endif
 
@@ -5265,6 +5370,14 @@ bool ui_updateGUI()
     if(bootReqState != BOOTREQ_IDLE)
     {
         _ui_drawBootloaderAsk(bootReqState);
+        redraw_needed = false;
+        return true;
+    }
+#endif
+#if defined(CONFIG_USB_TEST)
+    if(usbTest_asking())
+    {
+        _ui_drawUsbTestAsk();
         redraw_needed = false;
         return true;
     }

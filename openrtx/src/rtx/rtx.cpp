@@ -9,6 +9,7 @@
 #include "hwconfig.h"
 #include <string.h>
 #include "rtx/rtx.h"
+#include <atomic>
 #include "rtx/OpMode_FM.hpp"
 #include "rtx/OpMode_M17.hpp"
 
@@ -218,6 +219,18 @@ void rtx_task()
 rssi_t rtx_getRssi()
 {
     return rssi;
+}
+
+static std::atomic<bool> hostPtt(false);
+
+void rtx_setHostPtt(bool on)
+{
+    hostPtt.store(on, std::memory_order_relaxed);
+}
+
+bool rtx_hostPtt()
+{
+    return hostPtt.load(std::memory_order_relaxed);
 }
 
 bool rtx_rxSquelchOpen()

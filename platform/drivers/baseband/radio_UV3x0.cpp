@@ -158,15 +158,15 @@ void radio_disableAfOutput()
 
 /*
  * FM pre-emphasis and de-emphasis as set in Settings > FM. Without the FM
- * settings menu the original behaviour is kept: pre-emphasis in both chips,
- * de-emphasis on.
+ * settings menu the defaults of that menu apply: pre-emphasis in the AT1846S
+ * only, de-emphasis on.
  */
 static uint8_t fmPreEmphasis()
 {
     #ifdef CONFIG_DTMF
     return state.settings.fmPreEmph;
     #else
-    return FM_PREEMPH_DOUBLE;
+    return FM_PREEMPH_SINGLE;
     #endif
 }
 
@@ -235,6 +235,44 @@ static bool fmCompressor()
     #endif
 }
 
+/*
+ * Carrier correction for M17 transmissions, in bias steps of the HR_C6000
+ * two-point modulation, from the setting m17DcTrim (10 Hz each).
+ *
+ * In M17 the carrier comes out about 300 Hz above the FM carrier on both
+ * bands, the same in Hz and not in ppm. It does not come from the PWM
+ * baseband (a DC offset there does not reach the carrier, the path to the
+ * HR_C6000 is AC coupled) but from inside the HR_C6000 line input path. The
+ * bias moves the 26 MHz reference instead, about 0.0966 ppm per step (42 Hz
+ * at 435 MHz, measured), so the steps are worked out for the TX frequency.
+ */
+static int16_t m17CarrierTrim(const rtxStatus_t *config)
+{
+#ifdef CONFIG_M17_DC_TRIM
+    if(config->opMode != OPMODE_M17)
+        return 0;
+
+    int32_t hz = static_cast< int32_t >(state.settings.m17DcTrim) * 10;
+    if(hz == 0)
+        return 0;
+
+    float hzPerStep = static_cast< float >(config->txFrequency) * 0.0966e-6f;
+    float steps     = static_cast< float >(hz) / hzPerStep;
+    return static_cast< int16_t >((steps < 0.0f) ? (steps - 0.5f)
+                                                 : (steps + 0.5f));
+#else
+    (void) config;
+    return 0;
+#endif
+}
+
+static uint8_t clampBias(const int16_t bias)
+{
+    if(bias < 0)   return 0;
+    if(bias > 255) return 255;
+    return static_cast< uint8_t >(bias);
+}
+
 static void fmMicAgc(const bool on)
 {
     #ifdef CONFIG_DTMF
@@ -291,13 +329,32 @@ void radio_enableRx()
         gpio_setPin(UHF_LNA_EN);
     }
 
+    #ifdef CONFIG_CTCSS_TAIL
+    // In TX the tail elimination function is on only for the tail, see
+    // radio_startTxTail
+    at1846s.enableTailElim(false);
+    at1846s.setCtcssPhaseShift(0);
+    #endif
+
     if(config->rxToneEn)
     {
         at1846s.enableRxCtcss(config->rxTone);
         #ifdef CONFIG_CTCSS_TAIL
-        // Squelch tail elimination: watch for the phase shift of the tone
-        at1846s.enableRxCtcssShiftDetect(state.settings.ctcssTail
-                                         != CTCSS_TAIL_OFF);
+        // Squelch tail elimination: watch for the phase shift of the tone.
+        // Test (2026-12-20, 19e120b3): with only the function bit and the
+        // detect bit set, no shift was ever flagged. The programming guide
+        // describes shift_sel as the phase "for tx and rx tail elimination",
+        // so the expected shift is selected here as well (not yet verified).
+        bool tail = (state.settings.ctcssTail != CTCSS_TAIL_OFF);
+        at1846s.enableRxCtcssShiftDetect(tail);
+        if(tail)
+        {
+            at1846s.setCtcssPhaseShift(state.settings.ctcssTail);
+            at1846s.enableTailElim(true);
+            // Test 2026-12-20 (0ebef02c): still no shift flagged with only
+            // CTCSS2 set, CTCSS1 was 0 Hz in RX (disableCtcss)
+            at1846s.enableRxCtcss1(config->rxTone);
+        }
         #endif
     }
 
@@ -365,7 +422,7 @@ void radio_enableTx()
     gpio_clearPin(TX_PA_EN);
     gpio_clearPin(RF_APC_SW);
 
-    C6000.setModOffset(txModBias);
+    C6000.setModOffset(clampBias(txModBias + m17CarrierTrim(config)));
     at1846s.setFrequency(config->txFrequency);
 
     // The APC voltage is the set point of a closed loop which regulates the
@@ -541,6 +598,11 @@ void radio_enableTx()
         at1846s.enableTxCtcss(config->txTone);
     }
 
+    #ifdef CONFIG_CTCSS_TAIL
+    // Off for the transmission itself, only the tail turns it on
+    at1846s.enableTailElim(false);
+    #endif
+
     #ifdef CONFIG_DTMF
     at1846s.enableRxDtmf(false);
     #endif
@@ -674,15 +736,46 @@ void radio_startTxTail(const uint8_t shift)
     if((radioStatus != TX) || (config->txToneEn == 0))
         return;
 
+    // Measured on an RT3S (test bench, 2026-12-20): with the tail
+    // elimination function (0x30 bit 11) on during the whole transmission,
+    // the CTCSS tone was only sent while a phase shift was selected. So it is
+    // turned on here, with the shift, for the tail only; radio_enableRx and
+    // radio_enableTx turn it off again.
     at1846s.setCtcssPhaseShift(shift);
+    at1846s.enableTailElim(true);
 }
 
-bool radio_checkRxTail()
+// Last value of the AT1846S CTCSS flag register 0x1C read by the RTX thread,
+// for "ORTX-STAT" (the USB thread must not use the I2C bus itself)
+static volatile uint16_t lastCtcssFlags = 0;
+
+uint8_t radio_checkRxTail()
 {
     if((radioStatus != RX) || (config->rxToneEn == 0))
-        return false;
+        return 0;
 
-    return at1846s.rxCtcssShiftDetected();
+    uint16_t flags = at1846s.readCtcssFlags();
+    lastCtcssFlags = flags;
+    // invert_det and ctcss_shift: they stay set after a shift, so only a
+    // change of the value counts (rtx/ctcss_tail_rx.h)
+    return static_cast< uint8_t >(flags & 0x0038);
+}
+
+void radio_rearmRxTail()
+{
+    if((radioStatus != RX) || (config->rxToneEn == 0)
+       || (state.settings.ctcssTail == CTCSS_TAIL_OFF))
+        return;
+
+    // Detection off and on again, assumed to clear the latched shift flag
+    // (not documented in the programming guide)
+    at1846s.enableRxCtcssShiftDetect(false);
+    at1846s.enableRxCtcssShiftDetect(true);
+}
+
+uint16_t radio_rxTailFlags()
+{
+    return lastCtcssFlags;
 }
 #endif
 
