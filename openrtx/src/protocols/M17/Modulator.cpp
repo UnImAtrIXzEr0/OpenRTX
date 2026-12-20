@@ -107,7 +107,7 @@ bool Modulator::start()
     return true;
 }
 
-void Modulator::sendPreamble(const size_t blocks)
+void Modulator::sendPreamble(const size_t blocks, const bool bert)
 {
     #ifndef PLATFORM_LINUX
     /*
@@ -124,11 +124,13 @@ void Modulator::sendPreamble(const size_t blocks)
     }
     #endif
 
-    // Fill symbol buffer with preamble, made of alternated +3 and -3 symbols
+    // Fill symbol buffer with preamble, made of alternated +3 and -3 symbols,
+    // -3 first before a BERT frame
+    const int8_t first = bert ? -3 : +3;
     for(size_t i = 0; i < symbols.size(); i += 2)
     {
-        symbols[i]     = +3;
-        symbols[i + 1] = -3;
+        symbols[i]     = first;
+        symbols[i + 1] = -first;
     }
 
     // Generate and transmit the preamble, 40 ms per block

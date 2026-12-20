@@ -1,0 +1,499 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/*
+ * Test mode for host tools (core/usb_test.c) with simulated time, PTT and
+ * RTX status: confirmation, command checks, the start of a transmission and
+ * every way it ends, restore of the radio state, USB bus events and the
+ * values of the last transmission.
+ */
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdint>
+#include <cstring>
+#include <string>
+
+extern "C" {
+#include "core/usb_test.h"
+#include "core/state.h"
+#include "core/test_signal.h"
+#include "interfaces/platform.h"
+#include "rtx/rtx.h"
+}
+
+static long long now = 0;
+static bool ptt = false;
+static bool hostPtt = false;
+static rtxStatus_t rtxStatus;
+static hwInfo_t hwInfo;
+static uint32_t busEvents = 0;
+static uint32_t encFrames = 0;
+static uint32_t clipFrames = 0;
+
+/*
+ * Band limits of a VHF/UHF radio, set before any test case runs (Catch2 may
+ * run the cases in random order).
+ */
+static const bool hwInfoSet = []() {
+    hwInfo.vhf_band = 1;
+    hwInfo.vhf_minFreq = 136;
+    hwInfo.vhf_maxFreq = 174;
+    hwInfo.uhf_band = 1;
+    hwInfo.uhf_minFreq = 400;
+    hwInfo.uhf_maxFreq = 480;
+    return true;
+}();
+
+state_t state;
+pthread_mutex_t state_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+extern "C" {
+const uint16_t ctcss_tone[CTCSS_FREQ_NUM] = { 670, 693, 719, 744, 770 };
+
+long long getTick()
+{
+    return now;
+}
+
+bool platform_getPttStatus()
+{
+    return ptt;
+}
+
+const hwInfo_t *platform_getHwInfo()
+{
+    return &hwInfo;
+}
+
+const rtxStatus_t *rtx_getStatus()
+{
+    return &rtxStatus;
+}
+
+void rtx_setHostPtt(bool on)
+{
+    hostPtt = on;
+}
+
+int8_t codec_micLevelDb()
+{
+    return -20;
+}
+
+int8_t rtx_fmMicLevelDb()
+{
+    return -12;
+}
+
+uint32_t vcom_busEvents()
+{
+    return busEvents;
+}
+
+uint32_t codec_encodedFrames()
+{
+    return encFrames;
+}
+
+uint32_t codec_clippedFrames()
+{
+    return clipFrames;
+}
+}
+
+static std::string cmd(const char *arg)
+{
+    char reply[64];
+    usbTest_command(arg, reply, sizeof(reply));
+    return std::string(reply);
+}
+
+static std::string stat()
+{
+    char buf[256];
+    size_t n = usbTest_statFields(buf, sizeof(buf));
+    return std::string(buf, n);
+}
+
+/*
+ * Run the main and UI tasks for a time, as the threads do, with the host
+ * sending a keepalive every pingMs (0: none).
+ */
+static void run(long long ms, long long pingMs = 0)
+{
+    long long end = now + ms;
+    long long nextPing = now + pingMs;
+    while (now < end) {
+        now += 5;
+        if ((pingMs != 0) && (now >= nextPing)) {
+            cmd("ping");
+            nextPing = now + pingMs;
+        }
+
+        usbTest_uiTask(false);
+        usbTest_mainTask();
+        rtxStatus.opStatus = hostPtt ? TX : OFF;
+    }
+}
+
+/*
+ * Test mode on and confirmed, from a known radio state.
+ */
+static void startOn()
+{
+    cmd("off");
+    run(10);
+    std::memset(&rtxStatus, 0, sizeof(rtxStatus));
+    rtxStatus.opMode = OPMODE_FM;
+    ptt = false;
+    state.channel.rx_frequency = 145500000;
+    state.channel.tx_frequency = 145500000;
+    state.channel.mode = OPMODE_FM;
+    state.channel.power = 5000;
+    state.channel.rx_only = 1;
+    state.txTimeout = false;
+    state.testSignal = TEST_OFF;
+
+    std::string r = cmd("on");
+    if (r == "OK ask")
+        usbTest_answer(true);
+
+    run(10);
+    REQUIRE(usbTest_active());
+}
+
+TEST_CASE("USB test mode needs a confirmation once", "[usbtest]")
+{
+    // Fresh power-on, whatever test ran before
+    usbTest_shutdown();
+
+    REQUIRE(cmd("freq 145500000") == "ERR NOT ON");
+    REQUIRE(cmd("on") == "OK ask");
+    REQUIRE(usbTest_asking());
+    REQUIRE(cmd("state") == "OK state ask");
+
+    usbTest_answer(false);
+    REQUIRE(cmd("state") == "OK state denied");
+    REQUIRE(usbTest_active() == false);
+
+    REQUIRE(cmd("on") == "OK ask");
+    run(USB_TEST_ASK_TIMEOUT_MS + 100, 1000);
+    REQUIRE(cmd("state") == "OK state denied");
+
+    REQUIRE(cmd("on") == "OK ask");
+    usbTest_answer(true);
+    REQUIRE(cmd("state") == "OK state on");
+    REQUIRE(cmd("off") == "OK off");
+
+    // Asked only once until the next power-on
+    REQUIRE(cmd("on") == "OK on");
+    cmd("off");
+}
+
+TEST_CASE("USB test mode checks the values", "[usbtest]")
+{
+    startOn();
+
+    // Starts at the lowest power, channel values applied, rx-only lifted
+    REQUIRE(state.channel.power == 100);
+    REQUIRE(state.channel.rx_only == 0);
+
+    REQUIRE(cmd("freq 433500000") == "OK freq 433500000");
+    REQUIRE(cmd("freq 300000000") == "ERR VALUE");
+    REQUIRE(cmd("freq 4335x") == "ERR VALUE");
+    REQUIRE(cmd("mode nfm") == "OK mode nfm");
+    REQUIRE(cmd("mode fm") == "OK mode fm");
+    REQUIRE(cmd("mode dmr") == "ERR VALUE");
+    REQUIRE(cmd("power 500") == "OK power 500");
+    REQUIRE(cmd("power 900") == "OK power 1000");
+    REQUIRE(cmd("power 2500") == "ERR VALUE");
+    REQUIRE(cmd("power 0") == "ERR VALUE");
+    REQUIRE(cmd("ctcss 670") == "OK ctcss 670");
+    REQUIRE(cmd("ctcss 671") == "ERR VALUE");
+    REQUIRE(cmd("rxctcss 719") == "OK rxctcss 719");
+    REQUIRE(cmd("rxctcss 72") == "ERR VALUE");
+    // Upper case is refused: a host must never send a 'C'
+    REQUIRE(cmd("CTCSS 670") == "ERR SYNTAX");
+    REQUIRE(cmd("sig FM_1K") == "ERR VALUE");
+    REQUIRE(cmd("sig fm_1k") == "OK sig fm_1k");
+    REQUIRE(cmd("sig noise") == "ERR VALUE");
+    REQUIRE(cmd("tx 31") == "ERR VALUE");
+    REQUIRE(cmd("tx 0") == "ERR VALUE");
+    REQUIRE(cmd("jump") == "ERR SYNTAX");
+
+    run(10);
+    REQUIRE(state.channel.rx_frequency == 433500000);
+    REQUIRE(state.channel.tx_frequency == 433500000);
+    REQUIRE(state.channel.bandwidth == BW_25);
+    REQUIRE(state.channel.power == 1000);
+    REQUIRE(state.channel.fm.txToneEn == 1);
+    REQUIRE(state.channel.fm.txTone == 0);
+    REQUIRE(state.channel.fm.rxToneEn == 1);
+    REQUIRE(state.channel.fm.rxTone == 2);
+    REQUIRE(stat().find(" tctcss=670 rctcss=719 ") != std::string::npos);
+    REQUIRE(cmd("rxctcss 0") == "OK rxctcss 0");
+    run(10);
+    REQUIRE(state.channel.fm.rxToneEn == 0);
+    REQUIRE(state.testSignal == TEST_FM_1K);
+
+    // STAT reports the signal really set, so a host sees when it is gone
+    REQUIRE(stat().find(" sig=fm_1k ") != std::string::npos);
+    state.testSignal = TEST_OFF;
+    REQUIRE(stat().find(" sig=off ") != std::string::npos);
+
+    // A transmission sets it again
+    REQUIRE(cmd("tx 1") == "OK tx 1");
+    run(200, 1000);
+    REQUIRE(state.testSignal == TEST_FM_1K);
+    run(1000, 500);
+
+    cmd("off");
+    run(10);
+}
+
+TEST_CASE("USB test mode keeps values sent right after on", "[usbtest]")
+{
+    // Radio in M17, a session there, then off and on again with the next
+    // commands before the UI thread runs
+    startOn();
+    cmd("off");
+    run(10);
+    state.channel.mode = OPMODE_M17;
+    REQUIRE(cmd("on") == "OK on");
+    run(10);
+    REQUIRE(cmd("sig m17_cal") == "OK sig m17_cal");
+    run(10);
+    REQUIRE(state.channel.mode == OPMODE_M17);
+
+    REQUIRE(cmd("off") == "OK off");
+    REQUIRE(cmd("on") == "OK on");
+    REQUIRE(cmd("mode nfm") == "OK mode nfm");
+    REQUIRE(cmd("freq 433500000") == "OK freq 433500000");
+    REQUIRE(cmd("sig fm_carrier") == "OK sig fm_carrier");
+    run(10);
+    REQUIRE(state.channel.mode == OPMODE_FM);
+    REQUIRE(state.channel.bandwidth == BW_12_5);
+    REQUIRE(state.channel.rx_frequency == 433500000);
+    REQUIRE(state.testSignal == TEST_FM_CARRIER);
+    REQUIRE(stat().find(" tmode=nfm ") != std::string::npos);
+
+    cmd("off");
+    run(10);
+}
+
+TEST_CASE("USB test signals must fit the mode", "[usbtest]")
+{
+    startOn();
+    REQUIRE(cmd("mode nfm") == "OK mode nfm");
+    REQUIRE(cmd("sig m17_cal") == "ERR VALUE");
+    REQUIRE(cmd("sig fm_1k") == "OK sig fm_1k");
+
+    // Mode change drops the FM signal, M17 signals then fit
+    REQUIRE(cmd("mode m17") == "OK mode m17");
+    run(10);
+    REQUIRE(state.testSignal == TEST_OFF);
+    REQUIRE(cmd("sig fm_carrier") == "ERR VALUE");
+    REQUIRE(cmd("sig m17_cal") == "OK sig m17_cal");
+    REQUIRE(cmd("sig off") == "OK sig off");
+
+    // Mode taken from the radio state when the host did not set it
+    cmd("off");
+    run(10);
+    state.channel.mode = OPMODE_M17;
+    REQUIRE(cmd("on") == "OK on");
+    run(10);
+    REQUIRE(cmd("sig fm_1k") == "ERR VALUE");
+    REQUIRE(cmd("sig m17_bert") == "OK sig m17_bert");
+
+    cmd("off");
+    run(10);
+}
+
+TEST_CASE("USB test transmission ends on its time limit", "[usbtest]")
+{
+    startOn();
+    REQUIRE(cmd("tx 2") == "OK tx 2");
+    run(200, 500);
+    REQUIRE(hostPtt);
+    REQUIRE(stat().find("mic_pk=-12") != std::string::npos);
+    run(1700, 500);
+    REQUIRE(hostPtt);
+    run(300, 500);
+    REQUIRE(hostPtt == false);
+    REQUIRE(stat().find("stop=time") != std::string::npos);
+    cmd("off");
+}
+
+TEST_CASE("USB test transmission ends without keepalive", "[usbtest]")
+{
+    startOn();
+    REQUIRE(cmd("tx 30") == "OK tx 30");
+    run(USB_TEST_KEEPALIVE_MS - 100);
+    REQUIRE(hostPtt);
+    run(200);
+    REQUIRE(hostPtt == false);
+    REQUIRE(stat().find("stop=host") != std::string::npos);
+
+    // A stopped transmission never restarts by itself
+    run(1000, 500);
+    REQUIRE(hostPtt == false);
+    cmd("off");
+}
+
+TEST_CASE("USB test transmission ends on a key, the PTT or STOP", "[usbtest]")
+{
+    startOn();
+    cmd("tx 10");
+    run(500, 500);
+    REQUIRE(hostPtt);
+    usbTest_uiTask(true);
+    run(10, 500);
+    REQUIRE(hostPtt == false);
+    REQUIRE(stat().find("stop=key") != std::string::npos);
+
+    cmd("tx 10");
+    run(500, 500);
+    REQUIRE(hostPtt);
+    ptt = true;
+    run(10, 500);
+    ptt = false;
+    REQUIRE(hostPtt == false);
+    REQUIRE(stat().find("stop=key") != std::string::npos);
+
+    cmd("tx 10");
+    run(500, 500);
+    REQUIRE(cmd("stop") == "OK stop");
+    REQUIRE(hostPtt == false);
+    REQUIRE(stat().find("stop=cmd") != std::string::npos);
+
+    cmd("tx 10");
+    run(500, 500);
+    rtxStatus.txDisable = 1;
+    run(10, 500);
+    REQUIRE(hostPtt == false);
+    REQUIRE(stat().find("stop=lockout") != std::string::npos);
+    rtxStatus.txDisable = 0;
+
+    // No transmission while the radio's own time limit blocks it
+    state.txTimeout = true;
+    REQUIRE(cmd("tx 10") == "ERR INHIBIT");
+    state.txTimeout = false;
+    cmd("off");
+}
+
+TEST_CASE("USB test mode restores the radio state", "[usbtest]")
+{
+    startOn();
+    cmd("freq 433500000");
+    cmd("sig fm_2tone");
+    cmd("tx 5");
+    run(500, 500);
+    REQUIRE(hostPtt);
+
+    REQUIRE(cmd("off") == "OK off");
+    REQUIRE(hostPtt == false);
+    run(10);
+    REQUIRE(state.channel.rx_frequency == 145500000);
+    REQUIRE(state.channel.power == 5000);
+    REQUIRE(state.channel.rx_only == 1);
+    REQUIRE(state.testSignal == TEST_OFF);
+
+    // Ends by itself without commands, also at power-off
+    startOn();
+    cmd("freq 433500000");
+    run(10);
+    run(USB_TEST_IDLE_MS + 100);
+    REQUIRE(usbTest_active() == false);
+    REQUIRE(state.channel.rx_frequency == 145500000);
+
+    startOn();
+    cmd("freq 433500000");
+    run(10);
+    usbTest_shutdown();
+    REQUIRE(state.channel.rx_frequency == 145500000);
+    REQUIRE(usbTest_active() == false);
+}
+
+TEST_CASE("USB test mode ends on a USB bus reset", "[usbtest]")
+{
+    startOn();
+    REQUIRE(cmd("tx 30") == "OK tx 30");
+    run(200, 500);
+    REQUIRE(hostPtt);
+
+    busEvents++;
+    run(10);
+    REQUIRE(hostPtt == false);
+    REQUIRE(usbTest_active() == false);
+    REQUIRE(stat().find("test=0") != std::string::npos);
+    REQUIRE(stat().find("stop=usb") != std::string::npos);
+
+    // Also without a transmission
+    REQUIRE(cmd("on") == "OK ask");
+    usbTest_answer(true);
+    run(10);
+    REQUIRE(usbTest_active());
+    REQUIRE(cmd("tx 1") == "OK tx 1");
+    run(1500, 500);
+    REQUIRE(stat().find("stop=time") != std::string::npos);
+    busEvents++;
+    run(10);
+    REQUIRE(usbTest_active() == false);
+    REQUIRE(stat().find("stop=usb") != std::string::npos);
+
+    // ENTER needed again
+    REQUIRE(cmd("on") == "OK ask");
+    usbTest_answer(true);
+    run(10);
+    REQUIRE(usbTest_active());
+
+    // A bus event while the test mode is off changes nothing later
+    cmd("off");
+    run(10);
+    busEvents++;
+    run(10);
+    REQUIRE(cmd("on") == "OK on");
+    run(10);
+    REQUIRE(usbTest_active());
+    cmd("off");
+    run(10);
+}
+
+TEST_CASE("USB test reports the last transmission", "[usbtest]")
+{
+    startOn();
+    REQUIRE(stat().find(" last_mic_pk=") != std::string::npos);
+
+    // FM: mic peak and length, no frames
+    REQUIRE(cmd("tx 1") == "OK tx 1");
+    run(1500, 500);
+    REQUIRE(hostPtt == false);
+    std::string s = stat();
+    REQUIRE(s.find(" last_mic_pk=-12 ") != std::string::npos);
+    REQUIRE(s.find(" last_frames=0 last_clip=0") != std::string::npos);
+    size_t p = s.find(" last_ms=");
+    REQUIRE(p != std::string::npos);
+    long ms = std::stol(s.substr(p + 9));
+    REQUIRE(ms >= 900);
+    REQUIRE(ms <= 1100);
+
+    // M17: frames and clipped frames of the voice encoder
+    rtxStatus.opMode = OPMODE_M17;
+    encFrames = 50;
+    clipFrames = 3;
+    REQUIRE(cmd("tx 1") == "OK tx 1");
+    run(1500, 500);
+    s = stat();
+    REQUIRE(s.find(" last_mic_pk=-20 ") != std::string::npos);
+    REQUIRE(s.find(" last_frames=50 last_clip=3") != std::string::npos);
+
+    // Kept until the next transmission ends
+    run(1000, 500);
+    REQUIRE(stat().find(" last_frames=50 last_clip=3") != std::string::npos);
+    cmd("off");
+    run(10);
+}

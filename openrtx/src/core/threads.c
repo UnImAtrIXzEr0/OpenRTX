@@ -6,6 +6,8 @@
 
 #include "hwconfig.h"
 #include <pthread.h>
+#include "core/usb_test.h"
+#include "core/usb_sms.h"
 #include "core/ui.h"
 #include "core/state.h"
 #include "core/threads.h"
@@ -66,13 +68,25 @@ void *ui_threadFunc(void *arg)
     {
         time = getTick();
 
-        if(input_scanKeyboard(&kbd_msg))
+        bool keyEvent = input_scanKeyboard(&kbd_msg);
+        if(keyEvent)
         {
             ui_pushEvent(EVENT_KBD, kbd_msg.value);
         }
 
         pthread_mutex_lock(&state_mutex);   // Lock r/w access to radio state
         ui_updateFSM(&sync_rtx);            // Update UI FSM
+        #if defined(CONFIG_USB_TEST)
+        // Values of a host tool in test mode, any key stops its transmission.
+        // Only a new press counts: releasing or holding the ENTER that
+        // confirmed the test mode must not stop the first transmission.
+        bool keyPressed = keyEvent && (kbd_msg.keys != 0)
+                       && (kbd_msg.long_press == 0);
+        if(usbTest_uiTask(keyPressed))
+            sync_rtx = true;
+        #else
+        (void) keyEvent;
+        #endif
         #if defined(CONFIG_DTMF)
         if(dtmf_task(platform_getPttStatus(), time))
             sync_rtx = true;
@@ -80,6 +94,9 @@ void *ui_threadFunc(void *arg)
         ui_saveState();                     // Save local state copy
         #if defined(CONFIG_MESSAGES)
         messages_setTime(state.time);       // Time stamp of new messages
+        #endif
+        #if defined(CONFIG_USB_SMS)
+        usbSms_uiTask();                    // M17 SMS sent by a host tool
         #endif
         pthread_mutex_unlock(&state_mutex); // Unlock r/w access to radio state
 
@@ -208,6 +225,11 @@ void *main_thread(void *arg)
         // Backup or restore can also be started by a host tool over USB
         if((state.backup_eflash == false) && (state.restore_eflash == false))
             eflash_pollUsbCommand();
+
+        #if defined(CONFIG_USB_TEST)
+        // Time limits and stop conditions of the test mode
+        usbTest_mainTask();
+        #endif
 
         #if defined(BOOTLOADER_ENTRY)
         // Switch to the TYT bootloader once confirmed on the radio

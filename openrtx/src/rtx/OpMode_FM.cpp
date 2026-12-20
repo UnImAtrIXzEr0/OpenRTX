@@ -60,6 +60,7 @@ static constexpr long long DTMF_CONFIRM_MS = 100;
  * "CTCSS send": the tone is inverted for about 155 ms).
  */
 static constexpr long long CTCSS_TAIL_MS = 200;
+
 #endif
 
 // FM TX mic level, written by the RTX thread, read by the UI
@@ -82,8 +83,7 @@ OpMode_FM::OpMode_FM() : rfSqlOpen(false), sqlOpen(false), enterRx(true)
 {
     #ifdef CONFIG_CTCSS_TAIL
     txTailEnd   = 0;
-    rxTailFlag  = false;
-    rxTailMuted = false;
+    ctcssTailRx_reset(&rxTail);
     #endif
     #ifdef CONFIG_DTMF
     dtmfPollTime = 0;
@@ -106,8 +106,7 @@ void OpMode_FM::enable()
     enterRx   = true;
     #ifdef CONFIG_CTCSS_TAIL
     txTailEnd   = 0;
-    rxTailFlag  = false;
-    rxTailMuted = false;
+    ctcssTailRx_reset(&rxTail);
     #endif
 }
 
@@ -157,20 +156,14 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         // Squelch tail elimination: the transmitting station shifts the
         // phase of its CTCSS tone before it stops. Mute on the shift (rising
         // edge of the flag) and stay muted until the tone is gone.
-        if(toneSql && (state.settings.ctcssTail != CTCSS_TAIL_OFF))
-        {
-            bool shift = radio_checkRxTail();
-            if(shift && (rxTailFlag == false))
-                rxTailMuted = true;
-            rxTailFlag = shift;
-        }
-        else
-        {
-            rxTailFlag  = false;
-            rxTailMuted = false;
-        }
+        //
+        // The receiver latches its shift flag: see rtx/ctcss_tail_rx.h.
+        bool tailOn = toneSql && (state.settings.ctcssTail != CTCSS_TAIL_OFF);
+        uint8_t shift = tailOn ? radio_checkRxTail() : 0;
+        if(ctcssTailRx_update(&rxTail, tailOn, shift, getTick()))
+            radio_rearmRxTail();
 
-        if(rxTailMuted)
+        if(rxTail.muted)
             toneSql = false;
         #endif
 
@@ -201,9 +194,13 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         enterRx = false;
     }
 
-    // TX logic
-    if(platform_getPttStatus() && (status->opStatus != TX) &&
-                                  (status->pttDisable == 0))
+    // TX logic: the PTT, or a host tool in test mode, which is not stopped
+    // by the UI PTT gate but by the hard lockout only
+    bool ptt    = platform_getPttStatus();
+    bool hostTx = rtx_hostPtt() && (status->txDisable == 0);
+    bool pttAny = ptt || rtx_hostPtt();
+    if((status->opStatus != TX) &&
+       ((ptt && (status->pttDisable == 0)) || hostTx))
     {
         audioPath_release(rxAudioPath);
         radio_disableRtx();
@@ -219,7 +216,7 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
     // CTCSS tone with its phase shifted for CTCSS_TAIL_MS. Pressing the PTT
     // again during that time ends the tail at once (and TX starts again).
     if((status->opStatus == TX) && (txTailEnd == 0) &&
-       (!platform_getPttStatus() || status->txDisable) &&
+       (!pttAny || status->txDisable) &&
        status->txToneEn && (state.settings.ctcssTail != CTCSS_TAIL_OFF))
     {
         audioPath_release(txAudioPath);
@@ -231,7 +228,7 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
     bool tailAbort   = false;
     if(txTailEnd != 0)
     {
-        if(platform_getPttStatus() && (status->txDisable == 0))
+        if(pttAny && (status->txDisable == 0))
         {
             tailAbort = true;
             txTailEnd = 0;
@@ -248,7 +245,7 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
     #endif
 
     // TX ends on PTT release or on a hard lockout (transmit time limit)
-    bool txEnd = !platform_getPttStatus() || status->txDisable;
+    bool txEnd = !pttAny || status->txDisable;
     #ifdef CONFIG_CTCSS_TAIL
     txEnd = (txEnd && (tailRunning == false)) || tailAbort;
     #endif

@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include "ui/ui_default.h"
+#include "core/usb_test.h"
 #include "core/devmem.h"
 #include <string.h>
 #include "ui/ui_strings.h"
@@ -256,7 +257,13 @@ static void _ui_drawCalmTop(ui_state_t *ui_state)
     char    text[12] = "";
     color_t color    = color_white;
     bool    scanHold = false;
-    if(last_state.testSignal != TEST_OFF)
+    if(usbTest_active())
+    {
+        // A host tool controls the radio over USB
+        sniprintf(text, sizeof(text), "PC TEST");
+        color = mainTx;
+    }
+    else if(last_state.testSignal != TEST_OFF)
     {
         // A test signal replaces the mic at the next PTT press
         sniprintf(text, sizeof(text), "TEST");
@@ -298,12 +305,13 @@ void _ui_drawMainTop(ui_state_t * ui_state)
 
     // A running scan takes the place of the clock
     bool scanHold = false;
-    if(last_state.testSignal != TEST_OFF)
+    if(usbTest_active() || (last_state.testSignal != TEST_OFF))
     {
-        // A test signal replaces the mic at the next PTT press
+        // A test signal replaces the mic at the next PTT press, or a host
+        // tool controls the radio over USB
         color_t red = {255, 0, 0, 255};
         gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-                  red, "TEST");
+                  red, usbTest_active() ? "PC TEST" : "TEST");
     }
     else if(_ui_scanStatus(&scanHold))
     {

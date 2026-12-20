@@ -127,8 +127,12 @@ static int _ui_getMessagesEntryName(char *buf, uint8_t max_len, uint8_t row)
 
         /* Full-length callsign, so that e.g. "N0CALL-1" and "N0CALL-2"
          * stay distinguishable; the preview takes what is left. */
+        /* The inbox keeps the text as received (UTF-8): spell out what the
+         * fonts lack */
+        char text[64];
+        messages_displayText(msg->body, text, sizeof(text));
         sniprintf(buf, max_len, "%s%-*.*s %s", marker, MSG_ADDR_MAX_LEN - 1,
-                  MSG_ADDR_MAX_LEN - 1, other, msg->body);
+                  MSG_ADDR_MAX_LEN - 1, other, text);
 
         /* The body comes off the air as received: keep a line break in it
          * from moving the rest of the preview onto the next row. */
@@ -172,7 +176,9 @@ static void announceMessage(const struct message *msg)
     vp_flush();
     vp_queueString(other, vpAnnounceCommonSymbols);
     vp_queuePrompt(PROMPT_SILENCE);
-    vp_queueString(msg->body, vpAnnounceCommonSymbols);
+    static char text[MSG_BODY_MAX_LEN];
+    messages_displayText(msg->body, text, sizeof(text));
+    vp_queueString(text, vpAnnounceCommonSymbols);
     vp_play();
 }
 
@@ -272,8 +278,10 @@ static void startCompose(ui_state_t *ui_state, const char *recipient,
         strncpy(ui_state->compose_recipient, recipient,
                 sizeof(ui_state->compose_recipient) - 1);
     memset(ui_state->compose_body, 0, MSG_BODY_MAX_LEN);
+    /* The draft is typed in ASCII: a forwarded text that came in as UTF-8
+     * gets the spelling of the display */
     if (body != NULL)
-        strncpy(ui_state->compose_body, body, MSG_BODY_MAX_LEN - 1);
+        messages_displayText(body, ui_state->compose_body, MSG_BODY_MAX_LEN);
     ui_state->compose_editing = false;
     ui_state->compose_is_reply = is_reply;
     ui_state->compose_picking = false;
@@ -923,8 +931,13 @@ void _ui_drawMessagesDetail(ui_state_t *ui_state)
     int16_t clip_bot = (int16_t)(CONFIG_SCREEN_HEIGHT - layout.bottom_h - 1);
     uint8_t font_h = gfx_getFontHeight(layout.message_font);
 
+    /* The inbox keeps the text as received (UTF-8): spell out what the
+     * fonts lack */
+    static char body[MSG_BODY_MAX_LEN];
+    messages_displayText(msg->body, body, sizeof(body));
+
     uint16_t text_h =
-        gfx_measureText(layout.message_font, msg->body, layout.horizontal_pad,
+        gfx_measureText(layout.message_font, body, layout.horizontal_pad,
                         CONFIG_SCREEN_WIDTH - layout.horizontal_pad, SIZE_MAX);
     int16_t visible_h = clip_bot - clip_top;
     ui_state->detail_scroll_max = (text_h > (uint16_t)visible_h) ?
@@ -942,7 +955,7 @@ void _ui_drawMessagesDetail(ui_state_t *ui_state)
                            (int16_t)(clip_top + font_h
                                      - ui_state->detail_scroll) };
     gfx_printBufferClipped(text_start, layout.message_font, TEXT_ALIGN_LEFT,
-                           color_white, msg->body,
+                           color_white, body,
                            CONFIG_SCREEN_WIDTH - layout.horizontal_pad,
                            clip_top, clip_bot);
 
@@ -1226,10 +1239,10 @@ void _ui_drawMessageNotice(ui_state_t *ui_state)
 
     // First words of the text, cut to the box width
     char preview[24];
-    size_t n = 0;
-    for (; (n < sizeof(preview) - 1) && (msg->body[n] != '\0'); n++)
-        preview[n] = ((uint8_t)msg->body[n] < ' ') ? ' ' : msg->body[n];
-    preview[n] = '\0';
+    size_t n = messages_displayText(msg->body, preview, sizeof(preview));
+    for (size_t i = 0; i < n; i++)
+        if (preview[i] == '\n')
+            preview[i] = ' ';
     while ((n > 0) && (gfx_getTextWidth(FONT_SIZE_6PT, preview) > (w - 8)))
         preview[--n] = '\0';
 

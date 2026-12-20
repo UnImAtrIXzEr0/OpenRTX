@@ -1,0 +1,165 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#ifndef USB_TEST_H
+#define USB_TEST_H
+
+#include <stdint.h>
+#include "hwconfig.h"
+#include <stdbool.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/*
+ * Test mode for host tools ("ORTX-TEST ..." over USB): a test bench on a PC
+ * sets frequency, mode, power, CTCSS and test signal and lets the radio
+ * transmit for a limited time, measuring the signal with an SDR.
+ *
+ * The test mode starts only after a confirmation with ENTER on the radio,
+ * asked once until the next power-on. All its values live in RAM only: the
+ * channel and the related state are restored when the test mode ends, also
+ * before the VFO is saved at power-off. The test mode starts at the lowest
+ * power and the host can set at most 1 W.
+ *
+ * A transmission requested by the host ends:
+ *  - after the time given with "ORTX-TEST tx <s>", at most USB_TEST_TX_MAX_S;
+ *  - on "ORTX-TEST stop" or "ORTX-TEST off";
+ *  - when the host sends no command for USB_TEST_KEEPALIVE_MS (every
+ *    "ORTX-TEST ..." and "ORTX-STAT" counts);
+ *  - on any key press or the PTT on the radio;
+ *  - on a hard TX lockout (rx-only channel, transmit time limit).
+ * It ends the same way as releasing the PTT, so the CTCSS tail elimination
+ * still works. A stopped transmission never restarts by itself. The test mode
+ * ends after USB_TEST_IDLE_MS without any command, and at once (stop=usb) on
+ * a USB bus reset (host reset the port, cable plugged in again, host woke up)
+ * where CONFIG_USB_BUS_EVENTS is set: then "on" needs ENTER again.
+ */
+
+#define USB_TEST_TX_MAX_S 30
+#define USB_TEST_KEEPALIVE_MS 2000
+#define USB_TEST_IDLE_MS (10 * 60 * 1000)
+#define USB_TEST_ASK_TIMEOUT_MS 30000
+
+#ifdef CONFIG_USB_TEST
+
+/**
+ * Commands, all lower case: the host must never send an upper case 'C', which
+ * a firmware waiting in its XMODEM backup menu takes as a CRC request:
+ *   on | state | off | ping | stop | freq <Hz> | mode nfm|fm|m17 |
+ *   power <mW> | ctcss <0 or Hz * 10> | rxctcss <0 or Hz * 10> |
+ *   sig <name> | tx <s>
+ * ("ctcss" is the TX tone, "rxctcss" the tone squelch of the receiver)
+ * with the signal names off, fm_1k, fm_2tone, fm_carrier, m17_cal, m17_mute,
+ * m17_outer, m17_inner, m17_bert. Replies are "OK <command> [value]" or
+ * "ERR NOT ON|SYNTAX|VALUE|BUSY|INHIBIT". FM signals are refused in M17 and
+ * M17 signals in FM (ERR VALUE); a mode change drops a signal of the other
+ * mode. Values sent right after "on" are kept when the radio applies the
+ * test mode.
+ *
+ * Handle a "ORTX-TEST" command. Called by the USB command parser in the main
+ * thread.
+ *
+ * @param arg: the text after "ORTX-TEST", without leading spaces (may be
+ * empty).
+ * @param reply: buffer for the answer line, without line end.
+ * @param len: size of the buffer.
+ */
+void usbTest_command(const char *arg, char *reply, size_t len);
+
+/**
+ * Note a command of the host ("ORTX-STAT"), keeping a transmission alive.
+ */
+void usbTest_touch();
+
+/**
+ * Time limits and stop conditions, called by the main thread every 5 ms.
+ */
+void usbTest_mainTask();
+
+/**
+ * Apply the values requested by the host to the radio state. Called by the
+ * UI thread with the state mutex held.
+ *
+ * @param keyEvent: a key was newly pressed since the last call (not a release
+ * or a long press of a key held down).
+ * @return true when the RTX configuration has to be updated.
+ */
+bool usbTest_uiTask(bool keyEvent);
+
+/**
+ * @return true while the test mode is on.
+ */
+bool usbTest_active();
+
+/**
+ * @return true while the confirmation of the test mode is asked on the radio.
+ */
+bool usbTest_asking();
+
+/**
+ * Answer of the user to the confirmation.
+ *
+ * @param yes: true to start the test mode.
+ */
+void usbTest_answer(bool yes);
+
+/**
+ * @return true while a transmission requested by the host is running.
+ */
+bool usbTest_transmitting();
+
+/**
+ * Append the test mode keys to an "ORTX-STAT" line, among them mic_pk, the
+ * highest mic level in dB of all transmissions since the last call (-90 if
+ * none), which is then reset, and the values of the last transmission that
+ * ended, of any kind: last_mic_pk (its mic peak in dB), last_ms (its length),
+ * last_frames and last_clip (M17 voice frames encoded and clipped, 0 in FM).
+ *
+ * @param buf: where to write, starting with a space.
+ * @param len: space left in the buffer.
+ * @return the number of characters written.
+ */
+size_t usbTest_statFields(char *buf, size_t len);
+
+/**
+ * End the test mode and restore the radio state before it is saved at
+ * power-off; the next power-on asks for the confirmation again. Called with
+ * the state mutex held or after the other threads stopped.
+ */
+void usbTest_shutdown();
+
+#else
+
+static inline bool usbTest_active()
+{
+    return false;
+}
+static inline bool usbTest_asking()
+{
+    return false;
+}
+static inline bool usbTest_transmitting()
+{
+    return false;
+}
+static inline void usbTest_answer(bool yes)
+{
+    (void)yes;
+}
+static inline void usbTest_shutdown()
+{
+}
+
+#endif /* CONFIG_USB_TEST */
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* USB_TEST_H */

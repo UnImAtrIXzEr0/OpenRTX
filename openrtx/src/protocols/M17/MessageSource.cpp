@@ -37,73 +37,19 @@ static void copyCallsign(char *dst, const char *src)
 }
 
 /**
- * \internal Replace the UTF-8 characters the radio fonts lack: German umlauts
- * and sharp s become their two-letter spelling, any other non-ASCII character
- * a question mark, and control characters other than line feed a space. The
- * text never gets longer: each replaced sequence is at least as long.
- *
- * @return length of the converted text.
+ * \internal Replace control characters other than line feed by a space. The
+ * text is kept as received otherwise, UTF-8 included: only the display on
+ * the radio spells out what its fonts lack (messages_displayText()), host
+ * tools get the original text.
  */
-static size_t toAscii(const char *in, size_t len, char *out)
+static void cleanText(const char *in, size_t len, char *out)
 {
-    size_t o = 0;
-
-    for (size_t i = 0; i < len;) {
+    for (size_t i = 0; i < len; i++) {
         uint8_t c = static_cast<uint8_t>(in[i]);
-
-        if (c < 0x80) {
-            out[o++] = ((c < ' ') && (c != '\n')) ? ' ' : static_cast<char>(c);
-            i++;
-            continue;
-        }
-
-        // Length of the UTF-8 sequence, 1 for a stray byte
-        size_t seq = 1;
-        if ((c & 0xE0) == 0xC0)
-            seq = 2;
-        else if ((c & 0xF0) == 0xE0)
-            seq = 3;
-        else if ((c & 0xF8) == 0xF0)
-            seq = 4;
-        if (i + seq > len)
-            seq = len - i;
-
-        const char *rep = "?";
-        if ((seq == 2) && (c == 0xC3)) {
-            switch (static_cast<uint8_t>(in[i + 1])) {
-                case 0xA4:
-                    rep = "ae";
-                    break;
-                case 0xB6:
-                    rep = "oe";
-                    break;
-                case 0xBC:
-                    rep = "ue";
-                    break;
-                case 0x84:
-                    rep = "Ae";
-                    break;
-                case 0x96:
-                    rep = "Oe";
-                    break;
-                case 0x9C:
-                    rep = "Ue";
-                    break;
-                case 0x9F:
-                    rep = "ss";
-                    break;
-                default:
-                    break;
-            }
-        }
-
-        size_t repLen = std::min(strlen(rep), seq);
-        memcpy(&out[o], rep, repLen);
-        o += repLen;
-        i += seq;
+        out[i] = (((c < ' ') && (c != '\n')) || (c == 0x7F)) ?
+                     ' ' :
+                     static_cast<char>(c);
     }
-
-    return o;
 }
 
 /**
@@ -157,7 +103,7 @@ static int processRx(const struct pktDesc *pkt)
 
     if (textLen >= MSG_BODY_MAX_LEN)
         textLen = MSG_BODY_MAX_LEN - 1;
-    textLen = toAscii(text, textLen, ascii);
+    cleanText(text, textLen, ascii);
 
     struct message msg = {};
     copyCallsign(msg.recipient, packet->dst);

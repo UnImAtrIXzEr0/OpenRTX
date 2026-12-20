@@ -114,6 +114,32 @@ extern const struct Adc adc1;
 /* FM test signals from the AT1846S tone generator (Info > Test Page) */
 #define CONFIG_FM_TEST_SIGNALS
 
+/*
+ * Test mode for a test bench on a PC ("ORTX-TEST" over USB, core/usb_test.h):
+ * frequency, mode, power, test signal and transmissions of limited length.
+ */
+#define CONFIG_USB_TEST
+
+// A USB bus reset ends the test mode (drivers/usb_vcom.h)
+#define CONFIG_USB_BUS_EVENTS
+
+/* "ORTX-SMS": send an M17 SMS from a host tool over USB */
+#define CONFIG_USB_SMS
+
+/*
+ * M17 TX carrier correction (setting "m17_dc" over USB, 10 Hz steps): moves
+ * the reference oscillator during M17 transmissions to cancel the offset of
+ * about +300 Hz against FM that comes from the HR_C6000 line input path.
+ */
+#define CONFIG_M17_DC_TRIM
+
+/*
+ * Default M17 TX carrier correction, in 10 Hz units. Measured on a single
+ * MD-UV380 (RT3S) with m17_cal against the FM carrier: +377 Hz at 435 MHz
+ * and +329 Hz at 145.5 MHz uncorrected, +13 Hz on both bands with -33.
+ */
+#define M17_DC_TRIM_DEFAULT -33
+
 /* Channels saved on the radio: 64 slots in 3 flash sectors from this address,
  * at the end of the (unused) DMR user database area */
 #define CONFIG_DEVMEM

@@ -117,6 +117,14 @@ bool codec_running();
 uint32_t codec_droppedFrames();
 
 /**
+ * Get the number of frames encoded since the codec was last started, 20 ms
+ * of speech each.
+ *
+ * @return number of encoded frames.
+ */
+uint32_t codec_encodedFrames();
+
+/**
  * Get the number of encoded frames whose mic audio clipped, since the codec
  * was last started: at least one sample hit full scale after the mic gain.
  * Clipped speech makes codec2 sound harsh and warbly.

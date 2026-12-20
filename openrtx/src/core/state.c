@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include "core/usb_test.h"
 #include "core/ui.h"
 #include <stdio.h>
 #include <string.h>
@@ -220,6 +221,9 @@ void state_terminate()
     if (state.settings.brightness == 0) {
         state.settings.brightness = 5;
     }
+
+    // Test mode values are never saved: restore the channel first
+    usbTest_shutdown();
 
     settings_save(&state.settings);
     vfo_save(&state.channel);

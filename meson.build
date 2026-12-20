@@ -479,6 +479,8 @@ md3x0_def += openrtx_def + stm32f405_def
 mduv3x0_src = ['platform/drivers/CPS/cps_io_native_MDUV3x0.c',
                'platform/drivers/CPS/cps_rtxc_flash.c',
                'openrtx/src/core/backup.c',
+               'openrtx/src/core/usb_test.c',
+               'openrtx/src/core/usb_sms.c',
                'openrtx/src/core/xmodem.c',
                'platform/targets/MD-UV3x0/platform.c',
                'platform/targets/MD-UV3x0/hwconfig.c',
@@ -1415,6 +1417,33 @@ lastheard_test = executable('lastheard_test',
                               'c_args'   : linux_c_args + lastheard_test_defs,
                               'cpp_args' : linux_cpp_args + lastheard_test_defs})
 
+# Test mode for host tools over USB, with simulated time, PTT and RTX status
+usb_test_defs = ['-DCONFIG_USB_TEST', '-DCONFIG_TX_PWR_SUB_1W',
+                 '-DCONFIG_FM_TEST_SIGNALS', '-DCONFIG_FM_MIC_LEVEL',
+                 '-DCONFIG_USB_BUS_EVENTS']
+data_conversion_test = executable('data_conversion_test',
+                                  sources : ['openrtx/src/core/data_conversion.c',
+                                             'tests/unit/data_conversion.cpp'],
+                                  kwargs  : unit_test_opts)
+
+usb_test_test = executable('usb_test_test',
+                           sources : ['openrtx/src/core/usb_test.c',
+                                      'tests/unit/usb_test.cpp'],
+                           kwargs  : unit_test_opts + {
+                             'c_args'   : linux_c_args + usb_test_defs,
+                             'cpp_args' : linux_cpp_args + usb_test_defs})
+
+ctcss_tail_rx_test = executable('ctcss_tail_rx_test',
+                                sources : ['tests/unit/ctcss_tail_rx.cpp'],
+                                kwargs  : unit_test_opts)
+
+usb_sms_test = executable('usb_sms_test',
+                          sources : ['openrtx/src/core/usb_sms.c',
+                                     'tests/unit/usb_sms.cpp'],
+                          kwargs  : unit_test_opts + {
+                            'c_args'   : linux_c_args + ['-DCONFIG_USB_SMS'],
+                            'cpp_args' : linux_cpp_args + ['-DCONFIG_USB_SMS']})
+
 m17_sms_test = executable('m17_sms_test',
                           sources : ['openrtx/src/core/messages.c',
                                      'tests/unit/rtx_packet_stub.cpp',
@@ -1459,3 +1488,7 @@ test('M17 GNSS Meta Data Test', m17_gnss_test)
 test('DTMF Test', dtmf_test)
 test('Device Memory Power Loss Test', devmem_test)
 test('M17 Last Heard Log Test', lastheard_test)
+test('USB Test Mode Test', usb_test_test)
+test('USB SMS Test', usb_sms_test)
+test('CTCSS Tail RX Test', ctcss_tail_rx_test)
+test('Data Conversion Test', data_conversion_test)

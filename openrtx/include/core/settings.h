@@ -79,8 +79,8 @@ enum txTimeout
 
 /**
  * FM TX pre-emphasis. On MD-UV3x0 both the HR_C6000 (mic path) and the
- * AT1846S can apply it; until it is measured which one is needed, it can be
- * set here. The default keeps the original behaviour (both).
+ * AT1846S can apply it. Receivers take back only one stage, so the default
+ * is single (AT1846S only); double is the original OpenRTX behaviour.
  */
 enum fmPreEmph
 {
@@ -197,6 +197,7 @@ struct settings
              ctcssTail       : 2,  ///< CTCSS tail elimination, see enum ctcssTail
              batteryPercent  : 1,  ///< With showBatteryIcon: percentage inside the icon
              _reserved4      : 2;  ///< Reserved for future use, keep set to 0
+    int8_t   m17DcTrim;            ///< M17 TX carrier correction, 10 Hz steps
 }
 __attribute__((packed));
 
@@ -229,7 +230,7 @@ static const struct settings default_settings =
     1,                            // FM mic gain on 25 kHz channels: -6 dB
 #ifdef CONFIG_DTMF
     0,                            // not used
-    FM_PREEMPH_DOUBLE,            // FM pre-emphasis as before (both chips)
+    FM_PREEMPH_SINGLE,            // FM pre-emphasis in the AT1846S only
     false,                        // FM de-emphasis on
     2,                            // FM mic gain: -9 dB (NFM), see radio driver
     { "", "", "", "" },           // No stored DTMF sequences
@@ -254,6 +255,11 @@ static const struct settings default_settings =
     CTCSS_TAIL_OFF,               // No CTCSS tail elimination
     0,                            // Battery: no percentage next to the icon
     0,                            // not used
+#ifdef CONFIG_M17_DC_TRIM
+    M17_DC_TRIM_DEFAULT,          // M17 TX carrier correction, see hwconfig.h
+#else
+    0,                            // M17 TX carrier correction: none
+#endif
 };
 
 /**
