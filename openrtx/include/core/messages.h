@@ -184,6 +184,20 @@ struct messageSrc {
 bool messages_isRecentDuplicate(const struct message *msg);
 
 /**
+ * Text of a message as the radio can display it: German umlauts and sharp s
+ * become their two-letter spelling, any other non-ASCII character a question
+ * mark and control characters other than line feed a space. The inbox keeps
+ * the text as received (UTF-8), so host tools get the original. The result
+ * is never longer than the input and always NUL-terminated.
+ *
+ * @param in: text, NUL-terminated.
+ * @param out: where to write the converted text.
+ * @param size: size of out, at least 1.
+ * @return length of the converted text.
+ */
+size_t messages_displayText(const char *in, char *out, size_t size);
+
+/**
  * Set the current time (UTC), used to time stamp new entries that do not
  * carry one. Call it from the UI thread, before messages_task().
  *

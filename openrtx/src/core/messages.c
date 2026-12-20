@@ -337,6 +337,74 @@ static int transmit(struct messageCtx *ctx, const struct messageSrc **sources,
     return rtx_addPacketTx(&ctx->txSlot.desc);
 }
 
+size_t messages_displayText(const char *in, char *out, size_t size)
+{
+    size_t o = 0;
+    size_t len = strlen(in);
+
+    if (size == 0)
+        return 0;
+
+    for (size_t i = 0; (i < len) && (o < (size - 1));) {
+        uint8_t c = (uint8_t)in[i];
+
+        if (c < 0x80) {
+            out[o++] = (((c < ' ') && (c != '\n')) || (c == 0x7F)) ? ' ' :
+                                                                     (char)c;
+            i++;
+            continue;
+        }
+
+        // Length of the UTF-8 sequence, 1 for a stray byte
+        size_t seq = 1;
+        if ((c & 0xE0) == 0xC0)
+            seq = 2;
+        else if ((c & 0xF0) == 0xE0)
+            seq = 3;
+        else if ((c & 0xF8) == 0xF0)
+            seq = 4;
+        if ((i + seq) > len)
+            seq = len - i;
+
+        const char *rep = "?";
+        if ((seq == 2) && (c == 0xC3)) {
+            switch ((uint8_t)in[i + 1]) {
+                case 0xA4:
+                    rep = "ae";
+                    break;
+                case 0xB6:
+                    rep = "oe";
+                    break;
+                case 0xBC:
+                    rep = "ue";
+                    break;
+                case 0x84:
+                    rep = "Ae";
+                    break;
+                case 0x96:
+                    rep = "Oe";
+                    break;
+                case 0x9C:
+                    rep = "Ue";
+                    break;
+                case 0x9F:
+                    rep = "ss";
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        for (size_t r = 0; (rep[r] != '\0') && (r < seq) && (o < (size - 1));
+             r++)
+            out[o++] = rep[r];
+        i += seq;
+    }
+
+    out[o] = '\0';
+    return o;
+}
+
 /*
  * Time stamp of new entries: an all-zero datetime_t means unknown.
  */

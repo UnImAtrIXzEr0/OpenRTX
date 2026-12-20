@@ -208,7 +208,7 @@ TEST_CASE("m17_sms: a sent SMS loops back through the inbox", "[m17][messages]")
     CHECK(messages_task(OPMODE_M17) == 0);
 }
 
-TEST_CASE("m17_sms: umlauts become two letters, other UTF-8 a question mark",
+TEST_CASE("m17_sms: UTF-8 is kept, the display spells out what fonts lack",
           "[m17][messages]")
 {
     setup();
@@ -224,7 +224,25 @@ TEST_CASE("m17_sms: umlauts become two letters, other UTF-8 a question mark",
 
     const struct message *msg = messages_get(0);
     REQUIRE(msg != nullptr);
-    CHECK(std::string(msg->body) == "Gruesse Aerger ?5");
+    CHECK(std::string(msg->body)
+          == "Gr\xC3\xBC\xC3\x9F"
+             "e \xC3\x84"
+             "rger "
+             "\xE2\x82\xAC"
+             "5");
+
+    char shown[MSG_BODY_MAX_LEN];
+    CHECK(messages_displayText(msg->body, shown, sizeof(shown)) == 17);
+    CHECK(std::string(shown) == "Gruesse Aerger ?5");
+
+    // Cut to the buffer, always terminated
+    char small[6];
+    CHECK(messages_displayText(msg->body, small, sizeof(small)) == 5);
+    CHECK(std::string(small) == "Grues");
+
+    // Control characters become spaces, line feeds stay
+    CHECK(messages_displayText("a\tb\nc\x7F", shown, sizeof(shown)) == 6);
+    CHECK(std::string(shown) == "a b\nc ");
 }
 
 TEST_CASE("m17_sms: the relay of a received message is kept", "[m17][messages]")
