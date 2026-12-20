@@ -389,6 +389,7 @@ void Demodulator::reset()
     sampleCount     = 0;
     samplingPoint   = 0;
     syncSign        = 0;
+    bertAcquired    = false;
     missedSyncs     = 0;
     lastSyncValid   = false;
     corrThreshold   = 0.0f;
@@ -402,6 +403,7 @@ void Demodulator::reset()
     rrc_24k.reset();
     correlator.reset();
     lsfSync.reset();
+    bertSync.reset();
     sampleFilter.reset();
     devEstimator.init({0, 0});
     clockRec.reset();
@@ -414,11 +416,25 @@ void Demodulator::unlockedState()
     // The stream syncword is the LSF one inverted: the LSF synchronizer
     // detects both, as a positive or a negative correlation peak.
     // Not on the packet syncword: packets need the LSF, and voice mimics it
-    syncSign = lsfSync.update(correlator, syncThresh, -syncThresh);
-    if(syncSign != 0) {
+    int8_t lsfSign  = lsfSync.update(correlator, syncThresh, -syncThresh);
+
+    // A BERT transmission has no LSF: it starts with its first BERT frame.
+    // The negative peak of this synchronizer, the packet syncword, is left
+    // out as above.
+    int8_t bertSign = bertSync.update(correlator, syncThresh, -syncThresh);
+
+    if(lsfSign != 0) {
+        syncSign      = lsfSign;
+        bertAcquired  = false;
         samplingPoint = lsfSync.samplingIndex();
         missedSyncs   = 0;
-        demodState = DemodState::SYNCED;
+        demodState    = DemodState::SYNCED;
+    } else if(bertSign > 0) {
+        syncSign      = bertSign;
+        bertAcquired  = true;
+        samplingPoint = bertSync.samplingIndex();
+        missedSyncs   = 0;
+        demodState    = DemodState::SYNCED;
     }
 }
 
@@ -465,7 +481,8 @@ void Demodulator::syncedState()
     quantizeSyncword(samplingPoint);
 
     // Positive correlation peak: LSF syncword, negative: stream syncword
-    const syncw_t &syncword = (syncSign > 0) ? LSF_SYNC_WORD : STREAM_SYNC_WORD;
+    const syncw_t &syncword = bertAcquired ? BERT_SYNC_WORD
+                            : (syncSign > 0) ? LSF_SYNC_WORD : STREAM_SYNC_WORD;
     bool valid = compareSyncwords(demodFrame->data(), syncword, 0);
 
     if(valid) {

@@ -60,8 +60,10 @@ public:
      * Send the transmission preamble, in 40ms blocks.
      *
      * @param blocks: number of 40ms blocks, four (160ms) by default.
+     * @param bert: preamble of a BERT transmission, starting with -3 instead
+     * of +3, so that its last symbol is opposite the first of the syncword.
      */
-    void sendPreamble(const size_t blocks = 4);
+    void sendPreamble(const size_t blocks = 4, const bool bert = false);
 
     /**
      * Generate and transmit the baseband signal obtained by 4FSK modulation of

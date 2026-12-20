@@ -645,18 +645,23 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         // center level then settles while the carrier is still off, instead
         // of being transmitted as a slowly decaying frequency offset at the
         // start of the preamble.
-        modulator.invertPhase(invertTxPhase);
-        modulator.start();
-        radio_enableTx();
-        modulator.sendPreamble();
-
-        // Test signals: the tones replace LSF and stream frames, BERT frames
-        // follow the LSF so that receivers lock on as on a voice call
+        // Test signals: the tones replace LSF and stream frames. A BERT
+        // transmission has no LSF: its preamble, of the BERT polarity, is
+        // followed by the first BERT frame (M17 spec, BERT mode). The
+        // preamble then lasts one block more, to keep the 200ms of preamble
+        // and LSF the encoder queue below is timed for.
         txTest = testSignalIsM17(status->testSignal) ?
                      status->testSignal :
                      static_cast<uint8_t>(TEST_OFF);
         bertSequence.reset();
-        if (txTestIsTone() == false)
+        bool bert = (txTest == TEST_M17_BERT);
+
+        modulator.invertPhase(invertTxPhase);
+        modulator.start();
+        radio_enableTx();
+        modulator.sendPreamble(bert ? 5 : 4, bert);
+
+        if ((txTestIsTone() == false) && (bert == false))
             modulator.sendFrame(m17Frame);
 
         // The encoder ran during the 200ms of preamble and LSF, filling its
