@@ -1416,6 +1416,16 @@ lastheard_test = executable('lastheard_test',
                               'c_args'   : linux_c_args + lastheard_test_defs,
                               'cpp_args' : linux_cpp_args + lastheard_test_defs})
 
+# Test mode for host tools over USB, with simulated time, PTT and RTX status
+usb_test_defs = ['-DCONFIG_USB_TEST', '-DCONFIG_TX_PWR_SUB_1W',
+                 '-DCONFIG_FM_TEST_SIGNALS', '-DCONFIG_FM_MIC_LEVEL']
+usb_test_test = executable('usb_test_test',
+                           sources : ['openrtx/src/core/usb_test.c',
+                                      'tests/unit/usb_test.cpp'],
+                           kwargs  : unit_test_opts + {
+                             'c_args'   : linux_c_args + usb_test_defs,
+                             'cpp_args' : linux_cpp_args + usb_test_defs})
+
 m17_sms_test = executable('m17_sms_test',
                           sources : ['openrtx/src/core/messages.c',
                                      'tests/unit/rtx_packet_stub.cpp',
@@ -1460,3 +1470,4 @@ test('M17 GNSS Meta Data Test', m17_gnss_test)
 test('DTMF Test', dtmf_test)
 test('Device Memory Power Loss Test', devmem_test)
 test('M17 Last Heard Log Test', lastheard_test)
+test('USB Test Mode Test', usb_test_test)
