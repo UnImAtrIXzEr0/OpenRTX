@@ -30,6 +30,20 @@ static bool hostPtt = false;
 static rtxStatus_t rtxStatus;
 static hwInfo_t hwInfo;
 
+/*
+ * Band limits of a VHF/UHF radio, set before any test case runs (Catch2 may
+ * run the cases in random order).
+ */
+static const bool hwInfoSet = []() {
+    hwInfo.vhf_band = 1;
+    hwInfo.vhf_minFreq = 136;
+    hwInfo.vhf_maxFreq = 174;
+    hwInfo.uhf_band = 1;
+    hwInfo.uhf_minFreq = 400;
+    hwInfo.uhf_maxFreq = 480;
+    return true;
+}();
+
 state_t state;
 pthread_mutex_t state_mutex = PTHREAD_MUTEX_INITIALIZER;
 
@@ -135,12 +149,8 @@ static void startOn()
 
 TEST_CASE("USB test mode needs a confirmation once", "[usbtest]")
 {
-    hwInfo.vhf_band = 1;
-    hwInfo.vhf_minFreq = 136;
-    hwInfo.vhf_maxFreq = 174;
-    hwInfo.uhf_band = 1;
-    hwInfo.uhf_minFreq = 400;
-    hwInfo.uhf_maxFreq = 480;
+    // Fresh power-on, whatever test ran before
+    usbTest_shutdown();
 
     REQUIRE(cmd("FREQ 145500000") == "ERR NOT ON");
     REQUIRE(cmd("ON") == "OK ASK");

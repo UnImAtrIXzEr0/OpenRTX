@@ -631,5 +631,8 @@ void usbTest_shutdown()
         restoreState();
     restore = false;
     started = false;
+    // Power off: the next power-on asks again
+    confirmed = false;
+    denied = false;
     pthread_mutex_unlock(&testMutex);
 }

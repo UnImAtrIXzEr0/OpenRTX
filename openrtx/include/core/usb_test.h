@@ -110,8 +110,8 @@ size_t usbTest_statFields(char *buf, size_t len);
 
 /**
  * End the test mode and restore the radio state before it is saved at
- * power-off. Called with the state mutex held or after the other threads
- * stopped.
+ * power-off; the next power-on asks for the confirmation again. Called with
+ * the state mutex held or after the other threads stopped.
  */
 void usbTest_shutdown();
 
