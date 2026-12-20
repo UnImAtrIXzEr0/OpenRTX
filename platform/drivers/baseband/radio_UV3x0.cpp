@@ -749,14 +749,16 @@ void radio_startTxTail(const uint8_t shift)
 // for "ORTX-STAT" (the USB thread must not use the I2C bus itself)
 static volatile uint16_t lastCtcssFlags = 0;
 
-bool radio_checkRxTail()
+uint8_t radio_checkRxTail()
 {
     if((radioStatus != RX) || (config->rxToneEn == 0))
-        return false;
+        return 0;
 
     uint16_t flags = at1846s.readCtcssFlags();
     lastCtcssFlags = flags;
-    return AT1846S::ctcssShiftInFlags(flags);
+    // invert_det and ctcss_shift: they stay set after a shift, so only a
+    // change of the value counts (rtx/ctcss_tail_rx.h)
+    return static_cast< uint8_t >(flags & 0x0038);
 }
 
 void radio_rearmRxTail()

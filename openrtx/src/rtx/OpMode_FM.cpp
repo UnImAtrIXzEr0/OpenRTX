@@ -159,7 +159,7 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         //
         // The receiver latches its shift flag: see rtx/ctcss_tail_rx.h.
         bool tailOn = toneSql && (state.settings.ctcssTail != CTCSS_TAIL_OFF);
-        bool shift  = tailOn ? radio_checkRxTail() : false;
+        uint8_t shift = tailOn ? radio_checkRxTail() : 0;
         if(ctcssTailRx_update(&rxTail, tailOn, shift, getTick()))
             radio_rearmRxTail();
 
