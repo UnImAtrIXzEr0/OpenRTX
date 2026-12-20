@@ -20,77 +20,36 @@
  *
  * The backlight control pin (PD8) is not connected to any timer output compare
  * channel, but its alternate function 7 is the TX line of USART3. The USART is
- * used as a PWM generator: three 9-bit words are sent over and over by DMA1
+ * used as a PWM generator: one 9-bit word is sent over and over by DMA1
  * Stream 3 (channel 4, USART3_TX) in circular mode, with no CPU involvement.
  *
- * Every frame is 11 bits long: a start bit, nine data bits sent LSB first and
- * a stop bit. One PWM period is three frames, 33 bits.
+ * Every frame is 11 bits long: a start bit (low), nine data bits sent LSB
+ * first and a stop bit (high). Setting the (k - 1) most significant data bits
+ * gives a single high pulse of k bits right before the next start bit, that
+ * is a duty cycle of k/11 with k = 1 ... 10. Fully off and fully on are done
+ * by driving the pin as a plain GPIO with the USART stopped.
  *
  * USART3 is clocked by APB1 (42MHz): BRR = 159 gives 264.15kbit/s, that is a
- * PWM period of 8.005kHz. It is the 8kHz audio sample rate within 5Hz, so any
- * ripple reaching the microphone ADC folds down to a few hertz instead of an
- * audible tone.
- *
- * Two output modes share the same frames:
- *
- * - Normal mode, from 18% up: the line is low for the start bit and high for
- *   the stop bit. Setting the (k - 1) most significant data bits of a frame
- *   gives a high pulse of k bits right before the next start bit, k = 1...10,
- *   so the duty cycle is K/33 with K = 3...30 over the three frames. The stop
- *   bits keep the lowest level at 3/33 = 9.1%.
- *
- * - IrDA mode, below 18%: the IrDA SIR encoder idles the line low and sends a
- *   high pulse of 3/16 bit for every zero bit, start bit included, and nothing
- *   for a one. A frame gives 1...10 pulses, so the duty cycle is P * 3/528
- *   with P = 3...30 pulses over the three frames: 1.7% to 17% in 0.57% steps.
- *   The bit rate is above the 115.2kbit/s the SIR encoder is specified for;
- *   only the pulse train matters here, there is no IrDA receiver.
- *
- * Fully off and fully on are done by driving the pin as a plain GPIO with the
- * USART stopped.
+ * PWM frequency of 24.01kHz. This is above the audio band, unlike the 256Hz
+ * software PWM used before, which was heard as a continuous tone. It is also
+ * three times the 8kHz audio sample rate within 14Hz, so any ripple reaching
+ * the microphone ADC folds down to a few hertz instead of an audible tone.
  */
 
 #define BKLIGHT_USART_BRR   159U
-#define BKLIGHT_FRAME_BITS  11U
-#define BKLIGHT_FRAMES      3U
-#define BKLIGHT_PWM_BITS    (BKLIGHT_FRAMES * BKLIGHT_FRAME_BITS)
-
-/* Highest level, in percent, generated in IrDA mode */
-#define BKLIGHT_IRDA_MAX    17U
-
-enum pwmMode
-{
-    PWM_OFF = 0,
-    PWM_NORMAL,
-    PWM_IRDA
-};
+#define BKLIGHT_PWM_STEPS   11U
 
 /*
  * The DMA cannot reach the CCM RAM, where .data and .bss live on this target:
- * keep the PWM words in the main SRAM. The section is not initialised, the
- * words are always written before the DMA is started.
+ * keep the PWM word in the main SRAM. The section is not initialised, the word
+ * is always written before the DMA is started.
  */
-static volatile uint16_t __attribute__((section(".bss2"))) pwmWords[BKLIGHT_FRAMES];
-static enum pwmMode pwmMode = PWM_OFF;
+static volatile uint16_t __attribute__((section(".bss2"))) pwmWord;
 
-static void pwm_stop()
+static void pwm_start()
 {
-    /* Hand the pin back to the GPIO first, its level has already been set */
-    gpio_setMode(LCD_BKLIGHT, OUTPUT);
-
-    USART3->CR1 = 0;
-    USART3->CR3 = 0;
-    DMA1_Stream3->CR = 0;
-    pwmMode = PWM_OFF;
-}
-
-static void pwm_start(const enum pwmMode mode)
-{
-    if(pwmMode == mode)
+    if((USART3->CR1 & USART_CR1_UE) != 0)
         return;
-
-    if(pwmMode != PWM_OFF)
-        pwm_stop();
 
     DMA1_Stream3->CR = 0;
     while((DMA1_Stream3->CR & DMA_SxCR_EN) != 0) ;
@@ -100,41 +59,34 @@ static void pwm_start(const enum pwmMode mode)
                 | DMA_LIFCR_CTCIF3;
 
     DMA1_Stream3->PAR  = (uint32_t) &(USART3->DR);
-    DMA1_Stream3->M0AR = (uint32_t) pwmWords;
-    DMA1_Stream3->NDTR = BKLIGHT_FRAMES;
+    DMA1_Stream3->M0AR = (uint32_t) &pwmWord;
+    DMA1_Stream3->NDTR = 1;
     DMA1_Stream3->FCR  = 0;                 /* Direct mode                */
     DMA1_Stream3->CR   = DMA_SxCR_CHSEL_2   /* Channel 4: USART3_TX       */
                        | DMA_SxCR_MSIZE_0   /* 16 bit memory reads        */
                        | DMA_SxCR_PSIZE_0   /* 16 bit peripheral writes   */
-                       | DMA_SxCR_MINC      /* Step through the words     */
                        | DMA_SxCR_CIRC      /* Repeat forever             */
                        | DMA_SxCR_DIR_0     /* Memory to peripheral       */
                        | DMA_SxCR_EN;
 
-    USART3->BRR  = BKLIGHT_USART_BRR;
-    USART3->GTPR = 1;                       /* IrDA normal mode prescaler */
-    USART3->CR2  = 0;                       /* One stop bit               */
-    USART3->CR3  = USART_CR3_DMAT           /* TX requests go to the DMA  */
-                 | ((mode == PWM_IRDA) ? USART_CR3_IREN : 0);
-    USART3->CR1  = USART_CR1_UE             /* 9 data bits, no parity     */
-                 | USART_CR1_M
-                 | USART_CR1_TE;
+    USART3->BRR = BKLIGHT_USART_BRR;
+    USART3->CR2 = 0;                        /* One stop bit               */
+    USART3->CR3 = USART_CR3_DMAT;           /* TX requests go to the DMA  */
+    USART3->CR1 = USART_CR1_UE              /* 9 data bits, no parity     */
+                | USART_CR1_M
+                | USART_CR1_TE;
 
     gpio_setMode(LCD_BKLIGHT, ALTERNATE | ALTERNATE_FUNC(7));
-    pwmMode = mode;
 }
 
-/*
- * Spread a number of steps over the frames, the first frames get the extra
- * ones: returns the steps of frame i.
- */
-static inline uint32_t frameShare(const uint32_t total, const uint32_t i)
+static void pwm_stop()
 {
-    uint32_t share = total / BKLIGHT_FRAMES;
-    if(i < (total % BKLIGHT_FRAMES))
-        share += 1;
+    /* Hand the pin back to the GPIO first, its level has already been set */
+    gpio_setMode(LCD_BKLIGHT, OUTPUT);
 
-    return share;
+    USART3->CR1 = 0;
+    USART3->CR3 = 0;
+    DMA1_Stream3->CR = 0;
 }
 
 void backlight_init()
@@ -175,45 +127,15 @@ void display_setBacklightLevel(uint8_t level)
         return;
     }
 
-    /* Both modes give 3 to 30 steps over the three frames */
-    const uint32_t minSteps = BKLIGHT_FRAMES;
-    const uint32_t maxSteps = BKLIGHT_FRAMES * (BKLIGHT_FRAME_BITS - 1);
+    /* Number of high bits per frame, 1 to 10 */
+    uint32_t high = ((level * BKLIGHT_PWM_STEPS) + 50) / 100;
+    if(high < 1)
+        high = 1;
+    if(high > BKLIGHT_PWM_STEPS - 1)
+        high = BKLIGHT_PWM_STEPS - 1;
 
-    if(level <= BKLIGHT_IRDA_MAX)
-    {
-        /* Pulses of 3/16 bit: duty = pulses * 3 / (16 * 33) */
-        uint32_t pulses = ((level * 16U * BKLIGHT_PWM_BITS) + 150U) / 300U;
-        if(pulses < minSteps)
-            pulses = minSteps;
-        if(pulses > maxSteps)
-            pulses = maxSteps;
-
-        /* One pulse is the start bit, the others are zero data bits */
-        for(uint32_t i = 0; i < BKLIGHT_FRAMES; i++)
-        {
-            uint32_t zeros = frameShare(pulses, i) - 1;
-            pwmWords[i] = (0x1FFU << zeros) & 0x1FFU;
-        }
-
-        pwm_start(PWM_IRDA);
-        return;
-    }
-
-    /* High bits per period: duty = high / 33 */
-    uint32_t high = ((level * BKLIGHT_PWM_BITS) + 50U) / 100U;
-    if(high < minSteps)
-        high = minSteps;
-    if(high > maxSteps)
-        high = maxSteps;
-
-    /* One high bit is the stop bit, the others are the top data bits */
-    for(uint32_t i = 0; i < BKLIGHT_FRAMES; i++)
-    {
-        uint32_t k = frameShare(high, i);
-        pwmWords[i] = (0x1FFU << (BKLIGHT_FRAME_BITS - 1 - k)) & 0x1FFU;
-    }
-
-    pwm_start(PWM_NORMAL);
+    pwmWord = (0x1FFU << (BKLIGHT_PWM_STEPS - 1 - high)) & 0x1FFU;
+    pwm_start();
 }
 
 #else /* PLATFORM_MDUV3x0 && CONFIG_SCREEN_BRIGHTNESS */
