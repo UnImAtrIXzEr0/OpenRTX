@@ -60,6 +60,10 @@ static constexpr long long DTMF_CONFIRM_MS = 100;
  * "CTCSS send": the tone is inverted for about 155 ms).
  */
 static constexpr long long CTCSS_TAIL_MS = 200;
+
+// Longest RX mute on a CTCSS phase shift while the tone is still received:
+// a real tail ends with the carrier within a few hundred ms
+static constexpr long long CTCSS_TAIL_RX_MAX_MS = 1000;
 #endif
 
 // FM TX mic level, written by the RTX thread, read by the UI
@@ -84,6 +88,9 @@ OpMode_FM::OpMode_FM() : rfSqlOpen(false), sqlOpen(false), enterRx(true)
     txTailEnd   = 0;
     rxTailFlag  = false;
     rxTailMuted = false;
+    rxTailTone  = false;
+    rxTailBlock = false;
+    rxTailSince = 0;
     #endif
     #ifdef CONFIG_DTMF
     dtmfPollTime = 0;
@@ -108,6 +115,9 @@ void OpMode_FM::enable()
     txTailEnd   = 0;
     rxTailFlag  = false;
     rxTailMuted = false;
+    rxTailTone  = false;
+    rxTailBlock = false;
+    rxTailSince = 0;
     #endif
 }
 
@@ -157,17 +167,43 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         // Squelch tail elimination: the transmitting station shifts the
         // phase of its CTCSS tone before it stops. Mute on the shift (rising
         // edge of the flag) and stay muted until the tone is gone.
+        //
+        // The AT1846S keeps its shift flag set after a shift (test bench,
+        // 2026-12-20: 0x1C stayed 0x2f11/0x2f31), so every following
+        // transmission was muted at once. Now the flag state at the start
+        // of a transmission is the baseline (only a change counts), the
+        // detection is re-armed when the tone goes away, and a mute that
+        // lasts longer than any real tail is dropped.
         if(toneSql && (state.settings.ctcssTail != CTCSS_TAIL_OFF))
         {
             bool shift = radio_checkRxTail();
-            if(shift && (rxTailFlag == false))
+            if(rxTailTone == false)
+            {
+                rxTailFlag = shift;          // Baseline at tone start
+            }
+            else if(shift && (rxTailFlag == false) && (rxTailBlock == false))
+            {
                 rxTailMuted = true;
+                rxTailSince = getTick();
+            }
+
+            if(rxTailMuted && ((getTick() - rxTailSince) > CTCSS_TAIL_RX_MAX_MS))
+            {
+                rxTailMuted = false;
+                rxTailBlock = true;
+            }
+
             rxTailFlag = shift;
+            rxTailTone = true;
         }
         else
         {
+            if(rxTailTone)
+                radio_rearmRxTail();
+            rxTailTone  = false;
             rxTailFlag  = false;
             rxTailMuted = false;
+            rxTailBlock = false;
         }
 
         if(rxTailMuted)

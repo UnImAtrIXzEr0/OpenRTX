@@ -759,6 +759,18 @@ bool radio_checkRxTail()
     return AT1846S::ctcssShiftInFlags(flags);
 }
 
+void radio_rearmRxTail()
+{
+    if((radioStatus != RX) || (config->rxToneEn == 0)
+       || (state.settings.ctcssTail == CTCSS_TAIL_OFF))
+        return;
+
+    // Detection off and on again, assumed to clear the latched shift flag
+    // (not documented in the programming guide)
+    at1846s.enableRxCtcssShiftDetect(false);
+    at1846s.enableRxCtcssShiftDetect(true);
+}
+
 uint16_t radio_rxTailFlags()
 {
     return lastCtcssFlags;

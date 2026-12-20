@@ -84,6 +84,12 @@ bool radio_checkRxTail();
 
 /**
  * CTCSS squelch tail elimination, only on targets defining CONFIG_CTCSS_TAIL:
+ * re-arm the detection of a phase shift after the received tone is gone.
+ */
+void radio_rearmRxTail();
+
+/**
+ * CTCSS squelch tail elimination, only on targets defining CONFIG_CTCSS_TAIL:
  * raw CTCSS flags of the baseband chip as last read by radio_checkRxTail(),
  * for diagnostics.
  *
