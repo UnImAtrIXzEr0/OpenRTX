@@ -547,8 +547,8 @@ bool usbTest_uiTask(bool keyEvent)
         sync = true;
     }
 
-    // The UI turns the test signal off after every transmission: set it
-    // again for each one requested by the host
+    // Set the test signal again for each transmission requested by the
+    // host, in case anything changed it meanwhile
     if (txState == TX_REQUESTED) {
         applyValues();
         txState = TX_ARMED;
@@ -605,12 +605,18 @@ size_t usbTest_statFields(char *buf, size_t len)
             left = 0;
     }
 
+    // The signal really set, not the requested one: read without the state
+    // mutex, a single byte written by the UI thread
+    uint8_t signal = values.signal;
+    if (testState == TEST_STATE_ON)
+        signal = state.testSignal;
+
     int n = snprintf(buf, len,
                      " test=%d tfreq=%lu tmode=%s pwr_mw=%lu sig=%s"
                      " tctcss=%u txleft_ms=%lu stop=%s mic_pk=%d",
                      testVal, (unsigned long)values.freq,
                      modeName(values.mode, values.bandwidth),
-                     (unsigned long)values.power, signalName(values.signal),
+                     (unsigned long)values.power, signalName(signal),
                      values.toneEn ? ctcss_tone[values.toneIdx] : 0u,
                      (unsigned long)left, stopNames[lastStop], (int)micPeak);
     micPeak = -90;

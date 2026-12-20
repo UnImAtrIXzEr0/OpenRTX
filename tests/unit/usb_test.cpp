@@ -213,6 +213,17 @@ TEST_CASE("USB test mode checks the values", "[usbtest]")
     REQUIRE(state.channel.fm.txTone == 0);
     REQUIRE(state.testSignal == TEST_FM_1K);
 
+    // STAT reports the signal really set, so a host sees when it is gone
+    REQUIRE(stat().find(" sig=fm_1k ") != std::string::npos);
+    state.testSignal = TEST_OFF;
+    REQUIRE(stat().find(" sig=off ") != std::string::npos);
+
+    // A transmission sets it again
+    REQUIRE(cmd("tx 1") == "OK tx 1");
+    run(200, 1000);
+    REQUIRE(state.testSignal == TEST_FM_1K);
+    run(1000, 500);
+
     cmd("off");
     run(10);
 }

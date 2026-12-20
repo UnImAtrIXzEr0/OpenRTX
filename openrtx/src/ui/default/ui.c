@@ -3877,6 +3877,14 @@ static void _ui_testSignalTask(bool *sync_rtx)
     static bool wasTx = false;
     bool tx = (rtx_getStatus()->opStatus == TX);
 
+    // The USB test mode sets the test signal itself and restores it when it
+    // ends: the timeout of the test page must not turn it off meanwhile.
+    if(usbTest_active())
+    {
+        wasTx = tx;
+        return;
+    }
+
     if(state.testSignal != TEST_OFF)
     {
         bool done    = wasTx && (tx == false);
