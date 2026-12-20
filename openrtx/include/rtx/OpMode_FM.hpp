@@ -9,6 +9,7 @@
 
 #include "core/audio_path.h"
 #include "OpMode.hpp"
+#include "rtx/ctcss_tail_rx.h"
 
 /**
  * Specialisation of the OpMode class for the management of analog FM operating
@@ -79,11 +80,7 @@ private:
 
     #ifdef CONFIG_CTCSS_TAIL
     long long txTailEnd;    ///< End of the CTCSS tail at TX end, 0 = none.
-    bool      rxTailFlag;   ///< Last state of the RX CTCSS phase shift flag.
-    bool      rxTailMuted;  ///< Muted by a CTCSS phase shift until tone loss.
-    bool      rxTailTone;   ///< Tone squelch was open in the last update.
-    bool      rxTailBlock;  ///< Tail mute timed out, ignored until tone loss.
-    long long rxTailSince;  ///< Start of the tail mute.
+    struct ctcssTailRx rxTail; ///< RX squelch tail elimination state.
     #endif
 
     #ifdef CONFIG_DTMF
