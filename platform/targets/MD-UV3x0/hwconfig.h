@@ -127,6 +127,13 @@ extern const struct Adc adc1;
  */
 #define CONFIG_M17_DC_TRIM
 
+/*
+ * Default M17 TX carrier correction, in 10 Hz units. Measured on a single
+ * MD-UV380 (RT3S) with m17_cal against the FM carrier: +377 Hz at 435 MHz
+ * and +329 Hz at 145.5 MHz uncorrected, +13 Hz on both bands with -33.
+ */
+#define M17_DC_TRIM_DEFAULT -33
+
 /* Channels saved on the radio: 64 slots in 3 flash sectors from this address,
  * at the end of the (unused) DMR user database area */
 #define CONFIG_DEVMEM

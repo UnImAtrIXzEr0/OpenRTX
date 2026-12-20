@@ -255,7 +255,11 @@ static const struct settings default_settings =
     CTCSS_TAIL_OFF,               // No CTCSS tail elimination
     0,                            // Battery: no percentage next to the icon
     0,                            // not used
+#ifdef CONFIG_M17_DC_TRIM
+    M17_DC_TRIM_DEFAULT,          // M17 TX carrier correction, see hwconfig.h
+#else
     0,                            // M17 TX carrier correction: none
+#endif
 };
 
 /**
