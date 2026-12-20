@@ -100,10 +100,10 @@ multimeter.
 | RX: LSF assembled only from LICH segments of one superframe (late entry fix) | 🔧 | test62+. Unit tests. Also proposed upstream (OpenRTX#627) |
 | RX: stream end per spec (EOS, lock lost after 6 missed syncs) | 🔧 | test62+ |
 | BERT receive (Test Page counts bit errors) | ✅ | test61, 20 Dec: USRP B210 as source over ~1 m of air, receiver locked from about -93 dBm (435 MHz) / -86 dBm (145.5 MHz), 0 errors in 39 373 bits after FEC. Lock only on an LSF at the start, so this is an acquisition threshold, not a sensitivity figure |
-| BERT as in the spec (no LSF, preamble + BERT frames) | 🔧 | test62+: not tested yet |
+| BERT as in the spec (no LSF, preamble + BERT frames) | ✅ | test68/69, 20 Dec, USRP B210 as source at -84 dBm: entry in the middle of a BERT stream with 0 errors. Radio-to-radio not tested |
 | Only Codec 2 3200 voice streams are played as voice | 🔧 | test62+ |
-| RX fade handling: damaged sync decoded while locked, lost voice frames concealed (max 80 ms), BERT resync per spec | 🔧 | test68+ |
-| BERT totals since power-on in `ORTX-STAT` | 🔧 | test69 |
+| RX fade handling: damaged sync decoded while locked, lost voice frames concealed (max 80 ms), BERT resync per spec | ✅ / 🔧 | test68/69, 20 Dec, B210 at -84 dBm: lock held through dropouts up to 200 ms (exactly 25 bit errors per dropout), 100 ms dip of 20 dB without errors. Sound of the voice concealment not yet listened to; radio-to-radio not tested |
+| BERT totals since power-on in `ORTX-STAT` | ✅ | test69, 20 Dec, test bench |
 
 ### FM
 
@@ -117,7 +117,7 @@ multimeter.
 | VFO repeater shift, auto shift | ✅ | FM via repeater during the test builds, 14-20 Dec (owner's check, no single dated test) |
 | Settings > Audio: FM compressor, mic AGC | ✅ | test61, 20 Dec, same speech sample: compressor point 11 gives 1.75 kHz with quiet parts strongly raised; AGC level 4 gives 1.21 kHz, hardly any effect |
 | CTCSS tail elimination, TX (phase shift in the last 200 ms) | ✅ | test63, 20 Dec, bench: tone present for the whole transmission, shift 200 ms before the end at all settings (120/180/240) |
-| CTCSS tail elimination, RX (mute on the shift of the received tone, max 400 ms) | 🔧 | test64/65, 20 Dec: mute worked, then stayed latched or got lost at the shift. Fixed in test66, retest pending |
+| CTCSS tail elimination, RX (mute on the shift of the received tone, max 400 ms) | ✅ / ⚠️ | test66, 20 Dec, B210 as station: squelch closes 170-290 ms before the carrier ends at 180° and 120°, following transmissions normal, 435 and 145.5 MHz. On a real repeater (438.450 MHz, which sends no phase shift but drops CTCSS ~0.4 s before the carrier) no noise tail with Off/180/240. A repeater that really sends a phase shift is not tested |
 | Mic level bar while transmitting | 🔧 | FM bar fix not confirmed on hardware |
 
 ### Radio, display, battery
@@ -146,10 +146,11 @@ multimeter.
 | Restore verified by read-back (PR #52) | 🔧 | Built |
 | `ORTX-STAT` live values | ✅ | Read by the test bench scripts, test58-test61 |
 | `ORTX-TEST` test mode for a test bench (lower-case commands, TX only after ENTER on the radio, max 1 W, max 30 s) | ✅ | test bench 20 Dec, test58-test61 |
-| `ORTX-TEST`: a USB bus reset ends the test mode; last transmission (`last_*`) in `ORTX-STAT` | 🔧 | test67 / test69 |
+| `ORTX-TEST`: a USB bus reset ends the test mode (`stop=usb`) | ✅ | test68/69, 20 Dec, test bench |
+| Last transmission (`last_*`: mic peak, duration, frames, clipping) in `ORTX-STAT` | 🔧 | test67+ |
 | `ORTX-TEST rxctcss`: tone squelch of the test channel | ✅ | Used for the RX tail tests, test63-test65, 20 Dec |
 | `ORTX-SMS`: send an M17 SMS from a host tool | ✅ | test64, 20 Dec, bench: sent in 1.2-1.5 s |
-| `ORTX-SMS list / info / read`: read the inbox over USB; received text kept as UTF-8 | 🔧 | test67 / test69 |
+| `ORTX-SMS list / info / read`: read the inbox over USB; received text kept as UTF-8 | ✅ | test68/69, 20 Dec, test bench: list/info/read incl. 110 characters, messages to other callsigns dropped, original UTF-8 text (test69) |
 
 ## Known limitations
 
@@ -160,7 +161,10 @@ multimeter.
   reference on 14 Dec.
 - **FM 25 kHz** reaches only about **3.5 kHz deviation**, not 5 kHz, even at 0 dB mic gain
   (measured test61, 20 Dec).
-- **CTCSS tail elimination on receive** (test66) and the **M17 receive fixes** (test62-test69) are not tested yet.
+- **M17 receive fixes** were measured only with a USRP B210 as the source, not radio to radio; the
+  voice concealment has not been listened to, and the late-entry (LICH) and stream-end fixes have
+  no hardware test of their own yet.
+- **CTCSS tail elimination on receive** is not tested with a repeater that really sends a phase shift.
 - **BERT** since test62 follows the spec and cannot be received by older builds of this fork.
 - **Mic and USB share a jack**: the microphone does not work while the USB cable is plugged in.
 - **SMS via hotspot** needs modem firmware that knows the M17 packet sync (for example
