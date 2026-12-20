@@ -509,3 +509,41 @@ TEST_CASE("Decoder takes no LICH segments of a previous transmission",
     REQUIRE(lsf.valid());
     REQUIRE(memcmp(lsf.getData(), want.getData(), sizeof(lsf)) == 0);
 }
+
+TEST_CASE("Only Codec 2 3200 voice streams are played as voice", "[m17][lsf]")
+{
+    LinkSetupFrame lsf;
+    lsf.clear();
+    streamType_t type;
+    type.value = 0;
+    type.fields.dataMode = DATAMODE_STREAM;
+
+    // Spec version 2 TYPE: the data type field
+    type.fields.dataType = DATATYPE_VOICE;
+    lsf.setType(type);
+    REQUIRE(lsf.isVoiceStream());
+
+    type.fields.dataType = DATATYPE_DATA;
+    lsf.setType(type);
+    REQUIRE(lsf.isVoiceStream() == false);
+
+    // Codec 2 at 1600 bit/s, half of each frame: not decoded
+    type.fields.dataType = DATATYPE_VOICE_DATA;
+    lsf.setType(type);
+    REQUIRE(lsf.isVoiceStream() == false);
+
+    // Reserved value
+    type.fields.dataType = 0;
+    lsf.setType(type);
+    REQUIRE(lsf.isVoiceStream() == false);
+
+    // Spec version 3 TYPE (draft): payload in the four top bits, 0x2 voice.
+    // Its other bits must not be read as a version 2 data type.
+    type.value = 0x2000 | 0x0005;
+    lsf.setType(type);
+    REQUIRE(lsf.isVoiceStream());
+
+    type.value = 0x1000 | 0x0004;
+    lsf.setType(type);
+    REQUIRE(lsf.isVoiceStream() == false);
+}

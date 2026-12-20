@@ -83,6 +83,18 @@ public:
     streamType_t getType();
 
     /**
+     * Check whether the stream carries Codec 2 voice at 3200 bit/s, the only
+     * payload played as voice. In a TYPE field of spec version 2 that is the
+     * Voice data type; Voice+Data (Codec 2 at 1600 bit/s) and Data are not
+     * played. Version 3 of the spec, still a draft, moves the payload to the
+     * four most significant bits, which version 2 keeps at zero: there the
+     * voice payload is 0x2.
+     *
+     * @return true if the stream payload is 3200 bit/s Codec 2 voice.
+     */
+    bool isVoiceStream() const;
+
+    /**
      * Set stream type field.
      *
      * @param type: stream type field to be written.
