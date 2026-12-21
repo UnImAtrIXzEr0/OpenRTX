@@ -88,6 +88,15 @@ public:
     void setModOffset(const uint16_t offset);
 
     /**
+     * Set the two-point modulation offset as a signed value over the whole
+     * 10 bit range of the bias registers (-512 to 511). The 8 bit calibration
+     * value v of setModOffset() is the signed value v - 128.
+     *
+     * @param bias: signed bias value, clamped to -512 ... 511.
+     */
+    void setModBias(const int16_t bias);
+
+    /**
      * Set values for two-point modulation amplitude adjustment. These values
      * usually are stored in radio calibration data.
      *

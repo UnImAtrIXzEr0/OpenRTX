@@ -198,6 +198,7 @@ struct settings
              batteryPercent  : 1,  ///< With showBatteryIcon: percentage inside the icon
              _reserved4      : 2;  ///< Reserved for future use, keep set to 0
     int8_t   m17DcTrim;            ///< M17 TX carrier correction, 10 Hz steps
+    int16_t  refTrim;              ///< Reference oscillator correction, bias steps
 }
 __attribute__((packed));
 
@@ -260,6 +261,7 @@ static const struct settings default_settings =
 #else
     0,                            // M17 TX carrier correction: none
 #endif
+    0,                            // Reference oscillator correction: none
 };
 
 /**
