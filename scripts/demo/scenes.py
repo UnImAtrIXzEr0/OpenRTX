@@ -6,6 +6,8 @@
 the emulator with simulated M17 traffic. Own station DB2OE, relay DB0WIZ,
 other callsigns are invented."""
 import json, os, shutil, sys, time
+
+from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from director import Emu, gen, type_text, WORK
 
@@ -14,8 +16,10 @@ OUT = os.path.join(WORK, 'rec')
 SPLASH = os.environ.get('DEMO_SPLASH', os.path.join(WORK, 'splash.png'))
 GAP = 0.75
 
-MENU = ['Channel Setup', 'Scan', 'Channels', 'Memory Banks', 'Last Heard',
-        'Destinations', 'Messages', 'GPS', 'Settings', 'Info']
+# Main menu of the emulator in M17 mode (sorted by use; no Save Channel,
+# the emulator has no device memory)
+MENU = ['Channel Setup', 'Destinations', 'Messages', 'Last Heard', 'Channels',
+        'Memory Banks', 'Scan', 'GPS', 'Settings', 'Info']
 
 
 def keys(e, *ks, gap=GAP):
@@ -23,11 +27,34 @@ def keys(e, *ks, gap=GAP):
         e.key(k, gap=gap)
 
 
+def selected_row(e):
+    """Row of the highlighted menu entry (dark bar, rows of 16 px from y 24)."""
+    path = e.shot('menu_probe.bmp')
+    if not path:
+        return 0
+    im = Image.open(path).convert('RGB')
+    for y in range(24, 128):
+        r, g, b = im.getpixel((150, y))
+        if 20 < max(r, g, b) < 90:
+            return (y - 24) // 16
+    return 0
+
+
 def open_menu(e, item):
     keys(e, 'ENTER')
-    for _ in range(MENU.index(item)):
-        keys(e, 'DOWN', gap=0.35)
-    time.sleep(0.4)
+    # The menu opens on the last list position used (also of other lists),
+    # so find the highlighted row first; the menu wraps around, so take the
+    # shorter way.
+    time.sleep(0.5)
+    start = selected_row(e)
+    diff = (MENU.index(item) - start) % len(MENU)
+    if diff <= len(MENU) // 2:
+        steps = ['DOWN'] * diff
+    else:
+        steps = ['UP'] * (len(MENU) - diff)
+    for k in steps:
+        keys(e, k, gap=0.5)
+    time.sleep(0.8)
     keys(e, 'ENTER')
 
 
@@ -58,17 +85,17 @@ def s01_start(e, c):
 def s02_menu(e, c):
     e.label('ENT opens the main menu')
     keys(e, 'ENTER')
-    e.label('Up/Down scrolls through all menu entries')
+    e.label('Main menu sorted by use: M17 entries first, Settings and Info last')
     for _ in range(9):
         keys(e, 'DOWN', gap=0.6)
     time.sleep(0.6)
-    e.label('Settings: display, radio, M17, GPS, time, accessibility')
+    e.label('Settings: display, radio, audio, M17, GPS, time, accessibility')
     keys(e, 'UP', 'ENTER')
     for _ in range(6):
         keys(e, 'DOWN', gap=0.55)
     time.sleep(0.5)
     e.label('ESC goes back, all the way to the main screen')
-    keys(e, 'ESC', 'ESC', 'ESC')
+    keys(e, 'ESC', 'ESC')
     time.sleep(1)
 
 
@@ -221,14 +248,14 @@ def s08_echo(e, c):
 
 
 def s09_settings(e, c):
-    e.label('Settings > M17: callsign DB2OE, locator, meta text, microphone')
+    e.label('Settings > M17: callsign DB2OE, locator, meta text')
     open_menu(e, 'Settings')
-    keys(e, 'DOWN', 'DOWN', 'ENTER')
+    keys(e, 'DOWN', 'DOWN', 'DOWN', 'ENTER')
     for _ in range(6):
         keys(e, 'DOWN', gap=0.6)
     time.sleep(0.5)
     keys(e, 'ESC')
-    e.label('Settings > Display: brightness, contrast, timer')
+    e.label('Settings > Display: brightness, standby, LED, battery display')
     keys(e, 'ENTER')
     for _ in range(4):
         keys(e, 'DOWN', gap=0.6)
@@ -239,19 +266,24 @@ def s09_settings(e, c):
     for _ in range(3):
         keys(e, 'DOWN', gap=0.7)
     time.sleep(0.8)
-    keys(e, 'ESC', 'ESC', 'ESC')
+    keys(e, 'ESC')
+    e.label('Settings > Audio > Microphone: M17 gain, filter, bass and treble')
+    keys(e, 'DOWN', 'DOWN', 'ENTER', 'ENTER')
+    for _ in range(6):
+        keys(e, 'DOWN', gap=0.6)
+    time.sleep(0.8)
+    keys(e, 'ESC', 'ESC', 'ESC', 'ESC')
 
 
 def s10_info(e, c):
-    e.label('Info: firmware build, battery, signal level, frequency bands')
+    e.label('Info: firmware build and time, frequency bands')
     open_menu(e, 'Info')
     time.sleep(1)
     for _ in range(6):
         keys(e, 'DOWN', gap=0.6)
     time.sleep(0.5)
-    e.label('About: DB2OE Edition and the OpenRTX authors')
-    keys(e, 'ESC')
-    keys(e, 'UP')
+    e.label('About, the last entry: DB2OE Edition and the OpenRTX authors')
+    keys(e, 'DOWN', 'DOWN')
     keys(e, 'ENTER')
     time.sleep(3)
     keys(e, 'ESC', 'ESC')
@@ -310,9 +342,10 @@ def make_base():
     shutil.rmtree(BASE, ignore_errors=True)
     e = Emu(wd, feeder=False)
     time.sleep(3)
-    keys(e, 'ENTER', 'ENTER', 'ENTER', 'DOWN', 'ENTER', 'ESC', 'ESC', gap=0.5)
+    # Channel Setup > Mode: the knob changes the value directly
+    keys(e, 'ENTER', 'ENTER', 'KNOB_RIGHT', 'ESC', 'ESC', gap=0.5)
     open_menu(e, 'Settings')
-    keys(e, 'DOWN', 'DOWN', 'ENTER', 'ENTER', gap=0.5)
+    keys(e, 'DOWN', 'DOWN', 'DOWN', 'ENTER', 'ENTER', gap=0.5)
     type_text(e, 'DB2OE', callsign=True)
     keys(e, 'ENTER', 'DOWN', 'ENTER', gap=0.6)
     type_text(e, 'JO62QM', callsign=True)
