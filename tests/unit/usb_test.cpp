@@ -497,3 +497,41 @@ TEST_CASE("USB test reports the last transmission", "[usbtest]")
     cmd("off");
     run(10);
 }
+
+TEST_CASE("USB test mode receiver experiments", "[usbtest]")
+{
+    startOn();
+
+    int32_t trim;
+    uint16_t addr[8];
+    uint16_t val[8];
+    uint8_t n;
+    REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n) == false);
+
+    REQUIRE(cmd("rxtrim -1188") == "OK rxtrim -1188");
+    REQUIRE(cmd("rxtrim 4001") == "ERR VALUE");
+    REQUIRE(cmd("rxtrim 12x") == "ERR VALUE");
+    REQUIRE(cmd("reg 15 1300") == "OK reg 015 1300");
+    REQUIRE(cmd("reg 10a 0314") == "OK reg 10a 0314");
+    REQUIRE(cmd("reg 15 1500") == "OK reg 015 1500");
+    REQUIRE(cmd("reg 30 0000") == "ERR VALUE");
+    REQUIRE(cmd("reg 15 10000") == "ERR VALUE");
+    REQUIRE(cmd("reg 15") == "ERR SYNTAX");
+
+    REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n));
+    REQUIRE(trim == -1188);
+    REQUIRE(n == 2);
+    REQUIRE(addr[0] == 0x015);
+    REQUIRE(val[0] == 0x1500);
+    REQUIRE(addr[1] == 0x10A);
+    REQUIRE(val[1] == 0x0314);
+
+    REQUIRE(cmd("reg clear") == "OK reg clear");
+    REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n));
+    REQUIRE(n == 0);
+
+    // Nothing is kept after the test mode
+    REQUIRE(cmd("off") == "OK off");
+    REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n) == false);
+    REQUIRE(trim == 0);
+}

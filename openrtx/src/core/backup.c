@@ -640,7 +640,7 @@ static int usbSettingGet(size_t idx, const struct settings *s)
         case 14: return s->vfoStep;
         case 15: return s->txTimeout;
         case 16: return s->m17_can_rx;
-        case 17: return s->m17MicDb;
+        case 17: return settings_m17MicDb(s);
         case 18: return s->m17MicFilter;
         case 19: return s->m17SendLocator;
         case 21: return (s->standbyLedOff == 0) ? 1 : 0;
@@ -691,7 +691,7 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
         case 14: s->vfoStep         = v; break;
         case 15: s->txTimeout       = v; break;
         case 16: s->m17_can_rx      = v; break;
-        case 17: s->m17MicDb        = v; break;
+        case 17: settings_setM17MicDb(s, v); break;
         case 18: s->m17MicFilter    = v; break;
         case 19: s->m17SendLocator  = v; break;
         case 21: s->standbyLedOff   = (v == 0) ? 1 : 0; break;

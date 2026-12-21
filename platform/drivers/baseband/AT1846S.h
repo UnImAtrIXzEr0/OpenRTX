@@ -311,6 +311,26 @@ public:
     }
 
     /**
+     * Write a register for a test bench experiment.
+     *
+     * @param addr: register, 0x100 + register for page 1 (selected by 0x7F).
+     * @param value: value to write.
+     */
+    void writeTestRegister(const uint16_t addr, const uint16_t value)
+    {
+        if(addr & 0x100)
+        {
+            i2c_writeReg16(0x7F, 0x0001);
+            i2c_writeReg16(addr & 0xFF, value);
+            i2c_writeReg16(0x7F, 0x0000);
+        }
+        else
+        {
+            i2c_writeReg16(addr & 0xFF, value);
+        }
+    }
+
+    /**
      * Enable the CTCSS tone detection during reception.
      *
      * @param freq: CTCSS tone frequency.

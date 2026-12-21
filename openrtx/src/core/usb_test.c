@@ -100,6 +100,33 @@ struct testValues {
 };
 
 /*
+ * Receiver experiments for the test bench, applied by the radio driver each
+ * time it enters RX while the test mode is on, never stored: an offset of
+ * the receive frequency and raw values of AT1846S filter registers.
+ */
+#define TEST_RX_TRIM_MAX_HZ 4000
+#define TEST_REG_MAX 8
+
+struct testReg {
+    uint16_t addr; ///< Register, 0x100 + reg for page 1 (0x7F = 1)
+    uint16_t val;
+};
+
+static int32_t rxTrimHz = 0;
+static struct testReg regs[TEST_REG_MAX];
+static uint8_t regCount = 0;
+
+/*
+ * Registers the host may write: only those that the driver writes again on
+ * every change of the channel bandwidth (AT1846S::setBandwidth), so leaving
+ * the test mode restores them.
+ */
+static const uint16_t regAllowed[] = {
+    0x015, 0x032, 0x03C, 0x03F, 0x048, 0x060, 0x062, 0x065, 0x066, 0x106,
+    0x107, 0x108, 0x109, 0x10A, 0x10B, 0x10C, 0x10D, 0x10E, 0x10F, 0x112,
+};
+
+/*
  * Radio state before the test mode, restored when it ends.
  */
 struct savedState {
@@ -237,6 +264,8 @@ static void stopTx(const enum stopReason reason)
 static void endTest(const enum stopReason reason)
 {
     stopTx(reason);
+    rxTrimHz = 0;
+    regCount = 0;
     if (testState == TEST_STATE_ON)
         restore = true;
 
@@ -405,6 +434,96 @@ static void cmdRxCtcss(const char *arg, char *reply, size_t len)
              values.rxToneEn ? ctcss_tone[values.rxToneIdx] : 0u);
 }
 
+/*
+ * "rxtrim <Hz>": receive frequency offset, -4000..4000 Hz.
+ */
+static void cmdRxTrim(const char *arg, char *reply, size_t len)
+{
+    char *end;
+    long hz = strtol(arg, &end, 10);
+    if ((end == arg) || (*end != '\0') || (hz < -TEST_RX_TRIM_MAX_HZ)
+        || (hz > TEST_RX_TRIM_MAX_HZ)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    rxTrimHz = hz;
+    dirty = true;
+    snprintf(reply, len, "OK rxtrim %ld", hz);
+}
+
+/*
+ * "reg <addr> <value>" (hex, lower case), "reg clear": raw value of an
+ * AT1846S filter register while receiving, see regAllowed.
+ */
+static void cmdReg(const char *arg, char *reply, size_t len)
+{
+    if (strcmp(arg, "clear") == 0) {
+        regCount = 0;
+        dirty = true;
+        snprintf(reply, len, "OK reg clear");
+        return;
+    }
+
+    char *end;
+    unsigned long addr = strtoul(arg, &end, 16);
+    if ((end == arg) || (*end != ' ')) {
+        snprintf(reply, len, "ERR SYNTAX");
+        return;
+    }
+
+    const char *valStr = end + 1;
+    unsigned long val = strtoul(valStr, &end, 16);
+    if ((end == valStr) || (*end != '\0') || (val > 0xFFFF)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    bool allowed = false;
+    for (size_t i = 0; i < ARRAY_SIZE(regAllowed); i++) {
+        if (regAllowed[i] == addr)
+            allowed = true;
+    }
+
+    if (allowed == false) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    size_t i = 0;
+    while ((i < regCount) && (regs[i].addr != addr))
+        i++;
+
+    if (i == TEST_REG_MAX) {
+        snprintf(reply, len, "ERR BUSY");
+        return;
+    }
+
+    regs[i].addr = addr;
+    regs[i].val = val;
+    if (i == regCount)
+        regCount++;
+
+    dirty = true;
+    snprintf(reply, len, "OK reg %03lx %04lx", addr, val);
+}
+
+bool usbTest_rxTweaks(int32_t *trimHz, uint16_t *addr, uint16_t *val,
+                      uint8_t *count)
+{
+    pthread_mutex_lock(&testMutex);
+    bool on = (testState == TEST_STATE_ON);
+    *trimHz = on ? rxTrimHz : 0;
+    *count = on ? regCount : 0;
+    for (uint8_t i = 0; i < *count; i++) {
+        addr[i] = regs[i].addr;
+        val[i] = regs[i].val;
+    }
+    pthread_mutex_unlock(&testMutex);
+
+    return (*trimHz != 0) || (*count != 0);
+}
+
 static void cmdSig(const char *arg, char *reply, size_t len)
 {
     for (size_t i = 0; i < ARRAY_SIZE(sigNames); i++) {
@@ -492,6 +611,10 @@ void usbTest_command(const char *arg, char *reply, size_t len)
         cmdCtcss(arg + 6, reply, len);
     } else if (strncmp(arg, "rxctcss ", 8) == 0) {
         cmdRxCtcss(arg + 8, reply, len);
+    } else if (strncmp(arg, "rxtrim ", 7) == 0) {
+        cmdRxTrim(arg + 7, reply, len);
+    } else if (strncmp(arg, "reg ", 4) == 0) {
+        cmdReg(arg + 4, reply, len);
     } else if (strncmp(arg, "sig ", 4) == 0) {
         cmdSig(arg + 4, reply, len);
     } else if (strncmp(arg, "tx ", 3) == 0) {
@@ -782,7 +905,7 @@ size_t usbTest_statFields(char *buf, size_t len)
                      " test=%d tfreq=%lu tmode=%s pwr_mw=%lu sig=%s"
                      " tctcss=%u rctcss=%u txleft_ms=%lu stop=%s mic_pk=%d"
                      " last_mic_pk=%d last_ms=%lu last_frames=%lu"
-                     " last_clip=%lu",
+                     " last_clip=%lu rxtrim=%ld regs=%u",
                      testVal, (unsigned long)values.freq,
                      modeName(values.mode, values.bandwidth),
                      (unsigned long)values.power, signalName(signal),
@@ -791,7 +914,8 @@ size_t usbTest_statFields(char *buf, size_t len)
                      (unsigned long)left, stopNames[lastStop], (int)micPeak,
                      (int)lastTx.micPeak, (unsigned long)lastTx.ms,
                      (unsigned long)lastTx.frames,
-                     (unsigned long)lastTx.clipped);
+                     (unsigned long)lastTx.clipped, (long)rxTrimHz,
+                     (unsigned)regCount);
     micPeak = -90;
 
     pthread_mutex_unlock(&testMutex);

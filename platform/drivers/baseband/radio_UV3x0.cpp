@@ -16,6 +16,7 @@
 #include "drivers/baseband/HR_C6000.h"
 #include "drivers/baseband/AT1846S.h"
 #include "core/state.h"
+#include "core/usb_test.h"
 
 
 static const rtxStatus_t *config;                // Pointer to data structure with radio configuration
@@ -310,7 +311,25 @@ void radio_enableRx()
 
     C6000.setModBias(vcxoBias(rxModBias, 0));
     fmMicAgc(false);
-    at1846s.setFrequency(config->rxFrequency);
+
+    freq_t rxFreq = config->rxFrequency;
+    #ifdef CONFIG_USB_TEST
+    // Test bench experiments: receive frequency offset and filter register
+    // values, set before the frequency so its config reload applies them.
+    // The bandwidth setting writes these registers again on every change.
+    int32_t  trimHz;
+    uint16_t regAddr[8];
+    uint16_t regVal[8];
+    uint8_t  regCount;
+    if(usbTest_rxTweaks(&trimHz, regAddr, regVal, &regCount))
+    {
+        for(uint8_t i = 0; i < regCount; i++)
+            at1846s.writeTestRegister(regAddr[i], regVal[i]);
+
+        rxFreq = static_cast< freq_t >(static_cast< int32_t >(rxFreq) + trimHz);
+    }
+    #endif
+    at1846s.setFrequency(rxFreq);
 
     // De-emphasis of the received FM audio, done by the AT1846S. Set before
     // entering RX, as the pre-emphasis is before entering TX.

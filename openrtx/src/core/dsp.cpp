@@ -197,6 +197,22 @@ int16_t dsp_saturate(float sample)
     return static_cast<int16_t>(lrintf(sample));
 }
 
+int16_t dsp_softLimit(float sample, bool *limited)
+{
+    // Knee at half of full scale: above it the excess is mapped through
+    // tanh, which approaches the remaining headroom without a hard edge
+    static constexpr float knee = 16384.0f;
+    static constexpr float room = 32767.0f - knee;
+
+    float mag = fabsf(sample);
+    if (mag <= knee)
+        return static_cast<int16_t>(lrintf(sample));
+
+    *limited = true;
+    float out = knee + room * tanhf((mag - knee) / room);
+    return static_cast<int16_t>(lrintf((sample < 0.0f) ? -out : out));
+}
+
 bool dsp_decimator(struct decimatorState *state, int16_t *sample,
                    uint16_t ratio)
 {

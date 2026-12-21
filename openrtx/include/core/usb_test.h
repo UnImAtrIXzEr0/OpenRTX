@@ -53,6 +53,7 @@ extern "C" {
  * a firmware waiting in its XMODEM backup menu takes as a CRC request:
  *   on | state | off | ping | stop | freq <Hz> | mode nfm|fm|m17 |
  *   power <mW> | ctcss <0 or Hz * 10> | rxctcss <0 or Hz * 10> |
+ *   rxtrim <Hz> | reg <addr hex> <value hex> | reg clear |
  *   sig <name> | tx <s>
  * ("ctcss" is the TX tone, "rxctcss" the tone squelch of the receiver)
  * with the signal names off, fm_1k, fm_2tone, fm_carrier, m17_cal, m17_mute,
@@ -126,6 +127,20 @@ bool usbTest_transmitting();
  * @return the number of characters written.
  */
 size_t usbTest_statFields(char *buf, size_t len);
+
+/**
+ * Receiver experiments of the host ("rxtrim", "reg"), for the radio driver
+ * when it enters RX. Empty while the test mode is off.
+ *
+ * @param trimHz: receive frequency offset in Hz.
+ * @param addr: register addresses (0x100 + reg for AT1846S page 1), room for
+ * 8 entries.
+ * @param val: register values, room for 8 entries.
+ * @param count: number of registers.
+ * @return true if there is anything to apply.
+ */
+bool usbTest_rxTweaks(int32_t *trimHz, uint16_t *addr, uint16_t *val,
+                      uint8_t *count);
 
 /**
  * End the test mode and restore the radio state before it is saved at

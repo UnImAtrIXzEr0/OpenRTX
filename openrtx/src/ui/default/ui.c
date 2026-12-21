@@ -2830,7 +2830,7 @@ static void _ui_changeAudio(bool mic, uint8_t item, int dir)
             case AM_GAIN_M17:
             {
                 // 0 = platform default: start stepping from the gain in use
-                int8_t db = st->m17MicDb;
+                int8_t db = settings_m17MicDb(st);
                 if(db == 0)
                     db = codec_micGainDefaultDb();
                 // A default outside of the range starts from its nearest end
@@ -2838,8 +2838,9 @@ static void _ui_changeAudio(bool mic, uint8_t item, int dir)
                     db = CODEC_MIC_GAIN_MIN_DB;
                 if(db > CODEC_MIC_GAIN_MAX_DB)
                     db = CODEC_MIC_GAIN_MAX_DB;
-                st->m17MicDb = _ui_stepValue(db, dir, CODEC_MIC_GAIN_MIN_DB,
-                                             CODEC_MIC_GAIN_MAX_DB);
+                settings_setM17MicDb(st, _ui_stepValue(db, dir,
+                                                       CODEC_MIC_GAIN_MIN_DB,
+                                                       CODEC_MIC_GAIN_MAX_DB));
                 break;
             }
             case AM_FILTER_M17:

@@ -731,7 +731,8 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         encoder.encodeLsf(lsf, m17Frame);
 
         txAudioPath = audioPath_request(SOURCE_MIC, SINK_MCU, PRIO_TX);
-        codec_setMicConfig(state.settings.m17MicDb, state.settings.m17MicFilter,
+        codec_setMicConfig(settings_m17MicDb(&state.settings),
+                           state.settings.m17MicFilter,
                            eqDb(state.settings.m17TxBass),
                            eqDb(state.settings.m17TxTreble));
         codec_startEncode(txAudioPath);

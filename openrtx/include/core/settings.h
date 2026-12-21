@@ -199,6 +199,7 @@ struct settings
              _reserved4      : 2;  ///< Reserved for future use, keep set to 0
     int8_t   m17DcTrim;            ///< M17 TX carrier correction, 10 Hz steps
     int16_t  refTrim;              ///< Reference oscillator correction, bias steps
+    uint8_t  m17MicGainDb;         ///< M17 mic gain in dB up to 42, 0 = m17MicDb
 }
 __attribute__((packed));
 
@@ -262,7 +263,28 @@ static const struct settings default_settings =
     0,                            // M17 TX carrier correction: none
 #endif
     0,                            // Reference oscillator correction: none
+    0,                            // M17 mic gain: as m17MicDb
 };
+
+/**
+ * M17 mic gain in dB, 0 for the platform default. The 5 bit m17MicDb holds
+ * gains up to 31 dB only: higher gains are in m17MicGainDb, which settings
+ * stored by older firmware leave at 0.
+ */
+static inline int8_t settings_m17MicDb(const struct settings *s)
+{
+    return (s->m17MicGainDb != 0) ? (int8_t) s->m17MicGainDb
+                                  : (int8_t) s->m17MicDb;
+}
+
+/**
+ * Set the M17 mic gain in dB, 0 for the platform default.
+ */
+static inline void settings_setM17MicDb(struct settings *s, const int8_t db)
+{
+    s->m17MicGainDb = (db > 0) ? (uint8_t) db : 0;
+    s->m17MicDb     = (db > 31) ? 31 : ((db > 0) ? (uint8_t) db : 0);
+}
 
 /**
  * Initialize a settings storage.
