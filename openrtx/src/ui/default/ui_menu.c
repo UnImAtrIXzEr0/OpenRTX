@@ -172,25 +172,38 @@ static const color_t menuSelGrey  = {110, 110, 110, 255};
 #define menuSelGrey color_black
 #endif
 
+// Entries hidden in the current operating mode, see below
+bool _ui_menuItemHidden(uint8_t screen, uint8_t item);
+static uint8_t _ui_menuShownPos(uint8_t screen, uint8_t item);
+
 void _ui_drawMenuList(uint8_t selected, int (*getCurrentEntry)(char *buf, uint8_t max_len, uint8_t index))
 {
     point_t pos = layout.line1_pos;
     // Number of menu entries that fit in the screen height
     uint8_t entries_in_screen = (CONFIG_SCREEN_HEIGHT - 1 - pos.y) / layout.menu_h + 1;
-    uint8_t scroll = 0;
+    // Entries hidden in the current mode are skipped, see _ui_menuItemHidden
+    const uint8_t screen = last_state.ui_screen;
+    uint8_t sel_pos = _ui_menuShownPos(screen, selected);
+    uint8_t scroll  = 0;
+    uint8_t shown   = 0;
     char entry_buf[MAX_ENTRY_LEN] = "";
     color_t text_color = color_white;
-    for(int item=0, result=0; (result == 0) && (pos.y < CONFIG_SCREEN_HEIGHT); item++)
+    // If selection is off the screen, scroll screen
+    if(sel_pos >= entries_in_screen)
+        scroll = sel_pos - entries_in_screen + 1;
+    for(int item=0, result=0; (result == 0) && (pos.y < CONFIG_SCREEN_HEIGHT)
+                              && (item < 256); item++)
     {
-        // If selection is off the screen, scroll screen
-        if(selected >= entries_in_screen)
-            scroll = selected - entries_in_screen + 1;
+        if(_ui_menuItemHidden(screen, item))
+            continue;
+        if(shown++ < scroll)
+            continue;
         // Call function pointer to get current menu entry string
-        result = (*getCurrentEntry)(entry_buf, sizeof(entry_buf), item+scroll);
+        result = (*getCurrentEntry)(entry_buf, sizeof(entry_buf), item);
         if(result != -1)
         {
             text_color = menuText;
-            if(item + scroll == selected)
+            if(item == selected)
             {
                 text_color = menuSelText;
                 // Draw rectangle under selected item, compensating for text height
@@ -289,24 +302,33 @@ static void _ui_drawMenuListGreyed(ui_state_t* ui_state, uint8_t selected,
     point_t pos = layout.line1_pos;
     // Number of menu entries that fit in the screen height
     uint8_t entries_in_screen = (CONFIG_SCREEN_HEIGHT - 1 - pos.y) / layout.menu_h + 1;
-    uint8_t scroll = 0;
+    // Entries hidden in the current mode are skipped, see _ui_menuItemHidden
+    const uint8_t screen = last_state.ui_screen;
+    uint8_t sel_pos = _ui_menuShownPos(screen, selected);
+    uint8_t scroll  = 0;
+    uint8_t shown   = 0;
     char entry_buf[MAX_ENTRY_LEN] = "";
     char value_buf[MAX_ENTRY_LEN] = "";
     color_t text_color = color_white;
-    for(int item=0, result=0; (result == 0) && (pos.y < CONFIG_SCREEN_HEIGHT); item++)
+    // If selection is off the screen, scroll screen
+    if(sel_pos >= entries_in_screen)
+        scroll = sel_pos - entries_in_screen + 1;
+    for(int index=0, result=0; (result == 0) && (pos.y < CONFIG_SCREEN_HEIGHT)
+                               && (index < 256); index++)
     {
-        // If selection is off the screen, scroll screen
-        if(selected >= entries_in_screen)
-            scroll = selected - entries_in_screen + 1;
+        if(_ui_menuItemHidden(screen, index))
+            continue;
+        if(shown++ < scroll)
+            continue;
         // Call function pointer to get current menu entry string
-        result = (*getCurrentEntry)(entry_buf, sizeof(entry_buf), item+scroll);
+        result = (*getCurrentEntry)(entry_buf, sizeof(entry_buf), index);
         // Call function pointer to get current entry value string
-        result = (*getCurrentValue)(value_buf, sizeof(value_buf), item+scroll);
+        result = (*getCurrentValue)(value_buf, sizeof(value_buf), index);
         if(result != -1)
         {
-            const bool disabled = (isDisabled != NULL) && isDisabled(item + scroll);
+            const bool disabled = (isDisabled != NULL) && isDisabled(index);
             text_color = disabled ? color_grey : menuText;
-            if(item + scroll == selected)
+            if(index == selected)
             {
                 // Draw rectangle under selected item, compensating for text height
                 // If we are in edit mode, draw a hollow rectangle
@@ -336,10 +358,10 @@ static void _ui_drawMenuListGreyed(ui_state_t* ui_state, uint8_t selected,
                                              ui_state->edit_mode);
                 }
             }
-            bool editing = (item + scroll == selected) && ui_state->edit_mode;
+            bool editing = (index == selected) && ui_state->edit_mode;
 #ifdef CONFIG_UI_KNOB_VALUE
             // The selected value turns with the knob: "<value>"
-            if((item + scroll == selected) && !editing && !disabled
+            if((index == selected) && !editing && !disabled
                && (value_buf[0] != '\0') && _ui_knobChangesValue(selected))
             {
                 char knob_buf[MAX_ENTRY_LEN];
@@ -370,91 +392,178 @@ void _ui_drawMenuListValue(ui_state_t* ui_state, uint8_t selected,
 
 /*
  * Menu entries hidden at runtime: the GPS menus on radios built with GPS
- * support whose GPS module is not fitted. The helpers below map the position
- * of an entry on screen to its item of enum menuItems or settingsItems.
+ * support whose GPS module is not fitted, and the entries that only work in
+ * one operating mode (FM or M17) while the other one is in use. Hidden
+ * entries are skipped when drawing and by the cursor; ui_state.menu_selected
+ * always holds the item of the menu enum, not its position on screen.
+ *
+ * An entry is only hidden when it has no effect in the current mode. Entries
+ * that work in both modes stay, e.g. Power, Offset, Scan, Channels.
  */
-static bool _ui_menuTopHidden(uint8_t item)
+bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
 {
-#ifdef CONFIG_GPS
-    if((item == M_GPS) && (state.gpsDetected == false))
-        return true;
+#ifdef CONFIG_M17
+    const bool m17 = (state.channel.mode == OPMODE_M17);
 #else
-    (void) item;
+    const bool m17 = false;
 #endif
-    return false;
-}
+    const bool fm  = !m17;
 
-static bool _ui_settingsHidden(uint8_t item)
-{
-#ifdef CONFIG_GPS
-    if((item == S_GPS) && (state.gpsDetected == false))
-        return true;
-#else
-    (void) item;
-#endif
-    return false;
-}
-
-static int8_t _ui_visibleItem(uint8_t pos, uint8_t num,
-                              bool (*hidden)(uint8_t item))
-{
-    for(uint8_t item = 0; item < num; item++)
+    switch(screen)
     {
-        if(hidden(item))
-            continue;
-        if(pos == 0)
-            return item;
-        pos--;
+        case MENU_TOP:
+            switch(item)
+            {
+#ifdef CONFIG_GPS
+                case M_GPS:
+                    return state.gpsDetected == false;
+#endif
+#ifdef CONFIG_M17
+                // Destinations, received M17 stations and M17 SMS
+                case M_CONTACTS:
+                case M_LAST_HEARD:
+#ifdef CONFIG_MESSAGES
+                case M_MESSAGES:
+#endif
+                    return fm;
+#endif
+                default:
+                    return false;
+            }
+
+        case MENU_SETTINGS:
+            switch(item)
+            {
+#ifdef CONFIG_GPS
+                case S_GPS:
+                    return state.gpsDetected == false;
+#endif
+#ifdef CONFIG_M17
+                case S_M17:         // Callsign, locator, meta text, CAN check
+                    return fm;
+#endif
+#ifdef CONFIG_DTMF
+                case S_FM:          // DTMF memories
+                    return m17;
+#endif
+                default:
+                    return false;
+            }
+
+        case MENU_CHANNEL_SETUP:
+            switch(item)
+            {
+                case CH_SQUELCH:    // M17 opens on valid data, not on level
+                case CH_TONE_MODE:
+                case CH_RX_TONE:
+                case CH_TX_TONE:
+                case CH_BANDWIDTH:  // M17 uses its own fixed filter setting
+                    return m17;
+#ifdef CONFIG_M17
+                case CH_M17_CAN:
+                    return fm;
+#endif
+                default:
+                    return false;
+            }
+
+        case SETTINGS_RADIO:
+#ifdef CONFIG_CTCSS_TAIL
+            if(item == R_CTCSS_TAIL)
+                return m17;
+#endif
+            return false;
+
+#ifdef CONFIG_AUDIO_MENU
+        case SETTINGS_AUDIO_MIC:
+            switch(item)
+            {
+#ifdef CONFIG_M17
+                case AM_GAIN_M17:
+                case AM_FILTER_M17:
+                case AM_BASS_M17:
+                case AM_TREBLE_M17:
+                    return fm;
+#endif
+#ifdef CONFIG_DTMF
+                case AM_GAIN_NFM:
+                case AM_GAIN_FM:
+                case AM_PREEMPH:
+                case AM_COMPRESSOR:
+                case AM_COMP_POINT:
+                case AM_AGC:
+                case AM_AGC_LEVEL:
+                    return m17;
+#endif
+                default:
+                    return false;
+            }
+
+        case SETTINGS_AUDIO_SPK:
+            switch(item)
+            {
+#ifdef CONFIG_M17
+                case AS_LEVEL_M17:
+                case AS_BASS_M17:
+                case AS_TREBLE_M17:
+                    return fm;
+#endif
+#ifdef CONFIG_DTMF
+                case AS_DEEMPH:
+                    return m17;
+#endif
+                default:
+                    return false;
+            }
+#endif
+
+        case MENU_TEST_PAGE:
+            switch(item)
+            {
+                case TP_CTCSS:
+                    return m17;
+#ifdef CONFIG_M17
+                case TP_M17_SYNC:
+                case TP_M17_BER:
+                case TP_M17_FRAMES:
+                case TP_M17_BERT:
+                    return fm;
+#endif
+                default:
+                    return false;
+            }
+
+        default:
+            return false;
+    }
+}
+
+/*
+ * Position on screen of an item, counting only the entries shown before it.
+ */
+static uint8_t _ui_menuShownPos(uint8_t screen, uint8_t item)
+{
+    uint8_t pos = 0;
+    for(uint8_t i = 0; i < item; i++)
+    {
+        if(_ui_menuItemHidden(screen, i) == false)
+            pos++;
     }
 
-    return -1;
-}
-
-static uint8_t _ui_visibleNum(uint8_t num, bool (*hidden)(uint8_t item))
-{
-    uint8_t count = 0;
-    for(uint8_t item = 0; item < num; item++)
-    {
-        if(hidden(item) == false)
-            count++;
-    }
-
-    return count;
-}
-
-int8_t _ui_menuTopItem(uint8_t pos)
-{
-    return _ui_visibleItem(pos, menu_num, _ui_menuTopHidden);
-}
-
-uint8_t _ui_menuTopNum()
-{
-    return _ui_visibleNum(menu_num, _ui_menuTopHidden);
-}
-
-int8_t _ui_settingsItem(uint8_t pos)
-{
-    return _ui_visibleItem(pos, settings_num, _ui_settingsHidden);
-}
-
-uint8_t _ui_settingsNum()
-{
-    return _ui_visibleNum(settings_num, _ui_settingsHidden);
+    return pos;
 }
 
 int _ui_getMenuTopEntryName(char *buf, uint8_t max_len, uint8_t index)
 {
-    int8_t item = _ui_menuTopItem(index);
-    if(item < 0) return -1;
-    sniprintf(buf, max_len, "%s", menu_items[item]);
+    if(index >= menu_num) return -1;
+    sniprintf(buf, max_len, "%s", menu_items[index]);
     return 0;
 }
 
 int _ui_getSettingsEntryName(char *buf, uint8_t max_len, uint8_t index)
 {
-    int8_t item = _ui_settingsItem(index);
-    if(item < 0) return -1;
-    sniprintf(buf, max_len, "%s", settings_items[item]);
+    if(index >= settings_num) return -1;
+    sniprintf(buf, max_len, "%s", settings_items[index]);
     return 0;
 }
 
@@ -893,8 +1002,8 @@ int _ui_getInfoValueName(char *buf, uint8_t max_len, uint8_t index)
     const hwInfo_t* hwinfo = platform_getHwInfo();
     if(index >= info_num) return -1;
 
-    // Last entry: the Test Page submenu, no value
-    if(index == info_num - 1)
+    // Last two entries: the Test Page and About submenus, no value
+    if(index >= info_num - 2)
     {
         buf[0] = '\0';
         return 0;
