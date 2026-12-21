@@ -391,8 +391,6 @@ typedef struct ui_state_t
     // highlighted action in it
     uint8_t msg_popup;
     uint8_t msg_popup_sel;
-    // Newest received message whose arrival notice was dismissed
-    uint32_t msg_notice_dismissed;
 }
 ui_state_t;
 

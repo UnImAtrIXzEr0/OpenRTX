@@ -88,6 +88,7 @@ static long long dirtyTick;
 static size_t numSources;
 static struct messageCtx *ctx;
 static uint32_t nextSequence;
+static uint32_t noticeSeq; // Newest unread arrival not yet noticed, 0 = none
 
 /**
  * \internal
@@ -621,10 +622,12 @@ static void storeLoad(struct messageCtx *ctx)
         msg.time = rec.time;
         ptr += rec.bodyLen;
 
-        // Restored, not new: does not count as an arrival
+        // Restored, not new: does not count as an arrival nor a notice
         size_t arrivals = ctx->newArrivals;
+        uint32_t notice = noticeSeq;
         messages_store(&msg);
         ctx->newArrivals = arrivals;
+        noticeSeq = notice;
     }
 
     free(buf);
@@ -654,6 +657,7 @@ void messages_init(void)
     memset(sources, 0, sizeof(sources));
     numSources = 0;
     nextSequence = 1;
+    noticeSeq = 0;
     dirty = false;
     free(ctx);
     ctx = NULL;
@@ -667,6 +671,12 @@ void messages_terminate(void)
     if ((ctx != NULL) && dirty)
         storeSave(ctx);
     dirty = false;
+
+    /*
+     * Entries get new sequence numbers when they are loaded again, and a
+     * message still unread then is a restored one: no notice for it.
+     */
+    noticeSeq = 0;
 
     free(ctx);
     ctx = NULL;
@@ -734,6 +744,26 @@ size_t messages_count(void)
         return 0;
 
     return ctx->numEntries;
+}
+
+uint32_t messages_noticeSequence(void)
+{
+    if ((ctx == NULL) || (noticeSeq == 0))
+        return 0;
+
+    size_t idx = messages_findBySequence(noticeSeq);
+    if ((idx == SIZE_MAX)
+        || (entryAt(ctx, ctx->numEntries - idx - 1)->unread == 0)) {
+        noticeSeq = 0;
+        return 0;
+    }
+
+    return noticeSeq;
+}
+
+void messages_clearNotice(void)
+{
+    noticeSeq = 0;
 }
 
 size_t messages_countUnread(void)
@@ -842,8 +872,10 @@ int32_t messages_store(const struct message *msg)
         entry->time = clockNow;
     markDirty();
 
-    if ((entry->direction == MSG_DIR_RX) && (entry->unread != 0))
+    if ((entry->direction == MSG_DIR_RX) && (entry->unread != 0)) {
         ctx->newArrivals++;
+        noticeSeq = entry->sequence;
+    }
 
     return (int32_t)entry->sequence;
 }
