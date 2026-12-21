@@ -295,6 +295,23 @@ int32_t messages_store(const struct message *msg);
 int messages_setStatus(uint32_t sequence, enum messageStatus status);
 
 /**
+ * Sequence number of the newest message received since the inbox was
+ * loaded, while it is still unread and its notice was not cleared.
+ *
+ * Messages restored from storage never raise a notice, so a notice shows
+ * once per arrival and does not come back after leaving and re-entering the
+ * mode, or after a restart.
+ *
+ * @return the sequence number, zero if there is nothing to notify.
+ */
+uint32_t messages_noticeSequence(void);
+
+/**
+ * Clear the pending notice, if any; the message itself stays unread.
+ */
+void messages_clearNotice(void);
+
+/**
  * Set or clear the unread flag of an entry.
  *
  * @param idx: index of the entry, as for messages_get().

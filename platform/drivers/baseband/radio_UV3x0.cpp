@@ -266,11 +266,19 @@ static int16_t m17CarrierTrim(const rtxStatus_t *config)
 #endif
 }
 
-static uint8_t clampBias(const int16_t bias)
+/*
+ * Signed VCXO bias for the HR_C6000 (see HR_Cx000::setModBias): factory
+ * calibration value, plus the user correction of the reference oscillator
+ * (setting "ref_trim", same steps as the calibration, about 0.0966 ppm each),
+ * plus an extra correction for the current mode.
+ */
+static int16_t vcxoBias(const uint8_t calValue, const int16_t extra)
 {
-    if(bias < 0)   return 0;
-    if(bias > 255) return 255;
-    return static_cast< uint8_t >(bias);
+    int16_t bias = static_cast< int16_t >(calValue) - 128 + extra;
+#ifdef CONFIG_REF_TRIM
+    bias += state.settings.refTrim;
+#endif
+    return bias;
 }
 
 static void fmMicAgc(const bool on)
@@ -300,7 +308,7 @@ void radio_enableRx()
 
     if(currRxBand == BND_NONE) return;
 
-    C6000.setModOffset(rxModBias);
+    C6000.setModBias(vcxoBias(rxModBias, 0));
     fmMicAgc(false);
     at1846s.setFrequency(config->rxFrequency);
 
@@ -422,7 +430,7 @@ void radio_enableTx()
     gpio_clearPin(TX_PA_EN);
     gpio_clearPin(RF_APC_SW);
 
-    C6000.setModOffset(clampBias(txModBias + m17CarrierTrim(config)));
+    C6000.setModBias(vcxoBias(txModBias, m17CarrierTrim(config)));
     at1846s.setFrequency(config->txFrequency);
 
     // The APC voltage is the set point of a closed loop which regulates the

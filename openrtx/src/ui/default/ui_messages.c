@@ -1180,18 +1180,22 @@ void _ui_drawMessagesTemplates(ui_state_t *ui_state)
 
 /*
  * Arrival notice: a box over the main screen naming the sender of the newest
- * received message while it is unread. The green key opens it, any other key
- * closes the notice.
+ * received message, once per arrival while it is unread. The green key opens
+ * it, any other key closes the notice for good; the message stays unread and
+ * the unread mark on the main screen keeps showing it.
  */
 uint32_t _ui_messageNoticeSeq(const ui_state_t *ui_state)
 {
+    (void)ui_state;
+
+    uint32_t seq = messages_noticeSequence();
     const struct message *msg = messages_get(0);
 
-    if ((msg == NULL) || (msg->direction != MSG_DIR_RX) || (msg->unread == 0)
-        || (msg->sequence == ui_state->msg_notice_dismissed))
+    // Only while the noticed message is the newest one in the list
+    if ((seq == 0) || (msg == NULL) || (msg->sequence != seq))
         return 0;
 
-    return msg->sequence;
+    return seq;
 }
 
 bool _ui_fsmMessageNotice(ui_state_t *ui_state, kbd_msg_t msg)
@@ -1203,7 +1207,7 @@ bool _ui_fsmMessageNotice(ui_state_t *ui_state, kbd_msg_t msg)
     if ((seq == 0) || ((msg.keys & 0xFFFF) == 0))
         return false;
 
-    ui_state->msg_notice_dismissed = seq;
+    messages_clearNotice();
     if (msg.keys & KEY_ENTER) {
         ui_state->last_main_state = state.ui_screen;
         ui_state->messages_list_seq = seq;

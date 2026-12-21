@@ -861,3 +861,47 @@ TEST_CASE("messages: send is refused while the inbox is inactive", "[messages]")
     CHECK(messages_send(&msg) == -ENODEV);
     CHECK(txCalls == 0);
 }
+
+TEST_CASE("messages: notice once per arrival, not for restored entries",
+          "[messages]")
+{
+    activate();
+
+    /* Sent and pre-read messages raise no notice. */
+    struct message tx = sendingMessage("W1AW", "b");
+    REQUIRE(messages_store(&tx) > 0);
+    struct message read = rxMessage("W1AW", "r");
+    read.unread = 0;
+    REQUIRE(messages_store(&read) > 0);
+    CHECK(messages_noticeSequence() == 0);
+
+    struct message msg = rxMessage("W1AW", "a");
+    int32_t seq = messages_store(&msg);
+    REQUIRE(seq > 0);
+    CHECK(messages_noticeSequence() == (uint32_t)seq);
+
+    /* Clearing keeps the message unread but drops the notice for good. */
+    messages_clearNotice();
+    CHECK(messages_noticeSequence() == 0);
+    CHECK(messages_countUnread() == 1);
+
+    /* Reading the message also ends its notice. */
+    seq = messages_store(&msg);
+    REQUIRE(seq > 0);
+    CHECK(messages_noticeSequence() == (uint32_t)seq);
+    REQUIRE(messages_markRead(0, true) == 0);
+    CHECK(messages_noticeSequence() == 0);
+
+    /* Leaving the mode releases the inbox and its notice. */
+    seq = messages_store(&msg);
+    REQUIRE(seq > 0);
+    CHECK(messages_noticeSequence() == (uint32_t)seq);
+    struct pktDesc *desc = rtxStub_rxDesc();
+    REQUIRE(desc != nullptr);
+    cancel(desc);
+    CHECK(messages_task(MODE_NONE) == 0);
+    CHECK(messages_count() == 0);
+    CHECK(messages_noticeSequence() == 0);
+    messages_task(MODE_A);
+    CHECK(messages_noticeSequence() == 0);
+}

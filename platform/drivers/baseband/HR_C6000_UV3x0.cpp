@@ -123,6 +123,29 @@ void HR_Cx000< M >::setModOffset(const uint16_t offset)
 }
 
 template< class M >
+void HR_Cx000< M >::setModBias(const int16_t bias)
+{
+    /*
+     * setModOffset() writes the 8 bit calibration value v as the 10 bit two's
+     * complement number v - 128 (0x48 bits 1:0 = 3 and 0x47 = v + 0x80 for
+     * v < 0x80, 0x48 = 0 and 0x47 = v - 0x80 otherwise). Same registers, but
+     * using all 10 bits, so that a correction can go beyond the 8 bit range.
+     */
+    int16_t value = bias;
+    if(value < -512) value = -512;
+    if(value >  511) value =  511;
+
+    uint16_t reg      = static_cast< uint16_t >(value) & 0x3FF;
+    uint8_t  offUpper = (reg >> 8) & 0x03;
+    uint8_t  offLower = reg & 0xFF;
+
+    writeReg(M::CONFIG, 0x48, offUpper);    // Two-point bias, upper value
+    writeReg(M::CONFIG, 0x47, offLower);    // Two-point bias, lower value
+
+    writeReg(M::CONFIG, 0x04, offLower);    // Bias value for TX, Q-channel
+}
+
+template< class M >
 void HR_Cx000< M >::dmrMode()
 {
     writeReg(M::CONFIG, 0x10, 0x4F);    // DMR mode, Tier I, TimeSlot, 2nd layer mode, relay, aligned (?)
