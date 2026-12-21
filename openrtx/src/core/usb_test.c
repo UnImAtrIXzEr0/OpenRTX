@@ -114,6 +114,8 @@ struct testReg {
 
 static int32_t rxTrimHz = 0;
 static int8_t m17TxEq = -1;
+static int8_t paDrive = -1;
+static int16_t apcCal = -1;
 static struct testReg regs[TEST_REG_MAX];
 static uint8_t regCount = 0;
 
@@ -272,6 +274,8 @@ static void endTest(const enum stopReason reason)
     rxTrimHz = 0;
     regCount = 0;
     m17TxEq = -1;
+    paDrive = -1;
+    apcCal = -1;
     if (testState == TEST_STATE_ON)
         restore = true;
 
@@ -456,6 +460,48 @@ static void cmdRxTrim(const char *arg, char *reply, size_t len)
     rxTrimHz = hz;
     dirty = true;
     snprintf(reply, len, "OK rxtrim %ld", hz);
+}
+
+/*
+ * "drive <0..15|off>": AT1846S PA drive (0x0A[14:11]) and "apc <0..1000|off>":
+ * APC set point on the factory calibration line in mW, 1000 = the 1 W point
+ * at most, both instead of the power table from the next transmission. Above
+ * the 1 W point never: the 1 W limit of the test mode stays.
+ */
+static void cmdPaRaw(const char *arg, bool drive, char *reply, size_t len)
+{
+    const char *name = drive ? "drive" : "apc";
+    long max = drive ? 15 : 1000;
+    long v = -1;
+
+    if (strcmp(arg, "off") != 0) {
+        char *end;
+        v = strtol(arg, &end, 10);
+        if ((end == arg) || (*end != '\0') || (v < 0) || (v > max)) {
+            snprintf(reply, len, "ERR VALUE");
+            return;
+        }
+    }
+
+    if (drive)
+        paDrive = (int8_t)v;
+    else
+        apcCal = (int16_t)v;
+
+    dirty = true;
+    if (v < 0)
+        snprintf(reply, len, "OK %s off", name);
+    else
+        snprintf(reply, len, "OK %s %ld", name, v);
+}
+
+void usbTest_paRaw(int8_t *drive, int16_t *apc)
+{
+    pthread_mutex_lock(&testMutex);
+    bool on = (testState == TEST_STATE_ON);
+    *drive = on ? paDrive : -1;
+    *apc = on ? apcCal : -1;
+    pthread_mutex_unlock(&testMutex);
 }
 
 /*
@@ -655,6 +701,10 @@ void usbTest_command(const char *arg, char *reply, size_t len)
         cmdRxCtcss(arg + 8, reply, len);
     } else if (strncmp(arg, "rxtrim ", 7) == 0) {
         cmdRxTrim(arg + 7, reply, len);
+    } else if (strncmp(arg, "drive ", 6) == 0) {
+        cmdPaRaw(arg + 6, true, reply, len);
+    } else if (strncmp(arg, "apc ", 4) == 0) {
+        cmdPaRaw(arg + 4, false, reply, len);
     } else if (strncmp(arg, "m17eq ", 6) == 0) {
         cmdM17Eq(arg + 6, reply, len);
     } else if (strncmp(arg, "reg ", 4) == 0) {
@@ -950,7 +1000,8 @@ size_t usbTest_statFields(char *buf, size_t len)
                      " test=%d tfreq=%lu tmode=%s pwr_mw=%lu sig=%s"
                      " tctcss=%u rctcss=%u txleft_ms=%lu stop=%s mic_pk=%d"
                      " last_mic_pk=%d last_ms=%lu last_frames=%lu"
-                     " last_clip=%lu rxtrim=%ld regs=%u m17eq=%d",
+                     " last_clip=%lu rxtrim=%ld regs=%u m17eq=%d"
+                     " drive=%d apc=%d",
                      testVal, (unsigned long)values.freq,
                      modeName(values.mode, values.bandwidth),
                      (unsigned long)values.power, signalName(signal),
@@ -960,7 +1011,8 @@ size_t usbTest_statFields(char *buf, size_t len)
                      (int)lastTx.micPeak, (unsigned long)lastTx.ms,
                      (unsigned long)lastTx.frames,
                      (unsigned long)lastTx.clipped, (long)rxTrimHz,
-                     (unsigned)regCount, (int)m17TxEq);
+                     (unsigned)regCount, (int)m17TxEq, (int)paDrive,
+                     (int)apcCal);
     micPeak = -90;
 
     pthread_mutex_unlock(&testMutex);

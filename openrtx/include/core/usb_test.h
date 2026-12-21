@@ -152,6 +152,16 @@ bool usbTest_rxTweaks(int32_t *trimHz, uint16_t *addr, uint16_t *val,
 bool usbTest_regIsTx(uint16_t addr);
 
 /**
+ * Raw TX power control set by the host ("drive", "apc") instead of the
+ * power table, for measuring a new table.
+ *
+ * @param drive: AT1846S PA drive 0..15, -1 = from the table.
+ * @param apc: APC set point on the factory calibration line, mW, at most
+ * 1000 (the 1 W point), -1 = from the table.
+ */
+void usbTest_paRaw(int8_t *drive, int16_t *apc);
+
+/**
  * M17 transmit low shelf correction set by the host ("m17eq"), overriding
  * the m17TxEq setting while the test mode is on.
  *

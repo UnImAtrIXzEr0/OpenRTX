@@ -549,6 +549,18 @@ void radio_enableTx()
         }
     }
 
+    #ifdef CONFIG_USB_TEST
+    // Test bench: raw drive and APC set point for measuring a new table,
+    // never above the 1 W calibration point
+    int8_t  testDrive;
+    int16_t testApc;
+    usbTest_paRaw(&testDrive, &testApc);
+    if(testDrive >= 0)
+        paDrive = static_cast< uint8_t >(testDrive);
+    if(testApc >= 0)
+        power = std::min(static_cast< float >(testApc) / 1000.0f, 1.0f);
+    #endif
+
     at1846s.setPaDrive(paDrive);
 
     float pwrHi  = static_cast< float >(txpwr_hi);
