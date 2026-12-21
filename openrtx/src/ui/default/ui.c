@@ -132,10 +132,7 @@ extern void _ui_lastHeardUpdate();
 extern uint8_t _ui_lastHeardCount();
 extern const char *_ui_lastHeardCallsign(uint8_t index);
 #endif
-extern uint8_t _ui_menuTopNum();
-extern int8_t _ui_menuTopItem(uint8_t pos);
-extern uint8_t _ui_settingsNum();
-extern int8_t _ui_settingsItem(uint8_t pos);
+extern bool _ui_menuItemHidden(uint8_t screen, uint8_t item);
 static void _ui_changePower(int8_t dir, bool wrap);
 static void _ui_menuBack(uint8_t prev_state);
 extern void _ui_reset_menu_anouncement_tracking();
@@ -157,17 +154,12 @@ extern bool _ui_fsmMessageNotice(ui_state_t *ui_state, kbd_msg_t msg);
 extern void _ui_drawMessageNotice(ui_state_t *ui_state);
 #endif
 // TODO: get these from ui strings / currentLanguage
+// Order as in enum menuItems: frequently used entries first. Entries of only
+// one operating mode are hidden in the other (_ui_menuItemHidden, ui_menu.c).
 const char *menu_items[] =
 {
     "Channel Setup",
-    "Scan",
-    "Channels",
-    "Memory Banks",
-#ifdef CONFIG_DEVMEM
-    "Save Channel",
-#endif
 #ifdef CONFIG_M17
-    "Last Heard",
     "Destinations",
 #else
     "Contacts",
@@ -175,12 +167,20 @@ const char *menu_items[] =
 #ifdef CONFIG_MESSAGES
     "Messages",
 #endif
+#ifdef CONFIG_M17
+    "Last Heard",
+#endif
+    "Channels",
+    "Memory Banks",
+    "Scan",
+#ifdef CONFIG_DEVMEM
+    "Save Channel",
+#endif
 #ifdef CONFIG_GPS
     "GPS",
 #endif
     "Settings",
-    "Info",
-    "About"
+    "Info"
 };
 
 const char *settings_items[] =
@@ -348,7 +348,8 @@ const char *info_items[] =
     "Radio",
     "Radio FW",
 #endif
-    "Test Page",      // Always the last entry
+    "Test Page",      // Always the last but one entry
+    "About",          // Always the last entry
 };
 
 // Info > Test Page: live receiver status
@@ -446,6 +447,9 @@ const uint8_t settings_audio_spk_num = sizeof(settings_audio_spk_items) / sizeof
 const uint8_t settings_accessibility_num = sizeof(settings_accessibility_items)/sizeof(settings_accessibility_items[0]);
 const uint8_t backup_restore_num = sizeof(backup_restore_items)/sizeof(backup_restore_items[0]);
 const uint8_t info_num = sizeof(info_items)/sizeof(info_items[0]);
+// Info: Test Page and About are always the last two entries
+#define INFO_TEST_PAGE (info_num - 2)
+#define INFO_ABOUT     (info_num - 1)
 const uint8_t test_page_num = sizeof(test_page_items)/sizeof(test_page_items[0]);
 const uint8_t author_num = sizeof(authors)/sizeof(authors[0]);
 
@@ -2552,22 +2556,98 @@ static bool _ui_fsm_menuMacro(kbd_msg_t msg, keyboard_t newKeys, bool *sync_rtx)
     return acted;
 }
 
+/*
+ * First entry of the current menu that is shown: entries of only one
+ * operating mode are hidden in the other (_ui_menuItemHidden in ui_menu.c).
+ * ui_state.menu_selected always holds the item, not its position on screen.
+ */
+static uint8_t _ui_menuFirstShown(uint8_t menu_entries)
+{
+    for(uint8_t item = 0; item < menu_entries; item++)
+    {
+        if(_ui_menuItemHidden(state.ui_screen, item) == false)
+            return item;
+    }
+
+    return 0;
+}
+
 static void _ui_menuUp(uint8_t menu_entries)
 {
-    if(ui_state.menu_selected > 0)
-        ui_state.menu_selected -= 1;
-    else
-        ui_state.menu_selected = menu_entries - 1;
-    vp_playMenuBeepIfNeeded(ui_state.menu_selected==0);
+    uint8_t item = ui_state.menu_selected;
+    for(uint8_t i = 0; i < menu_entries; i++)
+    {
+        item = (item > 0) ? (item - 1) : (menu_entries - 1);
+        if(_ui_menuItemHidden(state.ui_screen, item) == false)
+            break;
+    }
+
+    ui_state.menu_selected = item;
+    vp_playMenuBeepIfNeeded(item == _ui_menuFirstShown(menu_entries));
 }
 
 static void _ui_menuDown(uint8_t menu_entries)
 {
-    if(ui_state.menu_selected < menu_entries - 1)
-        ui_state.menu_selected += 1;
-    else
+    uint8_t item = ui_state.menu_selected;
+    for(uint8_t i = 0; i < menu_entries; i++)
+    {
+        item = (item < (menu_entries - 1)) ? (item + 1) : 0;
+        if(_ui_menuItemHidden(state.ui_screen, item) == false)
+            break;
+    }
+
+    ui_state.menu_selected = item;
+    vp_playMenuBeepIfNeeded(item == _ui_menuFirstShown(menu_entries));
+}
+
+/*
+ * Number of entries of the menus that hide entries in one operating mode,
+ * 0 for the other screens.
+ */
+static uint8_t _ui_menuHidingNum(uint8_t screen)
+{
+    switch(screen)
+    {
+        case MENU_TOP:              return menu_num;
+        case MENU_SETTINGS:         return settings_num;
+        case MENU_CHANNEL_SETUP:    return channel_setup_num;
+        case SETTINGS_RADIO:        return settings_radio_num;
+#ifdef CONFIG_AUDIO_MENU
+        case SETTINGS_AUDIO_MIC:    return settings_audio_mic_num;
+        case SETTINGS_AUDIO_SPK:    return settings_audio_spk_num;
+#endif
+        case MENU_TEST_PAGE:        return test_page_num;
+        default:                    return 0;
+    }
+}
+
+/*
+ * The mode can change while a menu is open (Mode entry, channel knob, USB):
+ * the cursor then moves on from an entry that has just been hidden, also when
+ * a menu opens on its first entry and that one is hidden.
+ */
+static void _ui_menuFixSelection()
+{
+    uint8_t num = _ui_menuHidingNum(state.ui_screen);
+    if((num == 0) || ui_state.edit_mode)
+        return;
+
+    if(ui_state.menu_selected >= num)
         ui_state.menu_selected = 0;
-    vp_playMenuBeepIfNeeded(ui_state.menu_selected==0);
+
+    uint8_t item = ui_state.menu_selected;
+    for(uint8_t i = 0; i < num; i++)
+    {
+        if(_ui_menuItemHidden(state.ui_screen, item) == false)
+            break;
+        item = (item < (num - 1)) ? (item + 1) : 0;
+    }
+
+    if(item != ui_state.menu_selected)
+    {
+        ui_state.menu_selected = item;
+        redraw_needed = true;
+    }
 }
 
 /*
@@ -3499,6 +3579,9 @@ static void _ui_devmemStoreChanges()
  * Open the slot list for saving the channel in use: on the slot in use when
  * the device memory is active, otherwise on the first free one.
  */
+// Save Channel was opened with '*' held on the main screen, not from the menu
+static bool devmemFromMain = false;
+
 static void _ui_openDevmemSave()
 {
     uint8_t slot = 0;
@@ -3602,7 +3685,9 @@ static void _ui_fsmDevmemSave(const kbd_msg_t msg)
     }
     else if(msg.keys & KEY_ESC)
     {
-        _ui_menuBack(MENU_TOP);
+        // Opened with '*' from the main screen: back there
+        _ui_menuBack(devmemFromMain ? ui_state.last_main_state : MENU_TOP);
+        devmemFromMain = false;
     }
 
 }
@@ -3843,17 +3928,21 @@ const char *_ui_getTxTimeoutName(uint8_t value)
 static const long long TEST_SIGNAL_TIMEOUT_MS = 5 * 60 * 1000;
 static long long testSignalTick = 0;
 
+/*
+ * Test signals offered on the Test Page: those of the operating mode in use,
+ * the other ones would not be sent. The USB test mode sets its own.
+ */
 static bool _ui_testSignalAvailable(const uint8_t signal)
 {
     if(signal == TEST_OFF)
         return true;
 #ifdef CONFIG_FM_TEST_SIGNALS
     if(testSignalIsFm(signal))
-        return true;
+        return state.channel.mode == OPMODE_FM;
 #endif
 #ifdef CONFIG_M17
     if(testSignalIsM17(signal))
-        return true;
+        return state.channel.mode == OPMODE_M17;
 #endif
     return false;
 }
@@ -3949,6 +4038,53 @@ static void _ui_pttLeaveMenu(bool txOngoing, bool *sync_rtx)
     *sync_rtx              = true;
 }
 
+/*
+ * '*' on the main screen (VFO or channel), outside of text input: a short
+ * press starts a scan, as Scan in the menu, holding it opens Save Channel.
+ * The scan starts when the key is released, so that holding it does not
+ * start one. Any key, also '*', ends a running scan (see ui_updateFSM).
+ * Returns true if the event was taken.
+ */
+static bool starHeld = false;
+
+static bool _ui_fsmStarKey(const kbd_msg_t msg, bool *sync_rtx)
+{
+    if((msg.keys & KEY_STAR) && (msg.long_press == false))
+    {
+        starHeld = true;
+        return true;
+    }
+
+    if((msg.keys & KEY_STAR) && msg.long_press)
+    {
+        if(starHeld == false)
+            return true;
+
+        starHeld = false;
+#ifdef CONFIG_DEVMEM
+        ui_state.last_main_state = state.ui_screen;
+        devmemFromMain = true;
+        _ui_openDevmemSave();
+#endif
+        return true;
+    }
+
+    if((msg.keys == 0) && starHeld)
+    {
+        // '*' released before the long press
+        starHeld = false;
+        ui_state.last_main_state = state.ui_screen;
+        _ui_scanStart(sync_rtx);
+        return true;
+    }
+
+    // Another key pressed meanwhile: '*' does nothing on its release
+    if(msg.keys != 0)
+        starHeld = false;
+
+    return false;
+}
+
 void ui_updateFSM(bool *sync_rtx)
 {
     _ui_testSignalTask(sync_rtx);
@@ -3969,6 +4105,11 @@ void ui_updateFSM(bool *sync_rtx)
     if(_ui_fsmUsbTestAsk())
         return;
 #endif
+
+    // Keep the cursor on an entry shown in the current mode, also right after
+    // a menu opened on its first entry and that one is hidden: the next pass
+    // (25 ms later) redraws it.
+    _ui_menuFixSelection();
 
     // Check for events
     if(evQueue_wrPos == evQueue_rdPos) return;
@@ -4275,7 +4416,11 @@ void ui_updateFSM(bool *sync_rtx)
                 }
                 else
                 {
-                    if(msg.keys & KEY_ENTER)
+                    if(_ui_fsmStarKey(msg, sync_rtx))
+                    {
+                        // Scan or Save Channel, see _ui_fsmStarKey
+                    }
+                    else if(msg.keys & KEY_ENTER)
                     {
                         // Save current main state
                         ui_state.last_main_state = state.ui_screen;
@@ -4487,7 +4632,11 @@ void ui_updateFSM(bool *sync_rtx)
                 }
                 else
                 {
-                    if(msg.keys & KEY_ENTER)
+                    if(_ui_fsmStarKey(msg, sync_rtx))
+                    {
+                        // Scan or Save Channel, see _ui_fsmStarKey
+                    }
+                    else if(msg.keys & KEY_ENTER)
                     {
                         // Save current main state
                         ui_state.last_main_state = state.ui_screen;
@@ -4561,12 +4710,12 @@ void ui_updateFSM(bool *sync_rtx)
             // Top menu screen
             case MENU_TOP:
                 if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
-                    _ui_menuUp(_ui_menuTopNum());
+                    _ui_menuUp(menu_num);
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
-                    _ui_menuDown(_ui_menuTopNum());
+                    _ui_menuDown(menu_num);
                 else if(msg.keys & KEY_ENTER)
                 {
-                    switch(_ui_menuTopItem(ui_state.menu_selected))
+                    switch(ui_state.menu_selected)
                     {
                         case M_CHANNEL_SETUP:
                             state.ui_screen = MENU_CHANNEL_SETUP;
@@ -4595,6 +4744,7 @@ void ui_updateFSM(bool *sync_rtx)
 #ifdef CONFIG_DEVMEM
                         case M_SAVE_MEM:
                             // Opens on the slot in use or the first free one
+                            devmemFromMain = false;
                             _ui_openDevmemSave();
                             return;
 #endif
@@ -4613,9 +4763,6 @@ void ui_updateFSM(bool *sync_rtx)
                             break;
                         case M_INFO:
                             state.ui_screen = MENU_INFO;
-                            break;
-                        case M_ABOUT:
-                            state.ui_screen = MENU_ABOUT;
                             break;
                     }
                     // Reset menu selection
@@ -4732,13 +4879,13 @@ void ui_updateFSM(bool *sync_rtx)
             // Settings menu screen
             case MENU_SETTINGS:
                 if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
-                    _ui_menuUp(_ui_settingsNum());
+                    _ui_menuUp(settings_num);
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
-                    _ui_menuDown(_ui_settingsNum());
+                    _ui_menuDown(settings_num);
                 else if(msg.keys & KEY_ENTER)
                 {
 
-                    switch(_ui_settingsItem(ui_state.menu_selected))
+                    switch(ui_state.menu_selected)
                     {
                         case S_DISPLAY:
                             state.ui_screen = SETTINGS_DISPLAY;
@@ -4830,9 +4977,15 @@ void ui_updateFSM(bool *sync_rtx)
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                     _ui_menuDown(info_num);
                 else if((msg.keys & KEY_ENTER)
-                        && (ui_state.menu_selected == info_num - 1))
+                        && (ui_state.menu_selected == INFO_TEST_PAGE))
                 {
                     state.ui_screen        = MENU_TEST_PAGE;
+                    ui_state.menu_selected = 0;
+                }
+                else if((msg.keys & KEY_ENTER)
+                        && (ui_state.menu_selected == INFO_ABOUT))
+                {
+                    state.ui_screen        = MENU_ABOUT;
                     ui_state.menu_selected = 0;
                 }
                 else if(msg.keys & KEY_ESC)
@@ -4859,7 +5012,7 @@ void ui_updateFSM(bool *sync_rtx)
                 else if(msg.keys & KEY_ESC)
                 {
                     state.ui_screen        = MENU_INFO;
-                    ui_state.menu_selected = info_num - 1;
+                    ui_state.menu_selected = INFO_TEST_PAGE;
                 }
             }
                 break;
@@ -4873,7 +5026,12 @@ void ui_updateFSM(bool *sync_rtx)
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                     ui_state.menu_selected += 1;
                 else if(msg.keys & KEY_ESC)
-                    _ui_menuBack(MENU_TOP);
+                {
+                    // Back to its entry in Info
+                    state.ui_screen        = MENU_INFO;
+                    ui_state.menu_selected = INFO_ABOUT;
+                    vp_playMenuBeepIfNeeded(true);
+                }
                 break;
 #ifdef CONFIG_RTC
             // Time&Date settings screen
