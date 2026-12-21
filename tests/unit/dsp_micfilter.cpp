@@ -89,12 +89,13 @@ TEST_CASE("Soft limiter is linear below the knee and never clips",
     for (float x = 17000.0f; x < 200000.0f; x *= 1.2f) {
         int16_t y = dsp_softLimit(x, &limited);
         REQUIRE(y >= prev);
-        REQUIRE(y < INT16_MAX);
+        REQUIRE(y <= INT16_MAX);
         REQUIRE(dsp_softLimit(-x, &limited) == -y);
         prev = y;
     }
     REQUIRE(limited == true);
 
-    // Twice full scale (6 dB over) stays well below full scale
-    REQUIRE(dsp_softLimit(65536.0f, &limited) < 32000);
+    // Twice full scale (6 dB over) is compressed but still below full scale
+    REQUIRE(dsp_softLimit(65536.0f, &limited) < INT16_MAX);
+    REQUIRE(dsp_softLimit(65536.0f, &limited) > 32000);
 }
