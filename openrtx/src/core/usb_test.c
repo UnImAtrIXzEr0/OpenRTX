@@ -120,11 +120,15 @@ static uint8_t regCount = 0;
 /*
  * Registers the host may write: only those that the driver writes again on
  * every change of the channel bandwidth (AT1846S::setBandwidth), so leaving
- * the test mode restores them.
+ * the test mode restores them. The TX gain registers in regTx apply while
+ * transmitting FM, all others while receiving.
  */
+static const uint16_t regTx[] = { 0x041, 0x043, 0x044 };
+
 static const uint16_t regAllowed[] = {
-    0x015, 0x032, 0x03C, 0x03F, 0x048, 0x060, 0x062, 0x065, 0x066, 0x106,
-    0x107, 0x108, 0x109, 0x10A, 0x10B, 0x10C, 0x10D, 0x10E, 0x10F, 0x112,
+    0x041, 0x043, 0x044, 0x015, 0x032, 0x03C, 0x03F, 0x048,
+    0x060, 0x062, 0x065, 0x066, 0x106, 0x107, 0x108, 0x109,
+    0x10A, 0x10B, 0x10C, 0x10D, 0x10E, 0x10F, 0x112,
 };
 
 /*
@@ -472,7 +476,8 @@ static void cmdM17Eq(const char *arg, char *reply, size_t len)
 
 /*
  * "reg <addr> <value>" (hex, lower case), "reg clear": raw value of an
- * AT1846S filter register while receiving, see regAllowed.
+ * AT1846S filter register while receiving or of a gain register while
+ * transmitting FM, see regAllowed.
  */
 static void cmdReg(const char *arg, char *reply, size_t len)
 {
@@ -524,6 +529,16 @@ static void cmdReg(const char *arg, char *reply, size_t len)
 
     dirty = true;
     snprintf(reply, len, "OK reg %03lx %04lx", addr, val);
+}
+
+bool usbTest_regIsTx(uint16_t addr)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(regTx); i++) {
+        if (regTx[i] == addr)
+            return true;
+    }
+
+    return false;
 }
 
 int8_t usbTest_m17TxEq()
@@ -925,9 +940,10 @@ size_t usbTest_statFields(char *buf, size_t len)
     }
 
     // The signal really set, not the requested one: read without the state
-    // mutex, a single byte written by the UI thread
+    // mutex, a single byte written by the UI thread. While the UI thread has
+    // not taken over the host's values yet, the requested one.
     uint8_t signal = values.signal;
-    if (testState == TEST_STATE_ON)
+    if ((testState == TEST_STATE_ON) && (dirty == false))
         signal = state.testSignal;
 
     int n = snprintf(buf, len,

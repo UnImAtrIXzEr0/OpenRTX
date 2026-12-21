@@ -163,6 +163,15 @@ extern const struct Adc adc1;
 #define CONFIG_M17_TX_EQ
 #define M17_TX_EQ_DEFAULT 1
 
+/*
+ * RX frequency correction per band (settings "rx_trim_vhf", "rx_trim_uhf"
+ * over USB, Hz, default 0), and the CTCSS hold time over USB ("ctcss_hold",
+ * ms). One RT3S had its NFM receive filter centred about 0.7 kHz above its
+ * own carrier on 70 cm; -700 Hz there made 2 m worse, so each band has its
+ * own value.
+ */
+#define CONFIG_RX_TRIM
+
 /* Channels saved on the radio: 64 slots in 3 flash sectors from this address,
  * at the end of the (unused) DMR user database area */
 #define CONFIG_DEVMEM

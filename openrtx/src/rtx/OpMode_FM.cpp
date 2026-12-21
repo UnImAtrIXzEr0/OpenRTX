@@ -79,7 +79,8 @@ int8_t rtx_fmRxToneDetected()
     return fmRxToneDetected;
 }
 
-OpMode_FM::OpMode_FM() : rfSqlOpen(false), sqlOpen(false), enterRx(true)
+OpMode_FM::OpMode_FM() : rfSqlOpen(false), sqlOpen(false), enterRx(true),
+                         toneSeen(0)
 {
     #ifdef CONFIG_CTCSS_TAIL
     txTailEnd   = 0;
@@ -104,6 +105,7 @@ void OpMode_FM::enable()
     rfSqlOpen = false;
     sqlOpen   = false;
     enterRx   = true;
+    toneSeen  = 0;
     #ifdef CONFIG_CTCSS_TAIL
     txTailEnd   = 0;
     ctcssTailRx_reset(&rxTail);
@@ -166,6 +168,23 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         if(rxTail.muted)
             toneSql = false;
         #endif
+
+        // CTCSS hold: a weak or fading signal loses the tone for 100 to
+        // 150 ms. Keep an open squelch open for the hold time, not after a
+        // tail elimination mute.
+        long long now = getTick();
+        if(toneSql)
+        {
+            toneSeen = now;
+        }
+        else if(sqlOpen && (status->rxToneEn == 1)
+                && ((now - toneSeen) < state.settings.ctcssHoldMs))
+        {
+            #ifdef CONFIG_CTCSS_TAIL
+            if(rxTail.muted == false)
+            #endif
+                toneSql = true;
+        }
 
         // Audio control
         if((sqlOpen == false) && (rfSql || toneSql))

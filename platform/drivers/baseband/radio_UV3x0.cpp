@@ -30,6 +30,9 @@ static uint8_t rxModBias  = 0;                   // VCXO bias for RX
 static uint8_t txModBias  = 0;                   // VCXO bias for TX
 
 static enum opstatus radioStatus;                // Current operating status
+#ifdef CONFIG_USB_TEST
+static bool testTxRegs = false;                 // Test TX gain registers written
+#endif
 
 HR_C6000 C6000((const struct spiDevice *) &c6000_spi, { DMR_CS }); // HR_C6000 driver
 static AT1846S& at1846s = AT1846S::instance();   // AT1846S driver
@@ -313,6 +316,12 @@ void radio_enableRx()
     fmMicAgc(false);
 
     freq_t rxFreq = config->rxFrequency;
+    #ifdef CONFIG_RX_TRIM
+    // Per band receive frequency correction (settings)
+    int32_t bandTrim = (rxFreq < 300000000) ? state.settings.rxTrimVhf
+                                            : state.settings.rxTrimUhf;
+    rxFreq = static_cast< freq_t >(static_cast< int32_t >(rxFreq) + bandTrim);
+    #endif
     #ifdef CONFIG_USB_TEST
     // Test bench experiments: receive frequency offset and filter register
     // values, set before the frequency so its config reload applies them.
@@ -321,10 +330,22 @@ void radio_enableRx()
     uint16_t regAddr[8];
     uint16_t regVal[8];
     uint8_t  regCount;
+    if(testTxRegs)
+    {
+        // TX gain registers of the last transmission back to normal
+        if(config->opMode == OPMODE_FM)
+            at1846s.setBandwidth((config->bandwidth == BW_25) ?
+                                 AT1846S_BW::_25 : AT1846S_BW::_12P5);
+        testTxRegs = false;
+    }
+
     if(usbTest_rxTweaks(&trimHz, regAddr, regVal, &regCount))
     {
         for(uint8_t i = 0; i < regCount; i++)
-            at1846s.writeTestRegister(regAddr[i], regVal[i]);
+        {
+            if(usbTest_regIsTx(regAddr[i]) == false)
+                at1846s.writeTestRegister(regAddr[i], regVal[i]);
+        }
 
         rxFreq = static_cast< freq_t >(static_cast< int32_t >(rxFreq) + trimHz);
     }
@@ -635,6 +656,26 @@ void radio_enableTx()
     #endif
 
     applyTxTones();
+
+    #ifdef CONFIG_USB_TEST
+    // Test bench experiments: FM TX gain registers, e.g. the tone level
+    if(config->opMode == OPMODE_FM)
+    {
+        int32_t  trimHz;
+        uint16_t regAddr[8];
+        uint16_t regVal[8];
+        uint8_t  regCount;
+        usbTest_rxTweaks(&trimHz, regAddr, regVal, &regCount);
+        for(uint8_t i = 0; i < regCount; i++)
+        {
+            if(usbTest_regIsTx(regAddr[i]))
+            {
+                at1846s.writeTestRegister(regAddr[i], regVal[i]);
+                testTxRegs = true;
+            }
+        }
+    }
+    #endif
 
     txStarted.frequency = config->txFrequency;
     txStarted.power     = config->txPower;

@@ -622,6 +622,15 @@ static const struct usbSetting usbSettings[] =
 #endif
     { "m17_tx_eq",     US_INT,  0,   1   },
 #endif
+#ifdef CONFIG_RX_TRIM
+// Indices 39-41 follow "m17_tx_eq"
+#ifndef CONFIG_M17_TX_EQ
+#error "CONFIG_RX_TRIM needs CONFIG_M17_TX_EQ for the USB setting indices"
+#endif
+    { "ctcss_hold",    US_INT,  0,   CTCSS_HOLD_MAX_MS },
+    { "rx_trim_vhf",   US_INT,  -RX_TRIM_MAX_HZ, RX_TRIM_MAX_HZ },
+    { "rx_trim_uhf",   US_INT,  -RX_TRIM_MAX_HZ, RX_TRIM_MAX_HZ },
+#endif
 };
 
 #define USB_SETTING_META 20
@@ -678,6 +687,11 @@ static int usbSettingGet(size_t idx, const struct settings *s)
 #ifdef CONFIG_M17_TX_EQ
         case 38: return s->m17TxEq;
 #endif
+#ifdef CONFIG_RX_TRIM
+        case 39: return s->ctcssHoldMs;
+        case 40: return s->rxTrimVhf;
+        case 41: return s->rxTrimUhf;
+#endif
         default: return 0;
     }
 }
@@ -731,6 +745,11 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
 #endif
 #ifdef CONFIG_M17_TX_EQ
         case 38: s->m17TxEq         = v; break;
+#endif
+#ifdef CONFIG_RX_TRIM
+        case 39: s->ctcssHoldMs     = v; break;
+        case 40: s->rxTrimVhf       = v; break;
+        case 41: s->rxTrimUhf       = v; break;
 #endif
         default: break;
     }
