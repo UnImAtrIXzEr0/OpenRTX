@@ -1,11 +1,8 @@
-/***************************************************************************
- *   Copyright (C) 2026 by OpenRTX Contributors                            *
- *                                                                         *
- *   This program is free software; you can redistribute it and/or modify *
- *   it under the terms of the GNU General Public License as published by  *
- *   the Free Software Foundation; either version 3 of the License, or     *
- *   (at your option) any later version.                                   *
- ***************************************************************************/
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
 
 #ifndef M17_TXSHELFEQ_H
 #define M17_TXSHELFEQ_H
