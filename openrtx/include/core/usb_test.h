@@ -143,12 +143,12 @@ bool usbTest_rxTweaks(int32_t *trimHz, uint16_t *addr, uint16_t *val,
                       uint8_t *count);
 
 /**
- * M17 transmit low shelf correction set by the host ("m17eq"), off while the
- * test mode is off.
+ * M17 transmit low shelf correction set by the host ("m17eq"), overriding
+ * the m17TxEq setting while the test mode is on.
  *
- * @return true if the correction is enabled.
+ * @return 1 or 0 when set by the host, -1 to follow the setting.
  */
-bool usbTest_m17TxEq();
+int8_t usbTest_m17TxEq();
 
 /**
  * End the test mode and restore the radio state before it is saved at

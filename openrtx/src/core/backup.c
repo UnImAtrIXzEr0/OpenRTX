@@ -615,6 +615,13 @@ static const struct usbSetting usbSettings[] =
 #endif
     { "ref_trim",      US_INT,  -REF_TRIM_MAX, REF_TRIM_MAX },
 #endif
+#ifdef CONFIG_M17_TX_EQ
+// Index 38 follows "ref_trim"
+#ifndef CONFIG_REF_TRIM
+#error "CONFIG_M17_TX_EQ needs CONFIG_REF_TRIM for the USB setting indices"
+#endif
+    { "m17_tx_eq",     US_INT,  0,   1   },
+#endif
 };
 
 #define USB_SETTING_META 20
@@ -668,6 +675,9 @@ static int usbSettingGet(size_t idx, const struct settings *s)
 #ifdef CONFIG_REF_TRIM
         case 37: return s->refTrim;
 #endif
+#ifdef CONFIG_M17_TX_EQ
+        case 38: return s->m17TxEq;
+#endif
         default: return 0;
     }
 }
@@ -718,6 +728,9 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
 #endif
 #ifdef CONFIG_REF_TRIM
         case 37: s->refTrim         = v; break;
+#endif
+#ifdef CONFIG_M17_TX_EQ
+        case 38: s->m17TxEq         = v; break;
 #endif
         default: break;
     }
