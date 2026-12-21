@@ -62,7 +62,7 @@ too, but nobody has tested them in this fork. The per-radio table is in the
 | --- | --- |
 | Retevis RT3S (MD-UV3x0, with M17 hardware mod; MD-UV380 type with GPS) | **Tested** on one radio, see the table below |
 | TYT MD-UV380 / MD-UV390 | Same firmware image as the RT3S; not tested on these radios by us |
-| Baofeng DM-1701 / Retevis RT84 | **Experimental**: builds, shares the MD-UV3x0 radio and audio drivers, not tested on hardware |
+| Baofeng DM-1701 / Retevis RT84 | **Experimental**: builds, shares the MD-UV3x0 radio and audio drivers and, since test71, the features that use them; not tested on hardware |
 | All other OpenRTX targets | Built by CI only, untested. Prefer the [official OpenRTX releases](https://github.com/OpenRTX/OpenRTX/releases) |
 
 ## What this fork adds, and what is tested
@@ -72,7 +72,7 @@ too, but nobody has tested them in this fork. The per-radio table is in the
   Keep one row per feature, and always name the build and date of a test.
 -->
 
-**Status as of `master` at `b8f2d3c7` (= test build `test69`, `1cb2c051`, 20 Dec 2026).**
+**Status as of test build `test71` (`claude/test-build-all` at `5e9e4de`, 21 Dec 2026); regression run passed on 21 Dec.**
 
 Legend:
 
@@ -134,7 +134,9 @@ multimeter.
 | Device Memory: channels saved on the radio, editable | ✅ / 🔧 | test27, 14 Dec. Power-fail safe journal (PR #52): built |
 | PTT inside a menu leaves the menu and transmits | 🔧 | Built (test32+) |
 | Calm main screen, macro tiles, menus regrouped, knob changes values in settings | ✅ | Daily use, test24-test66 (14-20 Dec; owner's check, no single dated test) |
-| Boot splash and About screen of this fork | ✅ | Shown on every test build, test17-test66 |
+| Boot splash and About screen of this fork | ✅ | Shown on every test build, test17-test71 |
+| Fork version from the release tag (`1.0.0-beta.N`) in Info > Build, About and the `ORTX?` ident | 🔧 | test71 |
+| Main menu sorted by use, entries of the other mode hidden, `*` shortcuts | 🔧 | test71 (regression run passed) |
 
 ### Measuring and USB
 
