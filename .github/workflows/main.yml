@@ -110,6 +110,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          # Full history with tags: meson.build takes the fork version
+          # (Info > Build, "ORTX?") from the newest tag "v<version>".
+          fetch-depth: 0
       - name: Replace slashes in branch name
         run: echo "BRANCH_NAME=$(echo "$BRANCH_NAME" | tr '/' '-')" >> "$GITHUB_ENV"
       - name: Compile using devcontainer
@@ -235,11 +238,18 @@ jobs:
   # Assets carry no branch name, so a client finds them by radio:
   # openrtx_<radio>.<ext>, plus SHA256SUMS and build-info.json. Only the
   # newest KEEP_TEST_RELEASES test releases are kept.
+  #
+  # A pushed version tag (v1.0.0-beta.1) is built and published the same way,
+  # as a beta candidate: the firmware then already shows the version. After it
+  # has been tested on a radio, its files are copied unchanged into the beta
+  # release (docs/how-releases-are-made.md in the releases repository), so the
+  # tested binary is the released one.
   publish-test-release:
     needs: [build, unit-test]
     if: >-
       github.event_name == 'push' &&
-      github.ref == 'refs/heads/claude/test-build-all' &&
+      (github.ref == 'refs/heads/claude/test-build-all' ||
+       startsWith(github.ref, 'refs/tags/v')) &&
       vars.RELEASES_REPO != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -277,10 +287,15 @@ jobs:
           sha256sum openrtx_* > SHA256SUMS
           stamp="$(date -u +%Y%m%d-%H%M)"
           echo "TAG=test-${stamp}-${GITHUB_SHA::8}" >> "$GITHUB_ENV"
+          # Fork version for a pushed version tag, empty for branch builds
+          version=""
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then version="${GITHUB_REF_NAME#v}"; fi
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
           cat > build-info.json <<JSON
           {
             "source": "${GITHUB_REPOSITORY}",
             "branch": "${GITHUB_REF_NAME}",
+            "version": "${version}",
             "commit": "${GITHUB_SHA}",
             "date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
             "run": "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
@@ -293,10 +308,18 @@ jobs:
           # Same time as Info > Build on the radio (time of the commit)
           COMMIT_TIME: ${{ github.event.head_commit.timestamp }}
         run: |
+          when="$(TZ='CET-1CEST,M3.5.0,M10.5.0/3' date -d "${COMMIT_TIME:-now}" '+%Y-%m-%d %H:%M %Z')"
+          if [ -n "$VERSION" ]; then
+            title="Beta candidate ${VERSION} (${GITHUB_SHA::8}, ${when})"
+            what="version tag ${GITHUB_REF_NAME}. Beta candidate, not yet tested on a radio, not a release"
+          else
+            title="Test build ${GITHUB_SHA::8} (${when})"
+            what="branch ${GITHUB_REF_NAME}. Test firmware, not a stable release"
+          fi
           gh release create "$TAG" release/* \
             --prerelease --latest=false \
-            --title "Test build ${GITHUB_SHA::8} ($(TZ='CET-1CEST,M3.5.0,M10.5.0/3' date -d "${COMMIT_TIME:-now}" '+%Y-%m-%d %H:%M %Z'))" \
-            --notes "Automatic build of ${GITHUB_REPOSITORY}@${GITHUB_SHA} (branch ${GITHUB_REF_NAME}). Test firmware, not a stable release. Build log: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            --title "$title" \
+            --notes "Automatic build of ${GITHUB_REPOSITORY}@${GITHUB_SHA} (${what}). Build log: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
       - name: Prune old test releases
         if: env.SKIP != '1'
         # Sort by tag name, not created_at: GitHub sets created_at to the date

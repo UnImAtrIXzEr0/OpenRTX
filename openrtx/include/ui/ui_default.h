@@ -85,25 +85,24 @@ enum SetRxTx
 enum menuItems
 {
     M_CHANNEL_SETUP = 0,
-    M_SCAN,
-    M_CHANNEL,
-    M_BANK,
-#ifdef CONFIG_DEVMEM
-    M_SAVE_MEM,
+    M_CONTACTS,             // "Destinations" with M17, "Contacts" without
+#ifdef CONFIG_MESSAGES
+    M_MESSAGES,
 #endif
 #ifdef CONFIG_M17
     M_LAST_HEARD,
 #endif
-    M_CONTACTS,
-#ifdef CONFIG_MESSAGES
-    M_MESSAGES,
+    M_CHANNEL,
+    M_BANK,
+    M_SCAN,
+#ifdef CONFIG_DEVMEM
+    M_SAVE_MEM,
 #endif
 #ifdef CONFIG_GPS
     M_GPS,
 #endif
     M_SETTINGS,
-    M_INFO,
-    M_ABOUT
+    M_INFO
 };
 
 enum settingsItems

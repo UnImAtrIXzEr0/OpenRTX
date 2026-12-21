@@ -9,10 +9,11 @@
 #include "hwconfig.h"
 #include "backlight.h"
 
-#if defined(PLATFORM_MDUV3x0) && defined(CONFIG_SCREEN_BRIGHTNESS)
+#if (defined(PLATFORM_MDUV3x0) || defined(PLATFORM_DM1701)) \
+    && defined(CONFIG_SCREEN_BRIGHTNESS)
 
 #if defined(CONFIG_GPS_STM32_USART3)
-#error "Backlight dimming on MD-UV3x0 needs USART3, which is assigned to the GPS"
+#error "Backlight dimming on MD-UV3x0/DM-1701 needs USART3, which is assigned to the GPS"
 #endif
 
 /*

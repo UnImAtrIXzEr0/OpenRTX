@@ -424,6 +424,11 @@ void eflash_restore()
 #ifndef GIT_VERSION
 #define GIT_VERSION "unknown"
 #endif
+// One word: "1.0.0-beta.1+1cb2c05" (fork version and commit), or the commit
+// alone for a build without a version tag. See meson.build.
+#ifndef USB_VERSION
+#define USB_VERSION GIT_VERSION
+#endif
 
 #if defined(PLATFORM_MDUV3x0)
 #define USB_PLATFORM_NAME "MD-UV3x0"
@@ -502,7 +507,7 @@ void eflash_restore()
                          USB_CAP_SMS
 #endif
 
-#define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " GIT_VERSION " ORTXSEG1" \
+#define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " USB_VERSION " ORTXSEG1" \
                       USB_CAPABILITIES
 
 #if FW_BACKUP
