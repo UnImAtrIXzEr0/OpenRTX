@@ -99,7 +99,7 @@ int8_t codec_micGainDefaultDb();
  * Range of the mic gain that can be set, in dB.
  */
 #define CODEC_MIC_GAIN_MIN_DB 6
-#define CODEC_MIC_GAIN_MAX_DB 31
+#define CODEC_MIC_GAIN_MAX_DB 42
 
 /**
  * Get current oprational status of the codec thread.

@@ -327,9 +327,10 @@ static void *encodeFunc(void *arg)
             sample = dsp_dcBlockFilter(&dcBlock, sample);
             if (filter)
                 sample = dsp_micFilter(&voiceFilter, sample);
-            sample = dsp_saturate(dsp_eqProcess(&eq, (float)sample) * gain);
-            if ((sample == INT16_MAX) || (sample == INT16_MIN))
-                clipped = true;
+            // Soft limiter instead of hard clipping before Codec2: a frame
+            // counts as clipped when the limiter had to act
+            sample = dsp_softLimit(dsp_eqProcess(&eq, (float)sample) * gain,
+                                   &clipped);
 
             int16_t mag = (sample < 0) ?
                               ((sample == INT16_MIN) ? INT16_MAX : -sample) :

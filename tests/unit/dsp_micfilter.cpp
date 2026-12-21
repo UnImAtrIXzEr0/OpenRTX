@@ -75,3 +75,26 @@ TEST_CASE("Mic filter blocks DC and saturates", "[dsp][micfilter]")
             REQUIRE(out > -20000);
     }
 }
+
+TEST_CASE("Soft limiter is linear below the knee and never clips",
+          "[dsp][softlimit]")
+{
+    bool limited = false;
+    REQUIRE(dsp_softLimit(1000.0f, &limited) == 1000);
+    REQUIRE(dsp_softLimit(-16384.0f, &limited) == -16384);
+    REQUIRE(limited == false);
+
+    // Above the knee: compressed, monotonic, inside the int16 range
+    int16_t prev = 16384;
+    for (float x = 17000.0f; x < 200000.0f; x *= 1.2f) {
+        int16_t y = dsp_softLimit(x, &limited);
+        REQUIRE(y >= prev);
+        REQUIRE(y < INT16_MAX);
+        REQUIRE(dsp_softLimit(-x, &limited) == -y);
+        prev = y;
+    }
+    REQUIRE(limited == true);
+
+    // Twice full scale (6 dB over) stays well below full scale
+    REQUIRE(dsp_softLimit(65536.0f, &limited) < 32000);
+}

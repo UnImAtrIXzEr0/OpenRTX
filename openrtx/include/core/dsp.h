@@ -199,6 +199,16 @@ float dsp_eqProcess(struct audioEq *eq, float sample);
  */
 int16_t dsp_saturate(float sample);
 
+/**
+ * Soft limiter: linear up to half of full scale (-6 dBFS), above that the
+ * level is compressed smoothly towards full scale instead of being cut off.
+ *
+ * @param sample: input sample, may exceed the int16 range.
+ * @param limited: set to true if the sample was above the knee.
+ * @return the limited sample.
+ */
+int16_t dsp_softLimit(float sample, bool *limited);
+
 #ifdef __cplusplus
 }
 #endif // __cplusplus
