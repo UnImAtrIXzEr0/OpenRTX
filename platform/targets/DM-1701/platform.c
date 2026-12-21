@@ -98,6 +98,20 @@ uint16_t platform_getVbat()
     return vbat / 100000;
 }
 
+#ifdef CONFIG_MCU_TEMP
+int16_t platform_getMcuTemp()
+{
+    /*
+     * Internal sensor on ADC1 channel 16, enabled together with the voltage
+     * reference: 0.76 V at 25 degrees, 2.5 mV per degree (STM32F405
+     * datasheet, typical values). Same as on the MD-UV3x0.
+     */
+    ADC123_COMMON->CCR |= ADC_CCR_TSVREFE;
+    int32_t uv = (int32_t) adc_getVoltage(&adc1, 16);
+    return (int16_t)(25 + (uv - 760000) / 2500);
+}
+#endif
+
 uint8_t platform_getMicLevel()
 {
     /* Value from ADC is 12 bit wide: shift right by four to get 0 - 255 */
