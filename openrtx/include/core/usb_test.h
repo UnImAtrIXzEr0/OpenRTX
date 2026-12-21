@@ -53,7 +53,7 @@ extern "C" {
  * a firmware waiting in its XMODEM backup menu takes as a CRC request:
  *   on | state | off | ping | stop | freq <Hz> | mode nfm|fm|m17 |
  *   power <mW> | ctcss <0 or Hz * 10> | rxctcss <0 or Hz * 10> |
- *   rxtrim <Hz> | reg <addr hex> <value hex> | reg clear |
+ *   rxtrim <Hz> | reg <addr hex> <value hex> | reg clear | m17eq 0|1 |
  *   sig <name> | tx <s>
  * ("ctcss" is the TX tone, "rxctcss" the tone squelch of the receiver)
  * with the signal names off, fm_1k, fm_2tone, fm_carrier, m17_cal, m17_mute,
@@ -141,6 +141,14 @@ size_t usbTest_statFields(char *buf, size_t len);
  */
 bool usbTest_rxTweaks(int32_t *trimHz, uint16_t *addr, uint16_t *val,
                       uint8_t *count);
+
+/**
+ * M17 transmit low shelf correction set by the host ("m17eq"), off while the
+ * test mode is off.
+ *
+ * @return true if the correction is enabled.
+ */
+bool usbTest_m17TxEq();
 
 /**
  * End the test mode and restore the radio state before it is saved at
