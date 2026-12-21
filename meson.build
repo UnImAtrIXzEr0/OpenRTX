@@ -1394,6 +1394,25 @@ m17_replay_tool = executable('m17_replay_tool',
                              dependencies        : [sdl_dep, threads_dep, codec2_dep],
                              link_args           : linux_l_args)
 
+# Demo signal generator for the emulator (tests/platform/m17_demo_signal.cpp):
+# writes M17 voice or SMS baseband to feed /tmp/baseband.raw
+m17_demo_signal = executable('m17_demo_signal',
+                             sources             : unit_test_src + m17_signal_src + ['tests/platform/m17_demo_signal.cpp'],
+                             c_args              : linux_c_args,
+                             cpp_args            : linux_cpp_args,
+                             include_directories : m17_replay_inc,
+                             dependencies        : [sdl_dep, threads_dep, codec2_dep],
+                             link_args           : linux_l_args)
+
+# Demo codeplug for the emulator (tests/platform/demo_codeplug.c)
+demo_codeplug = executable('demo_codeplug',
+                           sources             : unit_test_src + ['tests/platform/demo_codeplug.c'],
+                           c_args              : linux_c_args,
+                           cpp_args            : linux_cpp_args,
+                           include_directories : linux_inc,
+                           dependencies        : [sdl_dep, threads_dep, codec2_dep],
+                           link_args           : linux_l_args)
+
 m17_replay_test_opts = unit_test_opts + {'include_directories' : m17_replay_inc,
                                          'cpp_args' : linux_cpp_args +
       ['-DREPLAY_ASSET_DIR="' + meson.project_source_root() / 'tests/unit/assets' + '"']}
