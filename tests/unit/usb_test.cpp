@@ -555,9 +555,29 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
     REQUIRE(usbTest_m17TxEq() == 0);
     REQUIRE(stat().find(" m17eq=0") != std::string::npos);
 
+    int8_t drive;
+    int16_t apc;
+    usbTest_paRaw(&drive, &apc);
+    REQUIRE(drive == -1);
+    REQUIRE(apc == -1);
+    REQUIRE(cmd("drive 4") == "OK drive 4");
+    REQUIRE(cmd("drive 16") == "ERR VALUE");
+    REQUIRE(cmd("apc 350") == "OK apc 350");
+    REQUIRE(cmd("apc 1001") == "ERR VALUE");
+    REQUIRE(cmd("apc -1") == "ERR VALUE");
+    usbTest_paRaw(&drive, &apc);
+    REQUIRE(drive == 4);
+    REQUIRE(apc == 350);
+    REQUIRE(stat().find(" drive=4 apc=350") != std::string::npos);
+    REQUIRE(cmd("drive off") == "OK drive off");
+    usbTest_paRaw(&drive, &apc);
+    REQUIRE(drive == -1);
+
     // Nothing is kept after the test mode
     REQUIRE(cmd("off") == "OK off");
     REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n) == false);
     REQUIRE(trim == 0);
     REQUIRE(usbTest_m17TxEq() == -1);
+    usbTest_paRaw(&drive, &apc);
+    REQUIRE(apc == -1);
 }
