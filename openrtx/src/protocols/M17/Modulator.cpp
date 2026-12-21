@@ -43,6 +43,9 @@ void Modulator::init()
     pwmComp.reset();
     basebandCold = true;
     #endif
+    #if defined(PLATFORM_MDUV3x0)
+    txEq.reset();
+    #endif
 }
 
 void Modulator::terminate()
@@ -188,11 +191,19 @@ void Modulator::stop()
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     pwmComp.reset();
     #endif
+    #if defined(PLATFORM_MDUV3x0)
+    txEq.reset();
+    #endif
 }
 
 void Modulator::invertPhase(const bool status)
 {
     invPhase = status;
+}
+
+void Modulator::setTxEq(const bool status)
+{
+    txEqOn = status;
 }
 
 
@@ -208,7 +219,12 @@ void Modulator::symbolsToBaseband()
     for(size_t i = 0; i < FRAME_SAMPLES; i++)
     {
         float elem    = static_cast< float >(idleBuffer[i]);
-        elem          = M17::rrc_48k(elem * RRC_GAIN) - RRC_OFFSET;
+        elem          = M17::rrc_48k(elem * RRC_GAIN);
+        #if defined(PLATFORM_MDUV3x0)
+        // Before the offset, which the correction would scale at DC
+        if(txEqOn) elem = txEq(elem);
+        #endif
+        elem          = elem - RRC_OFFSET;
         #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
         elem          = pwmComp(elem);
         #endif

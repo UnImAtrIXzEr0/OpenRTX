@@ -19,6 +19,7 @@
 #include "core/state.h"
 #include "core/utils.h"
 #include "rtx/rtx.h"
+#include "core/usb_test.h"
 #include <cstring>
 
 #ifdef PLATFORM_MOD17
@@ -754,6 +755,9 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         bool bert = (txTest == TEST_M17_BERT);
 
         modulator.invertPhase(invertTxPhase);
+#ifdef CONFIG_USB_TEST
+        modulator.setTxEq(usbTest_m17TxEq());
+#endif
         modulator.start();
         radio_enableTx();
         modulator.sendPreamble(bert ? 5 : 4, bert);
@@ -943,6 +947,9 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
 
         // Baseband output first, as for voice: see txState()
         modulator.invertPhase(invertTxPhase);
+#ifdef CONFIG_USB_TEST
+        modulator.setTxEq(usbTest_m17TxEq());
+#endif
         modulator.start();
         radio_enableTx();
         // A packet is short, often a single frame right after the LSF:

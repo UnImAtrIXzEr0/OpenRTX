@@ -113,6 +113,7 @@ struct testReg {
 };
 
 static int32_t rxTrimHz = 0;
+static bool m17TxEq = false;
 static struct testReg regs[TEST_REG_MAX];
 static uint8_t regCount = 0;
 
@@ -266,6 +267,7 @@ static void endTest(const enum stopReason reason)
     stopTx(reason);
     rxTrimHz = 0;
     regCount = 0;
+    m17TxEq = false;
     if (testState == TEST_STATE_ON)
         restore = true;
 
@@ -453,6 +455,22 @@ static void cmdRxTrim(const char *arg, char *reply, size_t len)
 }
 
 /*
+ * "m17eq <0|1>": M17 transmit low shelf correction, applied from the next
+ * transmission.
+ */
+static void cmdM17Eq(const char *arg, char *reply, size_t len)
+{
+    if ((strcmp(arg, "0") != 0) && (strcmp(arg, "1") != 0)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    m17TxEq = (arg[0] == '1');
+    dirty = true;
+    snprintf(reply, len, "OK m17eq %c", arg[0]);
+}
+
+/*
  * "reg <addr> <value>" (hex, lower case), "reg clear": raw value of an
  * AT1846S filter register while receiving, see regAllowed.
  */
@@ -506,6 +524,15 @@ static void cmdReg(const char *arg, char *reply, size_t len)
 
     dirty = true;
     snprintf(reply, len, "OK reg %03lx %04lx", addr, val);
+}
+
+bool usbTest_m17TxEq()
+{
+    pthread_mutex_lock(&testMutex);
+    bool on = (testState == TEST_STATE_ON) && m17TxEq;
+    pthread_mutex_unlock(&testMutex);
+
+    return on;
 }
 
 bool usbTest_rxTweaks(int32_t *trimHz, uint16_t *addr, uint16_t *val,
@@ -613,6 +640,8 @@ void usbTest_command(const char *arg, char *reply, size_t len)
         cmdRxCtcss(arg + 8, reply, len);
     } else if (strncmp(arg, "rxtrim ", 7) == 0) {
         cmdRxTrim(arg + 7, reply, len);
+    } else if (strncmp(arg, "m17eq ", 6) == 0) {
+        cmdM17Eq(arg + 6, reply, len);
     } else if (strncmp(arg, "reg ", 4) == 0) {
         cmdReg(arg + 4, reply, len);
     } else if (strncmp(arg, "sig ", 4) == 0) {
@@ -905,7 +934,7 @@ size_t usbTest_statFields(char *buf, size_t len)
                      " test=%d tfreq=%lu tmode=%s pwr_mw=%lu sig=%s"
                      " tctcss=%u rctcss=%u txleft_ms=%lu stop=%s mic_pk=%d"
                      " last_mic_pk=%d last_ms=%lu last_frames=%lu"
-                     " last_clip=%lu rxtrim=%ld regs=%u",
+                     " last_clip=%lu rxtrim=%ld regs=%u m17eq=%d",
                      testVal, (unsigned long)values.freq,
                      modeName(values.mode, values.bandwidth),
                      (unsigned long)values.power, signalName(signal),
@@ -915,7 +944,7 @@ size_t usbTest_statFields(char *buf, size_t len)
                      (int)lastTx.micPeak, (unsigned long)lastTx.ms,
                      (unsigned long)lastTx.frames,
                      (unsigned long)lastTx.clipped, (long)rxTrimHz,
-                     (unsigned)regCount);
+                     (unsigned)regCount, m17TxEq ? 1 : 0);
     micPeak = -90;
 
     pthread_mutex_unlock(&testMutex);
