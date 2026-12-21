@@ -530,15 +530,17 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
     REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n));
     REQUIRE(n == 0);
 
-    REQUIRE(usbTest_m17TxEq() == false);
+    REQUIRE(usbTest_m17TxEq() == -1);
     REQUIRE(cmd("m17eq 1") == "OK m17eq 1");
     REQUIRE(cmd("m17eq 2") == "ERR VALUE");
-    REQUIRE(usbTest_m17TxEq());
-    REQUIRE(stat().find(" m17eq=1") != std::string::npos);
+    REQUIRE(usbTest_m17TxEq() == 1);
+    REQUIRE(cmd("m17eq 0") == "OK m17eq 0");
+    REQUIRE(usbTest_m17TxEq() == 0);
+    REQUIRE(stat().find(" m17eq=0") != std::string::npos);
 
     // Nothing is kept after the test mode
     REQUIRE(cmd("off") == "OK off");
     REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n) == false);
     REQUIRE(trim == 0);
-    REQUIRE(usbTest_m17TxEq() == false);
+    REQUIRE(usbTest_m17TxEq() == -1);
 }

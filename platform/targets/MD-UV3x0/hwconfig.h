@@ -149,6 +149,16 @@ extern const struct Adc adc1;
  */
 #define M17_DC_TRIM_DEFAULT -33
 
+/*
+ * M17 TX low shelf correction (setting "m17_tx_eq" over USB, 0 = off): the
+ * M17 transmit path of one MD-UV380 (RT3S) put out about 3.3 dB too much
+ * modulation below 20 Hz on 2 m and 70 cm (zero 68.3 Hz, pole 46.8 Hz). With
+ * the inverse filter the symbol EVM went from 9-10 % to 5-6 %, deviation,
+ * adjacent channel power and FM unchanged. Values from that one radio only.
+ */
+#define CONFIG_M17_TX_EQ
+#define M17_TX_EQ_DEFAULT 1
+
 /* Channels saved on the radio: 64 slots in 3 flash sectors from this address,
  * at the end of the (unused) DMR user database area */
 #define CONFIG_DEVMEM

@@ -113,7 +113,7 @@ struct testReg {
 };
 
 static int32_t rxTrimHz = 0;
-static bool m17TxEq = false;
+static int8_t m17TxEq = -1;
 static struct testReg regs[TEST_REG_MAX];
 static uint8_t regCount = 0;
 
@@ -267,7 +267,7 @@ static void endTest(const enum stopReason reason)
     stopTx(reason);
     rxTrimHz = 0;
     regCount = 0;
-    m17TxEq = false;
+    m17TxEq = -1;
     if (testState == TEST_STATE_ON)
         restore = true;
 
@@ -455,8 +455,8 @@ static void cmdRxTrim(const char *arg, char *reply, size_t len)
 }
 
 /*
- * "m17eq <0|1>": M17 transmit low shelf correction, applied from the next
- * transmission.
+ * "m17eq <0|1>": M17 transmit low shelf correction, overriding the setting
+ * from the next transmission until the test mode ends.
  */
 static void cmdM17Eq(const char *arg, char *reply, size_t len)
 {
@@ -465,7 +465,7 @@ static void cmdM17Eq(const char *arg, char *reply, size_t len)
         return;
     }
 
-    m17TxEq = (arg[0] == '1');
+    m17TxEq = (arg[0] == '1') ? 1 : 0;
     dirty = true;
     snprintf(reply, len, "OK m17eq %c", arg[0]);
 }
@@ -526,13 +526,13 @@ static void cmdReg(const char *arg, char *reply, size_t len)
     snprintf(reply, len, "OK reg %03lx %04lx", addr, val);
 }
 
-bool usbTest_m17TxEq()
+int8_t usbTest_m17TxEq()
 {
     pthread_mutex_lock(&testMutex);
-    bool on = (testState == TEST_STATE_ON) && m17TxEq;
+    int8_t val = (testState == TEST_STATE_ON) ? m17TxEq : -1;
     pthread_mutex_unlock(&testMutex);
 
-    return on;
+    return val;
 }
 
 bool usbTest_rxTweaks(int32_t *trimHz, uint16_t *addr, uint16_t *val,
@@ -944,7 +944,7 @@ size_t usbTest_statFields(char *buf, size_t len)
                      (int)lastTx.micPeak, (unsigned long)lastTx.ms,
                      (unsigned long)lastTx.frames,
                      (unsigned long)lastTx.clipped, (long)rxTrimHz,
-                     (unsigned)regCount, m17TxEq ? 1 : 0);
+                     (unsigned)regCount, (int)m17TxEq);
     micPeak = -90;
 
     pthread_mutex_unlock(&testMutex);

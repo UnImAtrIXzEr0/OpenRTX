@@ -29,6 +29,21 @@
 extern mod17Calib_t mod17CalData;
 #endif
 
+/**
+ * M17 TX low shelf correction: the setting, or the host's choice in the USB
+ * test mode.
+ */
+static bool txEqEnabled()
+{
+    bool on = (state.settings.m17TxEq != 0);
+#ifdef CONFIG_USB_TEST
+    int8_t host = usbTest_m17TxEq();
+    if (host >= 0)
+        on = (host != 0);
+#endif
+    return on;
+}
+
 /*
  * Gain on the decoded voice of received M17 calls.
  */
@@ -755,9 +770,7 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         bool bert = (txTest == TEST_M17_BERT);
 
         modulator.invertPhase(invertTxPhase);
-#ifdef CONFIG_USB_TEST
-        modulator.setTxEq(usbTest_m17TxEq());
-#endif
+        modulator.setTxEq(txEqEnabled());
         modulator.start();
         radio_enableTx();
         modulator.sendPreamble(bert ? 5 : 4, bert);
@@ -947,9 +960,7 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
 
         // Baseband output first, as for voice: see txState()
         modulator.invertPhase(invertTxPhase);
-#ifdef CONFIG_USB_TEST
-        modulator.setTxEq(usbTest_m17TxEq());
-#endif
+        modulator.setTxEq(txEqEnabled());
         modulator.start();
         radio_enableTx();
         // A packet is short, often a single frame right after the LSF:
