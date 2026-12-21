@@ -143,6 +143,15 @@ bool usbTest_rxTweaks(int32_t *trimHz, uint16_t *addr, uint16_t *val,
                       uint8_t *count);
 
 /**
+ * Tell whether a register from usbTest_rxTweaks() is a TX gain register, to
+ * be written while transmitting FM instead of while receiving.
+ *
+ * @param addr: register address as returned by usbTest_rxTweaks().
+ * @return true for a TX register.
+ */
+bool usbTest_regIsTx(uint16_t addr);
+
+/**
  * M17 transmit low shelf correction set by the host ("m17eq"), overriding
  * the m17TxEq setting while the test mode is on.
  *

@@ -85,6 +85,18 @@ enum fmPreEmph {
 };
 
 /**
+ * FM receive with tone squelch: time the audio stays open when the CTCSS tone
+ * is lost while the squelch is open. A weak or fading signal drops the tone
+ * for 100 to 150 ms; without a hold every drop cuts the audio. A tail
+ * elimination mute closes at once. 0 turns the hold off.
+ */
+#define CTCSS_HOLD_DEFAULT_MS 200
+#define CTCSS_HOLD_MAX_MS     1000
+
+/** Largest RX frequency correction, Hz */
+#define RX_TRIM_MAX_HZ 4000
+
+/**
  * CTCSS squelch tail elimination: at the end of a transmission the CTCSS
  * tone keeps going for a short time with its phase shifted, which tells the
  * receiver to mute at once instead of letting the squelch tail through. The
@@ -193,6 +205,9 @@ struct settings {
     int16_t refTrim;        ///< Reference oscillator correction, bias steps
     uint8_t m17MicGainDb;   ///< M17 mic gain in dB up to 42, 0 = m17MicDb
     uint8_t m17TxEq;        ///< M17 TX low shelf correction on (1) or off
+    uint16_t ctcssHoldMs;   ///< FM RX: keep the audio open for a short CTCSS loss
+    int16_t rxTrimVhf;      ///< RX frequency correction below 300 MHz, Hz
+    int16_t rxTrimUhf;      ///< RX frequency correction from 300 MHz, Hz
 } __attribute__((packed));
 
 static const struct settings default_settings = {
@@ -260,6 +275,9 @@ static const struct settings default_settings = {
 #else
     0, // M17 TX low shelf correction: off
 #endif
+    CTCSS_HOLD_DEFAULT_MS, // CTCSS hold time
+    0, // RX frequency correction VHF: none
+    0, // RX frequency correction UHF: none
 };
 
 /**

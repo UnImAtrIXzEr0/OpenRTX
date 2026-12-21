@@ -245,6 +245,16 @@ TEST_CASE("USB test mode checks the values", "[usbtest]")
     state.testSignal = TEST_OFF;
     REQUIRE(stat().find(" sig=off ") != std::string::npos);
 
+    // Right after a sig command STAT shows the requested signal, before the
+    // UI thread has taken it over
+    REQUIRE(cmd("sig fm_2tone") == "OK sig fm_2tone");
+    REQUIRE(stat().find(" sig=fm_2tone ") != std::string::npos);
+    run(10);
+    REQUIRE(state.testSignal == TEST_FM_2TONE);
+    REQUIRE(cmd("sig fm_1k") == "OK sig fm_1k");
+    run(10);
+    state.testSignal = TEST_OFF;
+
     // A transmission sets it again
     REQUIRE(cmd("tx 1") == "OK tx 1");
     run(200, 1000);
@@ -517,14 +527,21 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
     REQUIRE(cmd("reg 30 0000") == "ERR VALUE");
     REQUIRE(cmd("reg 15 10000") == "ERR VALUE");
     REQUIRE(cmd("reg 15") == "ERR SYNTAX");
+    REQUIRE(cmd("reg 41 4111") == "OK reg 041 4111");
+    REQUIRE(cmd("reg 59 0000") == "ERR VALUE");
 
     REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n));
     REQUIRE(trim == -1188);
-    REQUIRE(n == 2);
+    REQUIRE(n == 3);
     REQUIRE(addr[0] == 0x015);
     REQUIRE(val[0] == 0x1500);
     REQUIRE(addr[1] == 0x10A);
     REQUIRE(val[1] == 0x0314);
+    REQUIRE(addr[2] == 0x041);
+    REQUIRE(val[2] == 0x4111);
+    REQUIRE(usbTest_regIsTx(0x041));
+    REQUIRE(usbTest_regIsTx(0x044));
+    REQUIRE(usbTest_regIsTx(0x015) == false);
 
     REQUIRE(cmd("reg clear") == "OK reg clear");
     REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n));
