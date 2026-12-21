@@ -636,6 +636,7 @@ cs7000p_def += openrtx_def + stm32h743_def + miosix_cm7_def
 ## Baofeng DM-1701
 ##
 dm1701_src = ['openrtx/src/core/backup.c',
+              'openrtx/src/core/usb_sms.c',
               'openrtx/src/core/xmodem.c',
               'platform/targets/DM-1701/platform.c',
               'platform/targets/DM-1701/hwconfig.c',

@@ -53,31 +53,24 @@ extern const struct Adc adc1;
  */
 #define CONFIG_UI_KNOB_VALUE
 
-/* Microphone audio input */
+/*
+ * Microphone audio input.
+ *
+ * Oversample by 6, as on the MD-UV3x0 (same MCU, same timers): the mic ADC is
+ * triggered by TIM2 at 84MHz, and 84MHz / 48kHz = 1750 is exact, so the mic
+ * runs on exactly the same rate as the M17 baseband output and the codec2
+ * queue between them no longer drops a voice frame about once a minute.
+ */
 #define CONFIG_MIC_GAIN 32
-#define CONFIG_MIC_OVERSAMPLE 8
+#define CONFIG_MIC_OVERSAMPLE 6
 
 /*
- * To enable pwm for display backlight dimming uncomment this directive.
- *
- * WARNING: backlight pwm is disabled by default because it generates a
- * continuous tone in the speaker and headphones.
- *
- * This issue cannot be solved in any way because it derives from how the
- * MD-UV380 mcu pins are used: to have a noiseless backlight pwm, the control
- * pin has to be connected to a mcu pin having between its alternate functions
- * an output compare channel of one of the timers. With this configuration, the
- * pwm signal can completely generated in hardware and its frequency can be well
- * above 22kHz, which is the upper limit for human ears.
- *
- * In the MD-UV380 radio, display backlight is connected to PD8, which is not
- * connected to any of the available output compare channels. Thus, the pwm
- * signal generation is managed inside the TIM11 ISR by toggling the backlight
- * pin and its frequency has to be low (~250Hz) to not put too much overehad on
- * the processor due to timer ISR triggering at an high rate.
- *
- * #define CONFIG_SCREEN_BRIGHTNESS
+ * Display backlight dimming. The backlight is on PD8, as on the MD-UV3x0: the
+ * PWM is generated in hardware by USART3 (PD8 is its TX pin) fed by DMA, at
+ * about 24kHz (platform/drivers/backlight/backlight_MDx.c). The DM-1701 has
+ * no GPS, so USART3 is free. Untested on a real DM-1701.
  */
+#define CONFIG_SCREEN_BRIGHTNESS
 
 #ifdef __cplusplus
 }
@@ -107,5 +100,48 @@ extern const struct Adc adc1;
  * journal sector (core/devmem.c). */
 #define CONFIG_MESSAGES_STORE_ADDR_B (CONFIG_DEVMEM_ADDR + 0x7000)
 #define CONFIG_MSG_TEMPLATES_ADDR (CONFIG_DEVMEM_ADDR + 0x4000)
+
+/* M17 Last Heard log: 4 sectors from +0xA000 (core/lastheard.h) */
+#define CONFIG_LASTHEARD_ADDR (CONFIG_DEVMEM_ADDR + 0xA000)
+
+/*
+ * Features of the AT1846S and HR_C6000 drivers shared with the MD-UV3x0
+ * (platform/drivers/baseband/radio_UV3x0.cpp). Untested on a real DM-1701.
+ */
+
+/* DTMF send and receive in FM mode */
+#define CONFIG_DTMF
+
+/* CTCSS squelch tail elimination (phase shift at the end of TX) */
+#define CONFIG_CTCSS_TAIL
+
+/* FM TX mic level from the AT1846S, for the level bar */
+#define CONFIG_FM_MIC_LEVEL
+
+/* Raw RSSI and noise of the AT1846S in the Info menu, for calibration */
+#define CONFIG_RSSI_MEASURE
+
+/* FM test signals from the AT1846S tone generator (Info > Test Page) */
+#define CONFIG_FM_TEST_SIGNALS
+
+/* MCU die temperature on the Info > Test Page */
+#define CONFIG_MCU_TEMP
+
+/*
+ * M17 TX carrier correction (setting "m17_dc" over USB, 10 Hz steps). Not
+ * measured on a DM-1701 yet, so no correction by default: the MD-UV3x0 value
+ * (-33) belongs to its own M17 input gain and must not be copied.
+ */
+#define CONFIG_M17_DC_TRIM
+#define M17_DC_TRIM_DEFAULT 0
+
+/* "ORTX-SMS": send an M17 SMS from a host tool over USB */
+#define CONFIG_USB_SMS
+
+/*
+ * Left out on purpose: GPS (none fitted), TX power below 1W (the APC points
+ * below 1W were measured on an RT3S only) and the USB test bench mode
+ * (ORTX-TEST transmits on request, only checked on the MD-UV3x0).
+ */
 
 #endif
