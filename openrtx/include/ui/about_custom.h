@@ -35,6 +35,15 @@
 #define ABOUT_EDITION "DB2OE Edition"
 #define ABOUT_REPO "github.com/UnImAtrIXzEr0"
 
+/* Fork version ("1.0.0-beta.1"), empty for a build without a version tag,
+ * and the commit it was built from (see meson.build). */
+#ifndef FORK_VERSION
+#define FORK_VERSION ""
+#endif
+#ifndef GIT_SHA
+#define GIT_SHA ""
+#endif
+
 /* Credit lines shown before the OpenRTX authors */
 static const char *const about_fork_lines[] = {
     "Fork: Dennis DB2OE",
@@ -52,9 +61,13 @@ static void ui_drawCustomAbout(ui_state_t *ui_state)
 {
     static const color_t grey = { 150, 150, 150, 255 };
     static const point_t name_pos = { 0, 22 };
-    static const point_t edition_pos = { 0, 38 };
-    static const point_t repo_pos = { 0, 52 };
-    static const int16_t list_y = 70;
+    // With a version, the version line goes between edition and repository
+    // and the credits list starts a few pixels lower
+    const bool has_version = (FORK_VERSION[0] != '\0');
+    const point_t edition_pos = { 0, has_version ? 36 : 38 };
+    const point_t version_pos = { 0, 47 };
+    const point_t repo_pos = { 0, has_version ? 57 : 52 };
+    const int16_t list_y = has_version ? 75 : 70;
 
     gfx_clearScreen();
 
@@ -62,6 +75,9 @@ static void ui_drawCustomAbout(ui_state_t *ui_state)
               "OpenRTX");
     gfx_print(edition_pos, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
               ABOUT_EDITION);
+    if (has_version)
+        gfx_print(version_pos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
+                  "%s (%s)", FORK_VERSION, GIT_SHA);
     gfx_print(repo_pos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, grey, ABOUT_REPO);
 
     uint8_t total = ABOUT_FORK_LINES + author_num;

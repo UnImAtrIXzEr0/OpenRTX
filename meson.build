@@ -164,19 +164,66 @@ xpowerslib_proj = subproject('XPowersLib')
 subdir('lib/miosix-kernel')
 
 ##
-## Current git commit or tag
+## Version of the fork and git commit
 ##
+# The fork has its own version line (DB2OE Edition, e.g. 1.0.0-beta.1), set by
+# a git tag "v<version>" on the released commit. The project version above
+# stays the upstream OpenRTX base and is not shown anywhere. Only tags from
+# v1 on count, so upstream tags (v0.x) fetched into a clone are never taken
+# for a fork version.
+#
+#  - GIT_SHA      short commit, "-dirty" for a modified tree
+#  - FORK_VERSION "1.0.0-beta.1" on the tagged commit, "1.0.0-beta.1+3" three
+#                 commits later, "" if no tag exists (test builds before the
+#                 first beta)
+#  - GIT_VERSION  shown in Info > Build: FORK_VERSION ("-dirty" for a modified
+#                 tree), or GIT_SHA without tag
+#  - USB_VERSION  one word for the USB identification ("ORTX?"), always with
+#                 the commit: "1.0.0-beta.1+1cb2c05", "1.0.0-beta.1+3.1cb2c05"
+#
 # safe.directory: the CI build runs as root inside a container on a checkout
 # owned by another user, where git refuses to read the repository otherwise
-# and the version came out empty.
-r = run_command('git', '-c', 'safe.directory=' + meson.project_source_root(),
-                'describe', '--tags', '--dirty', '--always', check : false)
-git_version_str = r.stdout().strip()
-if r.returncode() != 0 or git_version_str == ''
-  git_version_str = 'v' + meson.project_version()
+# and the version came out empty. CI must check out with tags (fetch-depth 0).
+git_cmd = ['git', '-c', 'safe.directory=' + meson.project_source_root()]
+
+r = run_command(git_cmd + ['describe', '--always', '--dirty', '--abbrev=7',
+                           '--exclude', '*'], check : false)
+git_sha_str = r.stdout().strip()
+if r.returncode() != 0 or git_sha_str == ''
+  git_sha_str = 'unknown'
 endif
-git_version  = '"' + git_version_str + '"'
-openrtx_def += {'GIT_VERSION': git_version}
+
+fork_version_str = ''
+r = run_command(git_cmd + ['describe', '--tags', '--abbrev=0', '--match', 'v[1-9]*'],
+                check : false)
+fork_tag = r.stdout().strip()
+if r.returncode() == 0 and fork_tag != ''
+  fork_version_str = fork_tag.substring(1)
+  r = run_command(git_cmd + ['rev-list', '--count', fork_tag + '..HEAD'],
+                  check : false)
+  fork_ahead = r.stdout().strip()
+  if r.returncode() == 0 and fork_ahead != '' and fork_ahead != '0'
+    fork_version_str += '+' + fork_ahead
+  endif
+endif
+
+if fork_version_str == ''
+  git_version_str = git_sha_str
+  usb_version_str = git_sha_str
+else
+  usb_version_str = fork_version_str + (fork_version_str.contains('+') ? '.' : '+') + git_sha_str
+  # A modified tree stays visible in Info > Build, as before
+  git_version_str = fork_version_str
+  if git_sha_str.endswith('-dirty')
+    git_version_str += '-dirty'
+  endif
+endif
+
+message('Fork version: ' + git_version_str + ' (USB: ' + usb_version_str + ')')
+openrtx_def += {'GIT_VERSION':  '"' + git_version_str + '"',
+                'GIT_SHA':      '"' + git_sha_str + '"',
+                'FORK_VERSION': '"' + fork_version_str + '"',
+                'USB_VERSION':  '"' + usb_version_str + '"'}
 
 ## Time of the built commit, German local time (CET/CEST), shown next to the
 ## version in Info > Build so test builds of the same day can be told apart.
