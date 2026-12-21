@@ -16,6 +16,12 @@ This is a **fork of [OpenRTX](https://github.com/OpenRTX/OpenRTX)** with its own
 > vendor firmware of your radio. M17 on the MD-UV3x0 needs a
 > [hardware modification](https://openrtx.org/#/M17/m17?id=hardware-modifications).
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/UnImAtrIXzEr0/openrtx-releases/main/assets/openrtx-db2oe-demo.gif" alt="Demo of the firmware: start, menu, channels, M17 receive, destinations, transmit, SMS, echo, settings, info" width="328"><br>
+  <sub>Recorded in the OpenRTX Linux emulator with simulated M17 traffic (callsigns other than
+  DB2OE are made up). The scripts are in <code>scripts/demo/</code>.</sub>
+</p>
+
 ## Contents
 
 - [Where to get it](#where-to-get-it)
@@ -73,6 +79,15 @@ too, but nobody has tested them in this fork. The per-radio table is in the
 -->
 
 **Status as of test build `test71` (`claude/test-build-all` at `5e9e4de`, 21 Dec 2026); regression run passed on 21 Dec.**
+
+At a glance (rows of the tables below):
+
+| Area | ✅ Tested | ✅ / 🔧 Partly tested | ⚠️ Limited | 🔧 Built only |
+| --- | :---: | :---: | :---: | :---: |
+| M17 | 9 | 3 | 0 | 4 |
+| FM | 6 | 1 | 2 | 1 |
+| Radio, display, battery | 7 | 2 | 1 | 3 |
+| Measuring and USB | 8 | 1 | 0 | 2 |
 
 Legend:
 
@@ -136,7 +151,7 @@ multimeter.
 | Calm main screen, macro tiles, menus regrouped, knob changes values in settings | ✅ | Daily use, test24-test66 (14-20 Dec; owner's check, no single dated test) |
 | Boot splash and About screen of this fork | ✅ | Shown on every test build, test17-test71 |
 | Fork version from the release tag (`1.0.0-beta.N`) in Info > Build, About and the `ORTX?` ident | 🔧 | test71 |
-| Main menu sorted by use, entries of the other mode hidden, `*` shortcuts | 🔧 | test71 (regression run passed) |
+| Main menu sorted by use, entries of the other mode hidden, `*` shortcuts (short: scan, long: Save Channel) | ✅ | test71, 21 Dec: owner's check, regression run passed |
 
 ### Measuring and USB
 
