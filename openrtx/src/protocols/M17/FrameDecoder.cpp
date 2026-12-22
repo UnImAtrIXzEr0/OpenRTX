@@ -26,8 +26,6 @@ FrameDecoder::~FrameDecoder()
 void FrameDecoder::reset()
 {
     lsfSegmentMap = 0;
-    lastSegment = NO_SEGMENT;
-    lichStrict = false;
     lsf.clear();
     lsfFromLich.clear();
     streamFrame.clear();
@@ -45,10 +43,6 @@ FrameType FrameDecoder::decodeFrame(const softFrame_t &soft,
     if ((type == FrameType::UNKNOWN)
         && ((expected == FrameType::STREAM) || (expected == FrameType::BERT)))
         type = expected;
-
-    // LICH segments only follow each other on consecutive stream frames
-    if (type != FrameType::STREAM)
-        lastSegment = NO_SEGMENT;
 
     switch (type) {
         case FrameType::LINK_SETUP:
@@ -165,8 +159,6 @@ void FrameDecoder::decodeLSF(const softFrame_t &soft)
     // An LSF starts a new transmission: LICH segments collected so far
     // belong to the previous one
     lsfSegmentMap = 0;
-    lichStrict = false;
-    lsfFromLich.clear();
 }
 
 void FrameDecoder::decodePacket(const softFrame_t &soft)
@@ -208,44 +200,17 @@ void FrameDecoder::decodeStream(const softFrame_t &soft)
         ptr += segmentNum * segmentSize;
         memcpy(ptr, lsfSegment.data(), segmentSize);
 
-        // Only the META field may change during a stream, at superframe
-        // boundaries; it is carried by segments 2 to 5. Segments taken from
-        // two superframes then fail the CRC, and keep failing as the
-        // collection stays out of phase. After such a failure, take the
-        // META segments as one run, from segment 2 to 5 of one superframe.
-        // Segments 0 and 1 (addresses, TYPE) never change.
-        bool take = true;
-        if (lichStrict && (segmentNum >= 2)) {
-            uint8_t prevBit = 1 << (segmentNum - 1);
-            bool follows = (lastSegment == (segmentNum - 1))
-                        && ((lsfSegmentMap & prevBit) != 0);
+        // Mark this segment as present
+        lsfSegmentMap |= 1 << segmentNum;
 
-            if ((segmentNum == 2) || (follows == false))
-                lsfSegmentMap &= ADDRESS_SEGMENTS;
-
-            take = (segmentNum == 2) || follows;
+        // META may change at a superframe boundary: six segments taken from two
+        // superframes then fail the CRC. Keep them in that case, newer ones
+        // overwrite them until all six are from the same superframe.
+        if ((lsfSegmentMap == ALL_SEGMENTS) && lsfFromLich.valid()) {
+            lsf = lsfFromLich;
+            lsfSegmentMap = 0;
+            lsfFromLich.clear();
         }
-
-        if (take)
-            lsfSegmentMap |= 1 << segmentNum;
-
-        lastSegment = segmentNum;
-
-        // Check if we have received all the six LICH segments
-        if (lsfSegmentMap == ALL_SEGMENTS) {
-            if (lsfFromLich.valid()) {
-                lsf = lsfFromLich;
-                lsfSegmentMap = 0;
-                lsfFromLich.clear();
-            } else {
-                lichStrict = true;
-                lsfSegmentMap &= ADDRESS_SEGMENTS;
-                if (segmentNum == 2)
-                    lsfSegmentMap |= 1 << segmentNum;
-            }
-        }
-    } else {
-        lastSegment = NO_SEGMENT;
     }
 
     // Decode the stream data, which follows the LICH
