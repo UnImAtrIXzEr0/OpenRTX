@@ -178,7 +178,8 @@ int8_t usbTest_m17TxEq();
  * kept when the test mode ends, for transmissions with the PTT, until the power
  * is switched off.
  *
- * @param stored: the m17ChipModem setting, used until the host picks one.
+ * @param stored: the path in the settings (not m17Analog), used until the host
+ * picks one.
  * @return true for the chip's modem.
  */
 bool usbTest_m17Chip(const bool stored);

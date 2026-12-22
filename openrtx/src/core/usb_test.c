@@ -808,7 +808,7 @@ void usbTest_command(const char *arg, char *reply, size_t len)
     } else if (strcmp(arg, "m17stat") == 0) {
         snprintf(reply, len,
                  "OK m17stat chip=%d slots=%lu miss=%lu late=%lu und=%lu",
-                 usbTest_m17Chip(state.settings.m17ChipModem) ? 1 : 0,
+                 usbTest_m17Chip(!state.settings.m17Analog) ? 1 : 0,
                  (unsigned long)m17Slots, (unsigned long)m17SlotsMissed,
                  (unsigned long)m17Late, (unsigned long)m17Underruns);
     } else if (strncmp(arg, "reg ", 4) == 0) {

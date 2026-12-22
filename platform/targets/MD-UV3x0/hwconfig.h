@@ -165,7 +165,7 @@ extern const struct Adc adc1;
 
 /*
  * M17 also through the HR_C6000's own modem instead of the analog baseband
- * paths: setting "m17_chip" over USB, default 0 = analog, or for a test
+ * paths: setting "m17_chip" over USB, default 1, 0 = analog, or for a test
  * ("ORTX-TEST m17chip") until power-off.
  */
 #define CONFIG_M17_CHIP_MODEM
