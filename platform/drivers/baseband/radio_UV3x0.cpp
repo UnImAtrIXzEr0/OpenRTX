@@ -493,7 +493,7 @@ void radio_enableTx()
     // set point on the calibration line (power 0) gives about 0.28W. Below
     // that the APC DAC is set lower than the calibration line, by the steps
     // (12 bit) in vhfLowPoints: the PA starts at about 540 steps below, 100mW
-    // were 160 steps below, 200mW 56 steps below. Measured on a single RT3S;
+    // were 195 steps below, 200mW 91 steps below. Measured on a single RT3S;
     // the output there moved up to 2dB with battery and temperature, so 100mW
     // is about 65 to 160mW. The offset to the radio's own calibration line
     // should fit other units better than a fixed DAC value.
@@ -511,19 +511,18 @@ void radio_enableTx()
     {
         {0.28f, 0.000f},
         {0.36f, 0.150f},
-        {0.45f, 0.300f},
-        {0.56f, 0.500f},
-        {0.89f, 1.000f},
-        {2.77f, 2.849f},
-        {4.73f, 5.000f}
+        {0.46f, 0.391f},
+        {0.91f, 1.108f},
+        {2.29f, 2.583f},
+        {5.75f, 5.000f}
     };
 
     struct DacPoint { float out; float steps; };
     static constexpr DacPoint vhfLowPoints[] =
     {
-        {0.045f, 256.0f},
-        {0.100f, 160.0f},
-        {0.200f,  56.0f},
+        {0.045f, 291.0f},
+        {0.100f, 195.0f},
+        {0.200f,  91.0f},
         {0.280f,   0.0f}
     };
 
