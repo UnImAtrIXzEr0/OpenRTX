@@ -250,18 +250,15 @@ static bool fmCompressor()
  * In M17 the carrier comes out about 300 Hz above the FM carrier on both
  * bands, the same in Hz and not in ppm. It does not come from the PWM
  * baseband (a DC offset there does not reach the carrier, the path to the
- * HR_C6000 is AC coupled) but from inside the HR_C6000 line input path. The
- * bias moves the 26 MHz reference instead, about 0.0966 ppm per step (42 Hz
- * at 435 MHz, measured), so the steps are worked out for the TX frequency.
+ * HR_C6000 is AC coupled) but from inside the HR_C6000; its own modem has the
+ * same offset (+340 Hz on both bands, measured on one RT3S). The bias moves
+ * the 26 MHz reference instead, about 0.0966 ppm per step (42 Hz at 435 MHz,
+ * measured), so the steps are worked out for the TX frequency.
  */
 static int16_t m17CarrierTrim(const rtxStatus_t *config)
 {
 #ifdef CONFIG_M17_DC_TRIM
     if(config->opMode != OPMODE_M17)
-        return 0;
-
-    // The offset comes from the line input, which the chip's modem skips
-    if(config->m17Chip)
         return 0;
 
     int32_t hz = static_cast< int32_t >(state.settings.m17DcTrim) * 10;

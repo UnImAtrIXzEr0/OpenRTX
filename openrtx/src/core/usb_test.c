@@ -116,15 +116,16 @@ static int32_t rxTrimHz = 0;
 static int8_t m17TxEq = -1;
 
 /*
- * M17 modem of the baseband chip: kept after the test mode, for transmissions
- * with the PTT, until power-off. The factor scales the DMR modulation
- * calibration, made for 1944 Hz, to the 2400 Hz of M17.
+ * M17 modem of the baseband chip, -1 = as in the settings: kept after the test
+ * mode, for transmissions with the PTT, until power-off. The factor scales the
+ * DMR modulation calibration, made for 1944 Hz, to the 2400 Hz of M17. That
+ * would be 1235; with it one RT3S was 0.6 % (435 MHz) and 2 % (145.5 MHz) low.
  */
-#define M17_CHIP_DEV_DEFAULT 1235
+#define M17_CHIP_DEV_DEFAULT 1256
 #define M17_CHIP_DEV_MIN 500
 #define M17_CHIP_DEV_MAX 1500
 
-static volatile bool m17Chip = false;
+static volatile int8_t m17Chip = -1;
 static volatile uint16_t m17ChipDev = M17_CHIP_DEV_DEFAULT;
 
 // Counters since power-on, each written by a single thread
@@ -562,7 +563,7 @@ static void cmdM17Chip(const char *arg, char *reply, size_t len)
         return;
     }
 
-    m17Chip = (arg[0] == '1');
+    m17Chip = (arg[0] == '1') ? 1 : 0;
     dirty = true;
     snprintf(reply, len, "OK m17chip %c", arg[0]);
 }
@@ -587,9 +588,9 @@ static void cmdM17Dev(const char *arg, char *reply, size_t len)
 }
 #endif
 
-bool usbTest_m17Chip()
+bool usbTest_m17Chip(const bool stored)
 {
-    return m17Chip;
+    return (m17Chip < 0) ? stored : (m17Chip != 0);
 }
 
 uint16_t usbTest_m17ChipDev()
@@ -807,9 +808,9 @@ void usbTest_command(const char *arg, char *reply, size_t len)
     } else if (strcmp(arg, "m17stat") == 0) {
         snprintf(reply, len,
                  "OK m17stat chip=%d slots=%lu miss=%lu late=%lu und=%lu",
-                 m17Chip ? 1 : 0, (unsigned long)m17Slots,
-                 (unsigned long)m17SlotsMissed, (unsigned long)m17Late,
-                 (unsigned long)m17Underruns);
+                 usbTest_m17Chip(state.settings.m17ChipModem) ? 1 : 0,
+                 (unsigned long)m17Slots, (unsigned long)m17SlotsMissed,
+                 (unsigned long)m17Late, (unsigned long)m17Underruns);
     } else if (strncmp(arg, "reg ", 4) == 0) {
         cmdReg(arg + 4, reply, len);
     } else if (strncmp(arg, "sig ", 4) == 0) {
