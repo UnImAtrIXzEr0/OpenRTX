@@ -26,6 +26,8 @@
 #define BUF_SIZE 4
 #define CODEC2_FRAME_SAMPLES 160 /* Samples per codec2 3200-mode frame */
 #define DMA_BUF_SAMPLES (CODEC2_FRAME_SAMPLES * 2) /* Double-buffered DMA */
+/* Strong mic overdrive: twice full scale (+6 dBFS) before the soft limiter */
+#define OVERDRIVE_LEVEL 65534.0f
 
 #ifndef CONFIG_MIC_GAIN
 #define CONFIG_MIC_GAIN 1
@@ -54,6 +56,7 @@ static uint8_t numElements;
 static uint32_t droppedFrames;
 static uint32_t encodedFrames;
 static uint32_t clippedFrames;
+static uint32_t overdrivenFrames;
 static uint32_t underruns;
 static uint64_t dataBuffer[BUF_SIZE];
 /*
@@ -183,6 +186,11 @@ uint32_t codec_clippedFrames()
     return clippedFrames;
 }
 
+uint32_t codec_overdrivenFrames()
+{
+    return overdrivenFrames;
+}
+
 uint32_t codec_underruns()
 {
     return underruns;
@@ -309,6 +317,7 @@ static void *encodeFunc(void *arg)
         // by CONFIG_MIC_OVERSAMPLE.
         size_t outIdx = 0;
         bool clipped = false;
+        bool overdriven = false;
         int16_t peak = 0;
         const float gain = micGain;
         const bool filter = micFilter;
@@ -329,8 +338,10 @@ static void *encodeFunc(void *arg)
                 sample = dsp_micFilter(&voiceFilter, sample);
             // Soft limiter instead of hard clipping before Codec2: a frame
             // counts as clipped when the limiter had to act
-            sample = dsp_softLimit(dsp_eqProcess(&eq, (float)sample) * gain,
-                                   &clipped);
+            float level = dsp_eqProcess(&eq, (float)sample) * gain;
+            if (fabsf(level) > OVERDRIVE_LEVEL)
+                overdriven = true;
+            sample = dsp_softLimit(level, &clipped);
 
             int16_t mag = (sample < 0) ?
                               ((sample == INT16_MIN) ? INT16_MAX : -sample) :
@@ -343,6 +354,8 @@ static void *encodeFunc(void *arg)
 
         if (clipped)
             clippedFrames += 1;
+        if (overdriven)
+            overdrivenFrames += 1;
 
         // Peak of this frame, for the mic level bar
         float db = (peak > 0) ? 20.0f * log10f((float)peak / 32767.0f) : -90.0f;
@@ -559,6 +572,7 @@ static bool startThread(const pathId path, void *(*func)(void *),
     droppedFrames = 0;
     encodedFrames = 0;
     clippedFrames = 0;
+    overdrivenFrames = 0;
     underruns = 0;
     reqStop = false;
 
