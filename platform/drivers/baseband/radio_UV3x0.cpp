@@ -554,7 +554,8 @@ void radio_enableTx()
     // never above the 1 W calibration point
     int8_t  testDrive;
     int16_t testApc;
-    usbTest_paRaw(&testDrive, &testApc);
+    int16_t testDac;
+    usbTest_paRaw(&testDrive, &testApc, &testDac);
     if(testDrive >= 0)
         paDrive = static_cast< uint8_t >(testDrive);
     if(testApc >= 0)
@@ -571,7 +572,19 @@ void radio_enableTx()
     // Use the full 12 bit DAC resolution instead of truncating the set point
     // to 8 bit: near the bottom of the range one 8 bit step is worth tens of
     // mW of output power.
-    DAC->DHR12L1 = static_cast< uint16_t >(apc * 256.0f) & 0xFFF0;
+    uint16_t dacVal = static_cast< uint16_t >(apc * 256.0f) & 0xFFF0;
+
+    #ifdef CONFIG_USB_TEST
+    // Test bench: raw DAC value below the calibration line, never above the
+    // 1 W point
+    if(testDac >= 0)
+    {
+        uint16_t maxDac = static_cast< uint16_t >(pwrLo * 256.0f) & 0xFFF0;
+        dacVal = std::min(static_cast< uint16_t >(testDac << 4), maxDac);
+    }
+    #endif
+
+    DAC->DHR12L1 = dacVal;
 
     switch(config->opMode)
     {

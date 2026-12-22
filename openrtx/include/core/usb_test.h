@@ -158,8 +158,10 @@ bool usbTest_regIsTx(uint16_t addr);
  * @param drive: AT1846S PA drive 0..15, -1 = from the table.
  * @param apc: APC set point on the factory calibration line, mW, at most
  * 1000 (the 1 W point), -1 = from the table.
+ * @param dac: raw 12 bit APC DAC value, at most the 1 W point, -1 = from the
+ * table or apc.
  */
-void usbTest_paRaw(int8_t *drive, int16_t *apc);
+void usbTest_paRaw(int8_t *drive, int16_t *apc, int16_t *dac);
 
 /**
  * M17 transmit low shelf correction set by the host ("m17eq"), overriding
