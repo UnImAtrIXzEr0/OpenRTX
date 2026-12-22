@@ -54,6 +54,7 @@ extern "C" {
  *   on | state | off | ping | stop | freq <Hz> | mode nfm|fm|m17 |
  *   power <mW> | ctcss <0 or Hz * 10> | rxctcss <0 or Hz * 10> |
  *   rxtrim <Hz> | reg <addr hex> <value hex> | reg clear | m17eq 0|1 |
+ *   m17chip 0|1 | m17dev <500..1500> | m17stat |
  *   sig <name> | tx <s>
  * ("ctcss" is the TX tone, "rxctcss" the tone squelch of the receiver)
  * with the signal names off, fm_1k, fm_2tone, fm_carrier, m17_cal, m17_mute,
@@ -170,6 +171,39 @@ void usbTest_paRaw(int8_t *drive, int16_t *apc, int16_t *dac);
  * @return 1 or 0 when set by the host, -1 to follow the setting.
  */
 int8_t usbTest_m17TxEq();
+
+/**
+ * M17 through the baseband chip's own modem instead of the analog paths
+ * ("m17chip"). Unlike the other values it is kept when the test mode ends,
+ * for transmissions with the PTT, until the power is switched off.
+ *
+ * @return true for the chip's modem.
+ */
+bool usbTest_m17Chip();
+
+/**
+ * Deviation of the chip's modem ("m17dev"), kept like usbTest_m17Chip().
+ *
+ * @return factor on the DMR modulation calibration, in thousandths.
+ */
+uint16_t usbTest_m17ChipDev();
+
+/**
+ * Count the symbol slots of the chip's modem, for "m17stat". Called by one
+ * thread only.
+ *
+ * @param served: slots given to the chip.
+ * @param missed: slots that got no symbols in time.
+ */
+void usbTest_countM17Slots(uint32_t served, uint32_t missed);
+
+/**
+ * Count M17 glitches since power-on, for "m17stat". Called by the RTX thread.
+ *
+ * @param underruns: times the voice decoder had no frame to play.
+ * @param late: transmit baseband blocks that were not ready in time.
+ */
+void usbTest_countM17Glitches(uint32_t underruns, uint32_t late);
 
 /**
  * End the test mode and restore the radio state before it is saved at

@@ -164,6 +164,13 @@ extern const struct Adc adc1;
 #define M17_TX_EQ_DEFAULT 1
 
 /*
+ * M17 also through the HR_C6000's own modem instead of the analog baseband
+ * paths. Test bench only: picked over USB ("ORTX-TEST m17chip"), analog after
+ * every power-on.
+ */
+#define CONFIG_M17_CHIP_MODEM
+
+/*
  * RX frequency correction per band (settings "rx_trim_vhf", "rx_trim_uhf"
  * over USB, Hz, default 0), and the CTCSS hold time over USB ("ctcss_hold",
  * ms). One RT3S had its NFM receive filter centred about 0.7 kHz above its

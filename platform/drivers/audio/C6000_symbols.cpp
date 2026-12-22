@@ -10,6 +10,7 @@
 #include <pthread.h>
 #include "interfaces/delays.h"
 #include "C6000_symbols.h"
+#include "core/usb_test.h"
 
 /*
  * Each timeslot interrupt starts a slot, during which the chip sends what the
@@ -95,6 +96,12 @@ void C6000symbols_task()
         pthread_mutex_unlock(&mutex);
         return;
     }
+
+    // A slot whose interrupt was served after the next one went out with stale
+    // or idle symbols
+#ifdef CONFIG_USB_TEST
+    usbTest_countM17Slots(1, (now - tsSeen) - 1);
+#endif
 
     slot += now - tsSeen;
     tsSeen = now;

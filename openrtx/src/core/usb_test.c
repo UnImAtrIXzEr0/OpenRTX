@@ -114,6 +114,24 @@ struct testReg {
 
 static int32_t rxTrimHz = 0;
 static int8_t m17TxEq = -1;
+
+/*
+ * M17 modem of the baseband chip: kept after the test mode, for transmissions
+ * with the PTT, until power-off. The factor scales the DMR modulation
+ * calibration, made for 1944 Hz, to the 2400 Hz of M17.
+ */
+#define M17_CHIP_DEV_DEFAULT 1235
+#define M17_CHIP_DEV_MIN 500
+#define M17_CHIP_DEV_MAX 1500
+
+static volatile bool m17Chip = false;
+static volatile uint16_t m17ChipDev = M17_CHIP_DEV_DEFAULT;
+
+// Counters since power-on, each written by a single thread
+static volatile uint32_t m17Slots = 0;
+static volatile uint32_t m17SlotsMissed = 0;
+static volatile uint32_t m17Underruns = 0;
+static volatile uint32_t m17Late = 0;
 static int8_t paDrive = -1;
 static int16_t apcCal = -1;
 static int16_t apcDac = -1;
@@ -528,6 +546,69 @@ static void cmdM17Eq(const char *arg, char *reply, size_t len)
     snprintf(reply, len, "OK m17eq %c", arg[0]);
 }
 
+#ifdef CONFIG_M17_CHIP_MODEM
+/*
+ * "m17chip <0|1>": M17 through the analog paths or the baseband chip's modem.
+ */
+static void cmdM17Chip(const char *arg, char *reply, size_t len)
+{
+    if ((strcmp(arg, "0") != 0) && (strcmp(arg, "1") != 0)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    if (txState != TX_IDLE) {
+        snprintf(reply, len, "ERR BUSY");
+        return;
+    }
+
+    m17Chip = (arg[0] == '1');
+    dirty = true;
+    snprintf(reply, len, "OK m17chip %c", arg[0]);
+}
+
+/*
+ * "m17dev <500..1500>": deviation of the chip's modem, in thousandths of the
+ * DMR calibration.
+ */
+static void cmdM17Dev(const char *arg, char *reply, size_t len)
+{
+    char *end;
+    long val = strtol(arg, &end, 10);
+    if ((end == arg) || (*end != '\0') || (val < M17_CHIP_DEV_MIN)
+        || (val > M17_CHIP_DEV_MAX)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    m17ChipDev = (uint16_t)val;
+    dirty = true;
+    snprintf(reply, len, "OK m17dev %ld", val);
+}
+#endif
+
+bool usbTest_m17Chip()
+{
+    return m17Chip;
+}
+
+uint16_t usbTest_m17ChipDev()
+{
+    return m17ChipDev;
+}
+
+void usbTest_countM17Slots(uint32_t served, uint32_t missed)
+{
+    m17Slots = m17Slots + served;
+    m17SlotsMissed = m17SlotsMissed + missed;
+}
+
+void usbTest_countM17Glitches(uint32_t underruns, uint32_t late)
+{
+    m17Underruns = m17Underruns + underruns;
+    m17Late = m17Late + late;
+}
+
 /*
  * "reg <addr> <value>" (hex, lower case), "reg clear": raw value of an
  * AT1846S filter register while receiving or of a gain register while
@@ -717,6 +798,18 @@ void usbTest_command(const char *arg, char *reply, size_t len)
         cmdPaRaw(arg + 4, 2, reply, len);
     } else if (strncmp(arg, "m17eq ", 6) == 0) {
         cmdM17Eq(arg + 6, reply, len);
+#ifdef CONFIG_M17_CHIP_MODEM
+    } else if (strncmp(arg, "m17chip ", 8) == 0) {
+        cmdM17Chip(arg + 8, reply, len);
+    } else if (strncmp(arg, "m17dev ", 7) == 0) {
+        cmdM17Dev(arg + 7, reply, len);
+#endif
+    } else if (strcmp(arg, "m17stat") == 0) {
+        snprintf(reply, len,
+                 "OK m17stat chip=%d slots=%lu miss=%lu late=%lu und=%lu",
+                 m17Chip ? 1 : 0, (unsigned long)m17Slots,
+                 (unsigned long)m17SlotsMissed, (unsigned long)m17Late,
+                 (unsigned long)m17Underruns);
     } else if (strncmp(arg, "reg ", 4) == 0) {
         cmdReg(arg + 4, reply, len);
     } else if (strncmp(arg, "sig ", 4) == 0) {
