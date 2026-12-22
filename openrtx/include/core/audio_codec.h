@@ -134,6 +134,16 @@ uint32_t codec_encodedFrames();
 uint32_t codec_clippedFrames();
 
 /**
+ * Get the number of encoded frames whose mic audio was strongly overdriven,
+ * since the codec was last started: at least one sample reached twice full
+ * scale (+6 dBFS) after the mic gain, before the soft limiter. Normal loud
+ * speech that the limiter only shapes does not count.
+ *
+ * @return number of overdriven frames.
+ */
+uint32_t codec_overdrivenFrames();
+
+/**
  * Mic level of the last encoded 20 ms frame, after gain: the peak in dB
  * relative to full scale (0 = clipping), 0 to -90. Reads -90 when the
  * encoder is not running.

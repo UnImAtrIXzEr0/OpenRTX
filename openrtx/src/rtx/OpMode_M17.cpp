@@ -185,7 +185,7 @@ OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     extendedCall(false), rxFrameSeen(false), streamEnded(false),
     lastRxType(FrameType::UNKNOWN), invertTxPhase(false), invertRxPhase(false),
-    txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txClipTicks(0),
+    txLateBlocks(0), txDroppedFrames(0), txOverdrivenFrames(0), txClipTicks(0),
     rxUnderruns(0), rxDroppedFrames(0), rxGlitchTicks(0), currRxPkt(nullptr),
     currTxPkt(nullptr), csmaStart(0), csmaSlot(0), csmaRand(0x4D3137)
 {
@@ -329,8 +329,9 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
         }
 
         case TX:
-            // Green and red (mixed colour) for about one second after the
-            // mic audio clipped, see txState(); red alone otherwise.
+            // Yellow (green and red) for about one second after the mic was
+            // strongly overdriven, see txState(); red alone otherwise, also
+            // for loud speech that the soft limiter only shapes.
             if (txClipTicks > 0) {
                 platform_ledOn(GREEN);
                 platform_ledOn(RED);
@@ -813,7 +814,7 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         // the 200ms of preamble and LSF, but those frames never reach the air
         txLateBlocks = modulator.lateBlocks();
         txDroppedFrames = codec_droppedFrames();
-        txClippedFrames = codec_clippedFrames();
+        txOverdrivenFrames = codec_overdrivenFrames();
         txClipTicks = 0;
     }
     payload_t dataFrame;
@@ -869,10 +870,10 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     encoder.encodeStreamFrame(dataFrame, m17Frame, lastFrame);
     modulator.sendFrame(m17Frame);
 
-    // Signal mic clipping on the LED
-    uint32_t clipped = codec_clippedFrames();
-    if (clipped != txClippedFrames) {
-        txClippedFrames = clipped;
+    // Signal strong mic overdrive on the LED
+    uint32_t overdriven = codec_overdrivenFrames();
+    if (overdriven != txOverdrivenFrames) {
+        txOverdrivenFrames = overdriven;
         txClipTicks = 25;
     }
 
