@@ -11,6 +11,7 @@
 #include "calibration/calibInfo_MDx.h"
 #include "hwconfig.h"
 #include <algorithm>
+#include <cmath>
 #include "core/utils.h"
 #include "radioUtils.h"
 #include "drivers/baseband/HR_C6000.h"
@@ -486,6 +487,16 @@ void radio_enableTx()
     // so the loop is kept at the 1W point and the drive level of the AT1846S
     // (reg 0x0A[14:11], 15 = default) is reduced instead. With drive 9 or
     // more the loop still reaches 1W.
+    //
+    // On 2m (measured 144.85-145.75MHz with a tinySA) the PA drive has no
+    // effect: the loop reaches the 1W point at every drive level. The lowest
+    // set point on the calibration line (power 0) gives about 0.28W. Below
+    // that the APC DAC is set lower than the calibration line, by the steps
+    // (12 bit) in vhfLowPoints: the PA starts at about 540 steps below, 100mW
+    // were 160 steps below, 200mW 56 steps below. Measured on a single RT3S;
+    // the output there moved up to 2dB with battery and temperature, so 100mW
+    // is about 65 to 160mW. The offset to the radio's own calibration line
+    // should fit other units better than a fixed DAC value.
     struct PwrPoint { float out; float cal; };
     static constexpr PwrPoint apcPoints[] =
     {
@@ -496,6 +507,26 @@ void radio_enableTx()
         {4.73f, 5.000f}
     };
 
+    static constexpr PwrPoint apcPointsVhf[] =
+    {
+        {0.28f, 0.000f},
+        {0.36f, 0.150f},
+        {0.45f, 0.300f},
+        {0.56f, 0.500f},
+        {0.89f, 1.000f},
+        {2.77f, 2.849f},
+        {4.73f, 5.000f}
+    };
+
+    struct DacPoint { float out; float steps; };
+    static constexpr DacPoint vhfLowPoints[] =
+    {
+        {0.045f, 256.0f},
+        {0.100f, 160.0f},
+        {0.200f,  56.0f},
+        {0.280f,   0.0f}
+    };
+
     struct DrvPoint { float out; float drive; };
     static constexpr DrvPoint drvPoints[] =
     {
@@ -504,14 +535,41 @@ void radio_enableTx()
         {0.20f, 6.0f}
     };
 
-    constexpr size_t numApc = sizeof(apcPoints) / sizeof(apcPoints[0]);
     constexpr size_t numDrv = sizeof(drvPoints) / sizeof(drvPoints[0]);
+
+    const bool      vhf  = (config->txFrequency < 300000000);
+    const PwrPoint* apcP = vhf ? apcPointsVhf : apcPoints;
+    const size_t numApc  = vhf ? (sizeof(apcPointsVhf) / sizeof(apcPointsVhf[0]))
+                               : (sizeof(apcPoints) / sizeof(apcPoints[0]));
 
     float   reqPower = static_cast < float >(config->txPower) / 1000.0f;
     float   power    = 1.0f;
+    float   dacBelow = 0.0f;    // 12 bit DAC steps below the calibration line
     uint8_t paDrive  = 15;
 
-    if(reqPower < apcPoints[0].out)
+    if(vhf && (reqPower < apcP[0].out))
+    {
+        // Below the calibration line on 2m, see above. Interpolated in dB.
+        constexpr size_t numLow = sizeof(vhfLowPoints) / sizeof(vhfLowPoints[0]);
+        power    = apcP[0].cal;
+        dacBelow = vhfLowPoints[0].steps;
+        for(size_t i = 1; i < numLow; i++)
+        {
+            if(reqPower <= vhfLowPoints[i].out)
+            {
+                const DacPoint& lo = vhfLowPoints[i - 1];
+                const DacPoint& hi = vhfLowPoints[i];
+                if(reqPower > lo.out)
+                {
+                    float pos = std::log10(reqPower / lo.out)
+                              / std::log10(hi.out / lo.out);
+                    dacBelow  = lo.steps + (hi.steps - lo.steps) * pos;
+                }
+                break;
+            }
+        }
+    }
+    else if(reqPower < apcP[0].out)
     {
         float drive = drvPoints[numDrv - 1].drive;
         if(reqPower <= drvPoints[0].out)
@@ -535,13 +593,13 @@ void radio_enableTx()
     }
     else
     {
-        power = apcPoints[numApc - 1].cal;
+        power = apcP[numApc - 1].cal;
         for(size_t i = 1; i < numApc; i++)
         {
-            if(reqPower <= apcPoints[i].out)
+            if(reqPower <= apcP[i].out)
             {
-                const PwrPoint& lo = apcPoints[i - 1];
-                const PwrPoint& hi = apcPoints[i];
+                const PwrPoint& lo = apcP[i - 1];
+                const PwrPoint& hi = apcP[i];
                 power = lo.cal + (hi.cal - lo.cal)
                       * (reqPower - lo.out) / (hi.out - lo.out);
                 break;
@@ -559,7 +617,10 @@ void radio_enableTx()
     if(testDrive >= 0)
         paDrive = static_cast< uint8_t >(testDrive);
     if(testApc >= 0)
-        power = std::min(static_cast< float >(testApc) / 1000.0f, 1.0f);
+    {
+        power    = std::min(static_cast< float >(testApc) / 1000.0f, 1.0f);
+        dacBelow = 0.0f;
+    }
     #endif
 
     at1846s.setPaDrive(paDrive);
@@ -572,7 +633,8 @@ void radio_enableTx()
     // Use the full 12 bit DAC resolution instead of truncating the set point
     // to 8 bit: near the bottom of the range one 8 bit step is worth tens of
     // mW of output power.
-    uint16_t dacVal = static_cast< uint16_t >(apc * 256.0f) & 0xFFF0;
+    float    dacF   = std::max(apc * 256.0f - dacBelow * 16.0f, 0.0f);
+    uint16_t dacVal = static_cast< uint16_t >(dacF) & 0xFFF0;
 
     #ifdef CONFIG_USB_TEST
     // Test bench: raw DAC value below the calibration line, never above the
