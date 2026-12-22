@@ -116,6 +116,7 @@ static int32_t rxTrimHz = 0;
 static int8_t m17TxEq = -1;
 static int8_t paDrive = -1;
 static int16_t apcCal = -1;
+static int16_t apcDac = -1;
 static struct testReg regs[TEST_REG_MAX];
 static uint8_t regCount = 0;
 
@@ -276,6 +277,7 @@ static void endTest(const enum stopReason reason)
     m17TxEq = -1;
     paDrive = -1;
     apcCal = -1;
+    apcDac = -1;
     if (testState == TEST_STATE_ON)
         restore = true;
 
@@ -463,15 +465,18 @@ static void cmdRxTrim(const char *arg, char *reply, size_t len)
 }
 
 /*
- * "drive <0..15|off>": AT1846S PA drive (0x0A[14:11]) and "apc <0..1000|off>":
+ * "drive <0..15|off>": AT1846S PA drive (0x0A[14:11]), "apc <0..1000|off>":
  * APC set point on the factory calibration line in mW, 1000 = the 1 W point
- * at most, both instead of the power table from the next transmission. Above
- * the 1 W point never: the 1 W limit of the test mode stays.
+ * at most, and "dac <0..4095|off>": raw 12 bit APC DAC value, limited to the
+ * 1 W point too, all instead of the power table from the next transmission.
+ * Above the 1 W point never: the 1 W limit of the test mode stays.
  */
-static void cmdPaRaw(const char *arg, bool drive, char *reply, size_t len)
+static void cmdPaRaw(const char *arg, int which, char *reply, size_t len)
 {
-    const char *name = drive ? "drive" : "apc";
-    long max = drive ? 15 : 1000;
+    static const char *const names[] = { "drive", "apc", "dac" };
+    static const long maxVal[] = { 15, 1000, 4095 };
+    const char *name = names[which];
+    long max = maxVal[which];
     long v = -1;
 
     if (strcmp(arg, "off") != 0) {
@@ -483,10 +488,12 @@ static void cmdPaRaw(const char *arg, bool drive, char *reply, size_t len)
         }
     }
 
-    if (drive)
+    if (which == 0)
         paDrive = (int8_t)v;
-    else
+    else if (which == 1)
         apcCal = (int16_t)v;
+    else
+        apcDac = (int16_t)v;
 
     dirty = true;
     if (v < 0)
@@ -495,12 +502,13 @@ static void cmdPaRaw(const char *arg, bool drive, char *reply, size_t len)
         snprintf(reply, len, "OK %s %ld", name, v);
 }
 
-void usbTest_paRaw(int8_t *drive, int16_t *apc)
+void usbTest_paRaw(int8_t *drive, int16_t *apc, int16_t *dac)
 {
     pthread_mutex_lock(&testMutex);
     bool on = (testState == TEST_STATE_ON);
     *drive = on ? paDrive : -1;
     *apc = on ? apcCal : -1;
+    *dac = on ? apcDac : -1;
     pthread_mutex_unlock(&testMutex);
 }
 
@@ -702,9 +710,11 @@ void usbTest_command(const char *arg, char *reply, size_t len)
     } else if (strncmp(arg, "rxtrim ", 7) == 0) {
         cmdRxTrim(arg + 7, reply, len);
     } else if (strncmp(arg, "drive ", 6) == 0) {
-        cmdPaRaw(arg + 6, true, reply, len);
+        cmdPaRaw(arg + 6, 0, reply, len);
     } else if (strncmp(arg, "apc ", 4) == 0) {
-        cmdPaRaw(arg + 4, false, reply, len);
+        cmdPaRaw(arg + 4, 1, reply, len);
+    } else if (strncmp(arg, "dac ", 4) == 0) {
+        cmdPaRaw(arg + 4, 2, reply, len);
     } else if (strncmp(arg, "m17eq ", 6) == 0) {
         cmdM17Eq(arg + 6, reply, len);
     } else if (strncmp(arg, "reg ", 4) == 0) {
@@ -1001,7 +1011,7 @@ size_t usbTest_statFields(char *buf, size_t len)
                      " tctcss=%u rctcss=%u txleft_ms=%lu stop=%s mic_pk=%d"
                      " last_mic_pk=%d last_ms=%lu last_frames=%lu"
                      " last_clip=%lu rxtrim=%ld regs=%u m17eq=%d"
-                     " drive=%d apc=%d",
+                     " drive=%d apc=%d dac=%d",
                      testVal, (unsigned long)values.freq,
                      modeName(values.mode, values.bandwidth),
                      (unsigned long)values.power, signalName(signal),
@@ -1012,7 +1022,7 @@ size_t usbTest_statFields(char *buf, size_t len)
                      (unsigned long)lastTx.frames,
                      (unsigned long)lastTx.clipped, (long)rxTrimHz,
                      (unsigned)regCount, (int)m17TxEq, (int)paDrive,
-                     (int)apcCal);
+                     (int)apcCal, (int)apcDac);
     micPeak = -90;
 
     pthread_mutex_unlock(&testMutex);
