@@ -169,9 +169,9 @@ OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     extendedCall(false), rxFrameSeen(false), streamEnded(false),
     lastRxType(FrameType::UNKNOWN), invertTxPhase(false), invertRxPhase(false),
-    txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txClipTicks(0),
-    rxUnderruns(0), rxDroppedFrames(0), rxGlitchTicks(0), currRxPkt(nullptr),
-    currTxPkt(nullptr), csmaStart(0), csmaSlot(0), csmaRand(0x4D3137)
+    txLateBlocks(0), txDroppedFrames(0), rxUnderruns(0), rxDroppedFrames(0),
+    rxGlitchTicks(0), currRxPkt(nullptr), currTxPkt(nullptr), csmaStart(0),
+    csmaSlot(0), csmaRand(0x4D3137)
 {
 }
 
@@ -296,18 +296,9 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
         }
 
         case TX:
-            // Green and red (mixed colour) for about one second after the
-            // mic audio clipped, see txState(); red alone otherwise.
-            if (txClipTicks > 0) {
-                platform_ledOn(GREEN);
-                platform_ledOn(RED);
-            } else {
-                platform_ledOff(GREEN);
-                platform_ledOn(RED);
-            }
-
-            if (txClipTicks > 0)
-                txClipTicks--;
+            // Red only: no green while transmitting
+            platform_ledOff(GREEN);
+            platform_ledOn(RED);
             break;
 
         default:
@@ -775,8 +766,6 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         // the 200ms of preamble and LSF, but those frames never reach the air
         txLateBlocks = modulator.lateBlocks();
         txDroppedFrames = codec_droppedFrames();
-        txClippedFrames = codec_clippedFrames();
-        txClipTicks = 0;
     }
     payload_t dataFrame;
     bool lastFrame = false;
@@ -827,13 +816,6 @@ void OpMode_M17::txState(rtxStatus_t *const status)
 
     encoder.encodeStreamFrame(dataFrame, m17Frame, lastFrame);
     modulator.sendFrame(m17Frame);
-
-    // Signal mic clipping on the LED
-    uint32_t clipped = codec_clippedFrames();
-    if (clipped != txClippedFrames) {
-        txClippedFrames = clipped;
-        txClipTicks = 25;
-    }
 
     // After encoding a stream frame the encoder advances its LICH counter.
     // When it wraps back to zero a new superframe begins and the encoder
