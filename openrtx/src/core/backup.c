@@ -631,6 +631,13 @@ static const struct usbSetting usbSettings[] =
     { "rx_trim_vhf",   US_INT,  -RX_TRIM_MAX_HZ, RX_TRIM_MAX_HZ },
     { "rx_trim_uhf",   US_INT,  -RX_TRIM_MAX_HZ, RX_TRIM_MAX_HZ },
 #endif
+#ifdef CONFIG_M17_CHIP_MODEM
+// Index 42 follows "rx_trim_uhf"
+#ifndef CONFIG_RX_TRIM
+#error "CONFIG_M17_CHIP_MODEM needs CONFIG_RX_TRIM for the USB setting indices"
+#endif
+    { "m17_chip",      US_INT,  0,   1 },
+#endif
 };
 
 #define USB_SETTING_META 20
@@ -692,6 +699,9 @@ static int usbSettingGet(size_t idx, const struct settings *s)
         case 40: return s->rxTrimVhf;
         case 41: return s->rxTrimUhf;
 #endif
+#ifdef CONFIG_M17_CHIP_MODEM
+        case 42: return s->m17ChipModem;
+#endif
         default: return 0;
     }
 }
@@ -750,6 +760,9 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
         case 39: s->ctcssHoldMs     = v; break;
         case 40: s->rxTrimVhf       = v; break;
         case 41: s->rxTrimUhf       = v; break;
+#endif
+#ifdef CONFIG_M17_CHIP_MODEM
+        case 42: s->m17ChipModem    = v; break;
 #endif
         default: break;
     }

@@ -208,7 +208,8 @@ struct settings
     uint8_t  fmAgcLevel      : 3,  ///< FM mic AGC target, HR_C6000 0xC3 = 2 * (value + 1)
              ctcssTail       : 2,  ///< CTCSS tail elimination, see enum ctcssTail
              batteryPercent  : 1,  ///< With showBatteryIcon: percentage inside the icon
-             _reserved4      : 2;  ///< Reserved for future use, keep set to 0
+             m17ChipModem    : 1,  ///< M17 by the baseband chip's modem (USB setting)
+             _reserved4      : 1;  ///< Reserved for future use, keep set to 0
     int8_t   m17DcTrim;            ///< M17 TX carrier correction, 10 Hz steps
     int16_t  refTrim;              ///< Reference oscillator correction, bias steps
     uint8_t  m17MicGainDb;         ///< M17 mic gain in dB up to 42, 0 = m17MicDb
@@ -272,6 +273,7 @@ static const struct settings default_settings =
     3,                            // FM mic AGC target: HR_C6000 default 0x08
     CTCSS_TAIL_OFF,               // No CTCSS tail elimination
     0,                            // Battery: no percentage next to the icon
+    0,                            // M17 through the analog baseband paths
     0,                            // not used
 #ifdef CONFIG_M17_DC_TRIM
     M17_DC_TRIM_DEFAULT,          // M17 TX carrier correction, see hwconfig.h
