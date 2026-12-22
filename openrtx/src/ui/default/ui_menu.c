@@ -1013,33 +1013,40 @@ int _ui_getInfoValueName(char *buf, uint8_t max_len, uint8_t index)
         case 0: // Git Version
             sniprintf(buf, max_len, "%s", GIT_VERSION);
             break;
-        case 1: // Time of the built commit, German local time
+        case 1: // Commit, 8 characters
+            #ifdef GIT_COMMIT
+            sniprintf(buf, max_len, "%s", GIT_COMMIT);
+            #else
+            sniprintf(buf, max_len, "-");
+            #endif
+            break;
+        case 2: // Time of the built commit, German local time
             #ifdef BUILD_TIME
             sniprintf(buf, max_len, "%s", BUILD_TIME);
             #else
             sniprintf(buf, max_len, "-");
             #endif
             break;
-        case 2: // Heap usage
+        case 3: // Heap usage
             sniprintf(buf, max_len, "%dB", getHeapSize() - getCurrentFreeHeap());
             break;
-        case 3: // Band
+        case 4: // Band
             sniprintf(buf, max_len, "%s %s", hwinfo->vhf_band ? currentLanguage->VHF : "", hwinfo->uhf_band ? currentLanguage->UHF : "");
             break;
-        case 4: // VHF
+        case 5: // VHF
             sniprintf(buf, max_len, "%d - %d", hwinfo->vhf_minFreq, hwinfo->vhf_maxFreq);
             break;
-        case 5: // UHF
+        case 6: // UHF
             sniprintf(buf, max_len, "%d - %d", hwinfo->uhf_minFreq, hwinfo->uhf_maxFreq);
             break;
-        case 6: // LCD Type
+        case 7: // LCD Type
             sniprintf(buf, max_len, "%d", hwinfo->hw_version);
             break;
         #ifdef PLATFORM_TTWRPLUS
-        case 7: // Radio model
+        case 8: // Radio model
             strncpy(buf, sa8x8_getModel(), max_len);
             break;
-        case 8: // Radio firmware version
+        case 9: // Radio firmware version
         {
             // Get FW version string, skip the first nine chars ("sa8x8-fw/")
             uint8_t major, minor, patch, release;
