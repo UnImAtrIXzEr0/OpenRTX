@@ -18,6 +18,9 @@
 #include "drivers/baseband/AT1846S.h"
 #include "core/state.h"
 #include "core/usb_test.h"
+#ifdef CONFIG_M17_CHIP_MODEM
+#include "drivers/audio/C6000_modem.h"
+#endif
 
 
 static const rtxStatus_t *config;                // Pointer to data structure with radio configuration
@@ -255,6 +258,10 @@ static int16_t m17CarrierTrim(const rtxStatus_t *config)
 {
 #ifdef CONFIG_M17_DC_TRIM
     if(config->opMode != OPMODE_M17)
+        return 0;
+
+    // The offset comes from the line input, which the chip's modem skips
+    if(config->m17Chip)
         return 0;
 
     int32_t hz = static_cast< int32_t >(state.settings.m17DcTrim) * 10;
@@ -689,7 +696,10 @@ void radio_enableTx()
 
         case OPMODE_M17:
             fmMicAgc(false);
-            C6000.startAnalogTx(TxAudioSource::LINE_IN, FmConfig::BW_25kHz);
+            // Baseband from the PWM, unless the chip's own modem sends M17
+            if(config->m17Chip == false)
+                C6000.startAnalogTx(TxAudioSource::LINE_IN,
+                                    FmConfig::BW_25kHz);
             break;
 
         default:
@@ -838,6 +848,19 @@ void radio_updateConfiguration()
     // HR_C6000 modulation amplitude
     uint8_t Q = interpCalParameter(config->txFrequency, txCalPoints, qRangeCal,
                                                                      calPoints);
+
+    #ifdef CONFIG_M17_CHIP_MODEM
+    // The chip's modem sends M17 symbols as DMR ones: scale the DMR
+    // calibration from DMR's outer deviation (1944 Hz) to M17's (2400 Hz)
+    bool chip = (config->opMode == OPMODE_M17) && config->m17Chip;
+    if(chip)
+    {
+        uint32_t scaled = (Q * usbTest_m17ChipDev() + 500) / 1000;
+        Q = std::min< uint32_t >(scaled, UINT8_MAX);
+    }
+    C6000modem_useChip(chip);
+    #endif
+
     C6000.setModAmplitude(0, Q);
 
     // Set bandwidth, only for analog FM mode

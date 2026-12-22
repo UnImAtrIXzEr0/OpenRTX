@@ -253,6 +253,20 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
     invertRxPhase = true;
 #endif
 
+    // A modem change takes effect at once: receive again from the new source
+    if (status->m17Chip != chipModem) {
+        chipModem = status->m17Chip;
+        if (status->opStatus == RX) {
+            demodulator.stopBasebandSampling();
+            codec_stop(rxAudioPath);
+            audioPath_release(rxAudioPath);
+            rxClearTransmission(status);
+            locked = false;
+            startRx = true;
+            status->opStatus = OFF;
+        }
+    }
+
     // Main FSM logic
     switch (status->opStatus) {
         case OFF:
@@ -291,6 +305,9 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
             }
 
             if ((underruns != rxUnderruns) || (dropped != rxDroppedFrames)) {
+#ifdef CONFIG_USB_TEST
+                usbTest_countM17Glitches(underruns - rxUnderruns, 0);
+#endif
                 rxUnderruns = underruns;
                 rxDroppedFrames = dropped;
                 rxGlitchTicks = 25;
@@ -769,7 +786,10 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         bertSequence.reset();
         bool bert = (txTest == TEST_M17_BERT);
 
-        modulator.invertPhase(invertTxPhase);
+        // The baseband chip takes symbols, and its own mapping is the right
+        // phase: the inversion is for the analog path
+        modulator.outputSymbols(status->m17Chip);
+        modulator.invertPhase(invertTxPhase && (status->m17Chip == false));
         modulator.setTxEq(txEqEnabled());
         modulator.start();
         radio_enableTx();
@@ -809,6 +829,9 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         lastFrame = true;
         startRx = true;
         status->opStatus = OFF;
+#ifdef CONFIG_USB_TEST
+        usbTest_countM17Glitches(0, modulator.lateBlocks() - txLateBlocks);
+#endif
     }
 
     if (txTestIsTone()) {
@@ -959,7 +982,10 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
         encoder.encodeLsf(lsf, m17Frame);
 
         // Baseband output first, as for voice: see txState()
-        modulator.invertPhase(invertTxPhase);
+        // The baseband chip takes symbols, and its own mapping is the right
+        // phase: the inversion is for the analog path
+        modulator.outputSymbols(status->m17Chip);
+        modulator.invertPhase(invertTxPhase && (status->m17Chip == false));
         modulator.setTxEq(txEqEnabled());
         modulator.start();
         radio_enableTx();

@@ -555,6 +555,20 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
     REQUIRE(usbTest_m17TxEq() == 0);
     REQUIRE(stat().find(" m17eq=0") != std::string::npos);
 
+    REQUIRE(usbTest_m17Chip() == false);
+    REQUIRE(usbTest_m17ChipDev() == 1235);
+    REQUIRE(cmd("m17chip 2") == "ERR VALUE");
+    REQUIRE(cmd("m17chip 1") == "OK m17chip 1");
+    REQUIRE(usbTest_m17Chip());
+    REQUIRE(cmd("m17dev 499") == "ERR VALUE");
+    REQUIRE(cmd("m17dev 1501") == "ERR VALUE");
+    REQUIRE(cmd("m17dev 1210") == "OK m17dev 1210");
+    REQUIRE(usbTest_m17ChipDev() == 1210);
+    usbTest_countM17Slots(1, 0);
+    usbTest_countM17Slots(1, 2);
+    usbTest_countM17Glitches(3, 4);
+    REQUIRE(cmd("m17stat") == "OK m17stat chip=1 slots=2 miss=2 late=4 und=3");
+
     int8_t drive;
     int16_t apc;
     int16_t dac;
@@ -583,6 +597,9 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
     REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n) == false);
     REQUIRE(trim == 0);
     REQUIRE(usbTest_m17TxEq() == -1);
+    // but the modem, for transmissions with the PTT
+    REQUIRE(usbTest_m17Chip());
+    REQUIRE(usbTest_m17ChipDev() == 1210);
     usbTest_paRaw(&drive, &apc, &dac);
     REQUIRE(apc == -1);
     REQUIRE(dac == -1);

@@ -1395,7 +1395,7 @@ static void usbHandleCommand(const char *cmd)
         while (*arg == ' ')
             arg++;
 
-        char reply[64];
+        char reply[96];
         usbTest_command(arg, reply, sizeof(reply));
         usbReply(reply);
         return;

@@ -44,7 +44,7 @@ static constexpr std::array<float, 36> TAPS = {
 static HR_C6000 *c6000;
 static volatile uint32_t sysCount; // System interrupts
 static uint32_t sysSeen;
-static Fir<std::tuple_size<decltype(TAPS)>::value> interp(TAPS);
+static Fir<float, std::tuple_size<decltype(TAPS)>::value> interp(TAPS);
 static std::unique_ptr<int16_t[]> carry; // Carried samples, then one copy
 static size_t carried;
 static uint8_t readyHalf;
