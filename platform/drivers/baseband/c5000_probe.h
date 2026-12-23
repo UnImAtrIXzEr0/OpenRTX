@@ -37,7 +37,8 @@ extern "C" {
  *   pins                       level changes within 100 ms of the interrupt and
  *                              I2S lines between chip and MCU, also while
  *                              transmitting
- *   state                      transmission lock and radio status
+ *   state                      transmission lock, radio status, free heap now and
+ *                              at its lowest
  *
  * Page, address and value are hexadecimal in lower case (an upper case C would
  * start an XMODEM transfer), the length is decimal, at most 64.

@@ -20,6 +20,7 @@
 #include "drivers/audio/stm32_adc.h"
 #include "drivers/audio/rx_pair_MD3x0.h"
 #include "rtx/rtx.h"
+#include "core/memory_profiling.h"
 #include "hwconfig.h"
 #include "c5000_probe.h"
 
@@ -407,10 +408,12 @@ void c5000Probe_command(const char *arg)
         cmdPins();
     } else if (strcmp(arg, "state") == 0) {
         const rtxStatus_t *status = rtx_getStatus();
-        char line[48];
-        snprintf(line, sizeof(line), "OK state txlock=%d mode=%u op=%u",
+        char line[80];
+        snprintf(line, sizeof(line),
+                 "OK state txlock=%d mode=%u op=%u heap=%u min=%u",
                  txLocked ? 1 : 0, (unsigned)status->opMode,
-                 (unsigned)status->opStatus);
+                 (unsigned)status->opStatus, getCurrentFreeHeap(),
+                 getAbsoluteFreeHeap());
         reply(line);
     } else {
         reply("ERR SYNTAX");
