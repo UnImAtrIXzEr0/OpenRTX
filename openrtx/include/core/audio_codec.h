@@ -78,6 +78,15 @@ void codec_setMicConfig(const int8_t gainDb, const bool filter,
                         const int8_t bassDb, const int8_t trebleDb);
 
 /**
+ * Tell how much louder the samples of the current mic source are than those
+ * the mic gain is meant for. The gain is lowered by it, from the next 20 ms
+ * frame on.
+ *
+ * @param levelDb: level difference in dB, 0 for the platform's normal source.
+ */
+void codec_setMicSourceLevel(const int8_t levelDb);
+
+/**
  * Set the processing of decoded speech started with rxConfig = true:
  * equalizer, then level. Takes effect from the next 20 ms frame.
  *

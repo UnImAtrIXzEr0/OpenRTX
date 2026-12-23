@@ -78,7 +78,14 @@ static void ui_drawCustomAbout(ui_state_t *ui_state)
     if (has_version)
         gfx_print(version_pos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
                   "%s (%s)", FORK_VERSION, GIT_SHA);
-    gfx_print(repo_pos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, grey, ABOUT_REPO);
+#ifdef CONFIG_M17_CHIP_MIC
+    if (ui_state->about_mic_shown)
+        gfx_print(repo_pos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, yellow_fab413,
+                  "M17 mic: %s",
+                  last_state.settings.m17AdcMic ? "ADC (mod)" : "HR_C6000");
+    else
+#endif
+        gfx_print(repo_pos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, grey, ABOUT_REPO);
 
     uint8_t total = ABOUT_FORK_LINES + author_num;
     uint8_t in_screen = (CONFIG_SCREEN_HEIGHT - 1 - list_y) / layout.menu_h + 1;
