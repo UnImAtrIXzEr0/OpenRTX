@@ -142,6 +142,7 @@ static volatile int8_t m17ChipMic = -1;
 static int16_t micRec[MIC_REC_SAMPLES];
 static volatile bool micRecArmed = false;
 static volatile size_t micRecCount = 0; ///< Samples seen, also the skipped
+static volatile size_t micRecSkip = MIC_REC_SKIP;
 
 // Counters since power-on, each written by a single thread
 static volatile uint32_t m17Slots = 0;
@@ -630,11 +631,11 @@ static void cmdM17Mic(const char *arg, char *reply, size_t len)
 static size_t micRecorded()
 {
     size_t count = micRecCount;
-    return (count > MIC_REC_SKIP) ? (count - MIC_REC_SKIP) : 0;
+    return (count > micRecSkip) ? (count - micRecSkip) : 0;
 }
 
 /*
- * "micrec <0|1>", "micrec state": see usbTest_micSample().
+ * "micrec <0|1|2>", "micrec state": see usbTest_micSample().
  */
 static void cmdMicRec(const char *arg, char *reply, size_t len)
 {
@@ -643,7 +644,7 @@ static void cmdMicRec(const char *arg, char *reply, size_t len)
         return;
     }
 
-    if ((strcmp(arg, "0") != 0) && (strcmp(arg, "1") != 0)) {
+    if ((arg[0] < '0') || (arg[0] > '2') || (arg[1] != '\0')) {
         snprintf(reply, len, "ERR VALUE");
         return;
     }
@@ -655,7 +656,8 @@ static void cmdMicRec(const char *arg, char *reply, size_t len)
 
     micRecArmed = false;
     micRecCount = 0;
-    micRecArmed = (arg[0] == '1');
+    micRecSkip = (arg[0] == '2') ? 0 : MIC_REC_SKIP;
+    micRecArmed = (arg[0] != '0');
 
     snprintf(reply, len, "OK micrec %c", arg[0]);
 }
@@ -689,11 +691,11 @@ void usbTest_micSample(const int16_t sample)
         return;
 
     size_t count = micRecCount;
-    if (count >= MIC_REC_SKIP)
-        micRec[count - MIC_REC_SKIP] = sample;
+    if (count >= micRecSkip)
+        micRec[count - micRecSkip] = sample;
 
     micRecCount = count + 1;
-    if (count + 1 == MIC_REC_SKIP + MIC_REC_SAMPLES)
+    if (count + 1 == micRecSkip + MIC_REC_SAMPLES)
         micRecArmed = false;
 }
 

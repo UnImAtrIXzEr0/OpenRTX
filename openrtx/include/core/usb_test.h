@@ -56,7 +56,7 @@ extern "C" {
  *   power <mW> | ctcss <0 or Hz * 10> | rxctcss <0 or Hz * 10> |
  *   rxtrim <Hz> | reg <addr hex> <value hex> | reg clear | m17eq 0|1 |
  *   m17chip 0|1 | m17mic 0|1 | m17dev <500..1500> | m17stat |
- *   micrec 0|1 | micrec state | micpcm <first sample> |
+ *   micrec 0|1|2 | micrec state | micpcm <first sample> |
  *   sig <name> | tx <s>
  * ("ctcss" is the TX tone, "rxctcss" the tone squelch of the receiver)
  * with the signal names off, fm_1k, fm_2tone, fm_carrier, m17_cal, m17_mute,
@@ -213,9 +213,9 @@ void usbTest_countM17MicLost();
 /**
  * Record the microphone for the test bench: "micrec 1" arms the recording of
  * MIC_REC_SAMPLES samples at 8 kHz of the next voice transmission, from
- * MIC_REC_SKIP samples after its start. "micrec state" replies with the number
- * of samples recorded, "micpcm" reads 32 of them as hex, and "micrec 0" frees
- * the memory.
+ * MIC_REC_SKIP samples after its start, "micrec 2" from its start. "micrec
+ * state" replies with the number of samples recorded, "micpcm" reads 32 of them
+ * as hex, and "micrec 0" discards them.
  *
  * Called by the codec thread for each sample, as it comes from the microphone
  * path, before DC removal, filters and gain.

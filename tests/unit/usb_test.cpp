@@ -634,7 +634,8 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
 TEST_CASE("Microphone recording", "[usbtest]")
 {
     startOn();
-    REQUIRE(cmd("micrec 2") == "ERR VALUE");
+    REQUIRE(cmd("micrec 3") == "ERR VALUE");
+    REQUIRE(cmd("micrec 11") == "ERR VALUE");
     REQUIRE(cmd("micpcm 0") == "ERR VALUE");
 
     // Nothing is recorded, nor written, before it is armed
@@ -660,6 +661,14 @@ TEST_CASE("Microphone recording", "[usbtest]")
     REQUIRE(line.size() == 15 + 10 * 4);
     REQUIRE(cmd("micpcm 8000") == "ERR VALUE");
     REQUIRE(cmd("micpcm x") == "ERR VALUE");
+
+    // Or from the start of the transmission
+    REQUIRE(cmd("micrec 2") == "OK micrec 2");
+    for (int i = 0; i < 9000; i++)
+        usbTest_micSample((int16_t)i);
+
+    REQUIRE(cmd("micrec state") == "OK micrec 8000");
+    REQUIRE(cmd("micpcm 0").substr(0, 24) == "OK micpcm 0 000000010002");
 
     REQUIRE(cmd("micrec 0") == "OK micrec 0");
     REQUIRE(cmd("micpcm 0") == "ERR VALUE");
