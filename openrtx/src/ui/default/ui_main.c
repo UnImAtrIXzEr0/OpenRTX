@@ -42,6 +42,15 @@ void _ui_formatPower(char *buf, size_t len, uint32_t mW)
     unsigned int w   = mW / 1000;
     unsigned int dec = (mW % 1000) / 100;
 
+    #ifdef CONFIG_TX_PWR_SUB_1W_APPROX
+    // Steps never measured on this radio
+    if(mW < 1000)
+    {
+        sniprintf(buf, len, "~0.%u W", dec);
+        return;
+    }
+    #endif
+
     if(dec == 0)
         sniprintf(buf, len, "%u W", w);
     else

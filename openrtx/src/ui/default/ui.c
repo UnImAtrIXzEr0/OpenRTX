@@ -1810,6 +1810,11 @@ int _ui_handleToneSelectScroll(bool direction_up)
     tone_flags %= 4;
     tone_tx_enable = tone_flags >> 1;
     tone_rx_enable = tone_flags & 1;
+#ifdef CONFIG_NO_CTCSS_RX
+    // No tone decoder: with an RX tone the squelch would never open
+    tone_tx_enable = !state.channel.fm.txToneEn;
+    tone_rx_enable = false;
+#endif
     state.channel.fm.txToneEn = tone_tx_enable;
     state.channel.fm.rxToneEn = tone_rx_enable;
 
@@ -2602,8 +2607,8 @@ static void _ui_menuDown(uint8_t menu_entries)
 }
 
 /*
- * Number of entries of the menus that hide entries in one operating mode,
- * 0 for the other screens.
+ * Number of entries of the menus that hide entries in one operating mode or
+ * on some radios, 0 for the other screens.
  */
 static uint8_t _ui_menuHidingNum(uint8_t screen)
 {
@@ -2612,6 +2617,9 @@ static uint8_t _ui_menuHidingNum(uint8_t screen)
         case MENU_TOP:              return menu_num;
         case MENU_SETTINGS:         return settings_num;
         case MENU_CHANNEL_SETUP:    return channel_setup_num;
+        case MENU_INFO:             return info_num;
+        case SETTINGS_DISPLAY:      return display_num;
+        case SETTINGS_ACCESSIBILITY: return settings_accessibility_num;
         case SETTINGS_RADIO:        return settings_radio_num;
 #ifdef CONFIG_AUDIO_MENU
         case SETTINGS_AUDIO_MIC:    return settings_audio_mic_num;

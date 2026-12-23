@@ -35,6 +35,7 @@
 
 /* UI main screen helper functions, their implementation is in "ui_main.c" */
 extern void _ui_drawMainBottom();
+extern void _ui_formatPower(char *buf, size_t len, uint32_t mW);
 extern const char* _ui_getToneEnabledString(bool tone_tx_enable,
                             bool tone_rx_enable, bool use_abbreviation);
 
@@ -393,7 +394,8 @@ void _ui_drawMenuListValue(ui_state_t* ui_state, uint8_t selected,
 /*
  * Menu entries hidden at runtime: the GPS menus on radios built with GPS
  * support whose GPS module is not fitted, and the entries that only work in
- * one operating mode (FM or M17) while the other one is in use. Hidden
+ * one operating mode (FM or M17) while the other one is in use, and entries
+ * without any effect on the radio (CONFIG_NO_* in its hwconfig.h). Hidden
  * entries are skipped when drawing and by the cursor; ui_state.menu_selected
  * always holds the item of the menu enum, not its position on screen.
  *
@@ -408,6 +410,7 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
     const bool m17 = false;
 #endif
     const bool fm  = !m17;
+    (void) fm;      // Only used with CONFIG_M17
 
     switch(screen)
     {
@@ -418,7 +421,16 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
                 case M_GPS:
                     return state.gpsDetected == false;
 #endif
-#ifdef CONFIG_M17
+#ifdef CONFIG_NO_CODEPLUG
+                case M_BANK:
+                case M_CHANNEL:
+                    return true;
+#endif
+#ifndef CONFIG_M17
+                // DMR contacts of the vendor codeplug, nothing uses them
+                case M_CONTACTS:
+                    return true;
+#else
                 // Destinations, received M17 stations and M17 SMS
                 case M_CONTACTS:
                 case M_LAST_HEARD:
@@ -453,9 +465,19 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
         case MENU_CHANNEL_SETUP:
             switch(item)
             {
+#ifndef CONFIG_M17
+                case CH_MODE:       // FM is the only mode
+                    return true;
+#endif
+#ifdef CONFIG_NO_CTCSS_RX
+                case CH_RX_TONE:
+                    return true;
+#endif
                 case CH_SQUELCH:    // M17 opens on valid data, not on level
                 case CH_TONE_MODE:
+#ifndef CONFIG_NO_CTCSS_RX
                 case CH_RX_TONE:
+#endif
                 case CH_TX_TONE:
                 case CH_BANDWIDTH:  // M17 uses its own fixed filter setting
                     return m17;
@@ -466,6 +488,38 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
                 default:
                     return false;
             }
+
+        case MENU_INFO:             // Items as in _ui_getInfoValueName
+            switch(item)
+            {
+                case 4:             // VHF range
+                    return platform_getHwInfo()->vhf_band == 0;
+                case 5:             // UHF range
+                    return platform_getHwInfo()->uhf_band == 0;
+#ifdef CONFIG_NO_HW_VERSION
+                case 6:             // Hw Version
+                    return true;
+#endif
+                default:
+                    return false;
+            }
+
+        case SETTINGS_DISPLAY:
+#ifdef CONFIG_NO_LED
+            if(item == D_STANDBY_LED)
+                return true;
+#endif
+#ifdef CONFIG_BAT_NONE
+            // The top bar shows the supply voltage
+            if(item == D_BATTERY)
+                return true;
+#endif
+            return false;
+
+#ifdef CONFIG_NO_VOICE_OUTPUT
+        case SETTINGS_ACCESSIBILITY:
+            return (item == A_LEVEL) || (item == A_PHONETIC);
+#endif
 
         case SETTINGS_RADIO:
 #ifdef CONFIG_CTCSS_TAIL
@@ -520,8 +574,16 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
         case MENU_TEST_PAGE:
             switch(item)
             {
+#if !defined(CONFIG_M17) && !defined(CONFIG_FM_TEST_SIGNALS)
+                case TP_TEST_SIGNAL:
+                    return true;
+#endif
                 case TP_CTCSS:
+#ifdef CONFIG_NO_CTCSS_RX
+                    return true;
+#else
                     return m17;
+#endif
 #ifdef CONFIG_M17
                 case TP_M17_SYNC:
                 case TP_M17_BER:
@@ -762,18 +824,8 @@ int _ui_getChannelSetupValueName(char *buf, uint8_t max_len, uint8_t index)
             sniprintf(buf, max_len, "%s", (ch->mode == OPMODE_M17) ? "M17" : "FM");
             break;
         case CH_POWER:
-        {
-            // Watts with one decimal below 1 W: "0.5 W", "5 W"
-            uint32_t pwr = ch->power;
-            if(pwr < 1000)
-                sniprintf(buf, max_len, "0.%u W", (unsigned int) (pwr / 100));
-            else if((pwr % 1000) != 0)
-                sniprintf(buf, max_len, "%u.%u W", (unsigned int) (pwr / 1000),
-                          (unsigned int) ((pwr % 1000) / 100));
-            else
-                sniprintf(buf, max_len, "%u W", (unsigned int) (pwr / 1000));
+            _ui_formatPower(buf, max_len, ch->power);
             break;
-        }
         case CH_SQUELCH:
             // Threshold in dBm, also for settings of older versions
             if(ch->sqlLevel == 0)
@@ -1481,8 +1533,12 @@ int _ui_getTestPageValueName(char *buf, uint8_t max_len, uint8_t index)
         {
             uint16_t volt  = (last_state.v_bat + 5) / 1000;
             uint16_t cvolt = ((last_state.v_bat - volt * 1000) + 5) / 10;
+#ifdef CONFIG_BAT_NONE
+            sniprintf(buf, max_len, "%d.%02dV", volt, cvolt);
+#else
             sniprintf(buf, max_len, "%d.%02dV %d%%", volt, cvolt,
                       last_state.charge);
+#endif
         }
             break;
         #ifdef CONFIG_MCU_TEMP
@@ -2095,7 +2151,8 @@ void _ui_drawMacroTop()
         gfx_drawSymbol(layout.top_pos, layout.top_symbol_size, TEXT_ALIGN_LEFT,
                        color_white, SYMBOL_ALPHA_M_BOX_OUTLINE);
     }
-    if(last_state.settings.gps_enabled)
+    // The setting may be on without a GPS, e.g. from another radio's backup
+    if(last_state.gpsDetected && last_state.settings.gps_enabled)
     {
         if(last_state.gps_data.fix_quality > 0)
         {
@@ -2145,8 +2202,6 @@ static void _ui_drawMacroItem(ui_state_t *ui_state, uint8_t index, point_t pos,
 #endif // CONFIG_M17
 
 #if CONFIG_SCREEN_HEIGHT > 127
-extern void _ui_formatPower(char *buf, size_t len, uint32_t mW);
-
 /*
  * One tile of the macro menu on large screens: key number and function in
  * small font at the top, the current value below it. Without a value the
@@ -2419,12 +2474,12 @@ bool _ui_drawMacroMenu(ui_state_t* ui_state)
     }
 
     // Third row
+#ifdef CONFIG_SCREEN_BRIGHTNESS
 #if defined(CONFIG_UI_NO_KEYBOARD)
         if (ui_state->macro_menu_selected == 6)
 #endif // CONFIG_UI_NO_KEYBOARD
     gfx_print(layout.line3_large_pos, layout.top_font, TEXT_ALIGN_LEFT,
               yellow_fab413, "7");
-#ifdef CONFIG_SCREEN_BRIGHTNESS
     gfx_print(layout.line3_large_pos, layout.top_font, TEXT_ALIGN_LEFT,
               color_white, "  B-");
     gfx_print(layout.line3_large_pos, layout.top_font, TEXT_ALIGN_LEFT,
@@ -2432,12 +2487,12 @@ bool _ui_drawMacroMenu(ui_state_t* ui_state)
               state.settings.brightness);
 #endif
 
+#ifdef CONFIG_SCREEN_BRIGHTNESS
 #if defined(CONFIG_UI_NO_KEYBOARD)
         if (ui_state->macro_menu_selected == 7)
 #endif // CONFIG_UI_NO_KEYBOARD
     gfx_print(layout.line3_large_pos, layout.top_font, TEXT_ALIGN_CENTER,
               yellow_fab413, "8");
-#ifdef CONFIG_SCREEN_BRIGHTNESS
     gfx_print(layout.line3_large_pos, layout.top_font, TEXT_ALIGN_CENTER,
               color_white, "        B+");
 #endif

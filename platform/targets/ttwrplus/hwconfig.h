@@ -25,4 +25,10 @@
 
 #define CONFIG_M17
 
+/* Hardware version is not known: Info > Hw Version would always show 0 */
+#define CONFIG_NO_HW_VERSION
+
+/* No driver yet for beeps and for audio from the MCU to the speaker */
+#define CONFIG_NO_VOICE_OUTPUT
+
 #endif /* HWCONFIG_H */

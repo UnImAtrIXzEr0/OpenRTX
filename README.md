@@ -26,7 +26,9 @@ This is a **fork of [OpenRTX](https://github.com/OpenRTX/OpenRTX)** with its own
 
 - [Where to get it](#where-to-get-it)
 - [Supported radios](#supported-radios)
-- [What this fork adds, and what is tested](#what-this-fork-adds-and-what-is-tested)
+- [Features of this fork](#features-of-this-fork)
+- [What was fixed](#what-was-fixed)
+- [Test status in detail](#test-status-in-detail)
 - [Known limitations](#known-limitations)
 - [qRTX](#qrtx)
 - [Building from source](#building-from-source)
@@ -40,8 +42,9 @@ Ready-to-flash builds, flashing guides and the list of supported radios are in t
 repository **[UnImAtrIXzEr0/openrtx-releases](https://github.com/UnImAtrIXzEr0/openrtx-releases)**.
 This README does not repeat them:
 
-- [Releases](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases) (test builds are
-  pre-releases named `test-<date>-<commit>`; there is no stable release yet)
+- [Releases](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases): the current beta is
+  [1.0.0-beta.2](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.2);
+  automatic test builds are named `test-<date>-<commit>`. There is no stable release yet
 - [First installation](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/first-installation.md)
 - [Bootloader mode](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/bootloader-mode.md)
 - [Flashing with radio_tool](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/flash-with-radio_tool.md)
@@ -68,25 +71,144 @@ too, but nobody has tested them in this fork. The per-radio table is in the
 | --- | --- |
 | Retevis RT3S (MD-UV3x0, with M17 hardware mod; MD-UV380 type with GPS) | **Tested** on one radio, see the table below |
 | TYT MD-UV380 / MD-UV390 | Same firmware image as the RT3S; not tested on these radios by us |
-| Baofeng DM-1701 / Retevis RT84 | **Experimental**: builds, shares the MD-UV3x0 radio and audio drivers and, since test71, the features that use them; not tested on hardware |
+| Baofeng DM-1701 / Retevis RT84 | **Experimental**: shares the MD-UV3x0 radio and audio drivers and most features that use them. Only a first test by one tester, who reports a frequency several 100 Hz too low (see [Known limitations](#known-limitations)) |
 | All other OpenRTX targets | Built by CI only, untested. Prefer the [official OpenRTX releases](https://github.com/OpenRTX/OpenRTX/releases) |
 
-## What this fork adds, and what is tested
+## Features of this fork
+
+What this fork adds to OpenRTX v0.5.0 on the **MD-UV380 / MD-UV390 / RT3S**, as of 1.0.0-beta.2.
+Entries marked 🔧 are built in but not tested on a radio yet, ✅ / 🔧 means partly tested.
+Everything without a mark was tested on one RT3S; builds, dates and measured values are in
+[Test status in detail](#test-status-in-detail).
+
+### M17
+
+- **M17 through the radio's own baseband chip** (HR_C6000 modem) instead of the analog audio
+  paths, on by default. The symbol error (EVM) drops from about 6 % to about 4 % at the same
+  receive sensitivity. Port of upstream draft PR 596 by Ryan Turner. ✅ / 🔧 (measured on a test
+  bench, no longer voice test over a hotspot or repeater yet; the microphone modification is
+  still needed)
+- **Destinations** on the radio: reflectors and stations in two lists, link, unlink, ECHO and INFO
+  without a PC, saving a station from *Last Heard*, function key + channel knob as a shortcut.
+  ✅ / 🔧 (choosing a destination tested, the shortcut and the two lists not)
+- **Messages (SMS)**, on top of the upstream messages: waits for a free channel, templates,
+  recipient list, reply and forward, a notice for new messages, and an inbox that survives
+  power-off. ✅ / 🔧 (sending and receiving tested, protection against power loss not)
+- **Who is talking**: callsign of the station held for 10 s after the over, also the real sender
+  behind MMDVM hotspots that send it, with relay, reflector and meta text.
+- **Distance and direction** to stations that send a position; your own locator can be sent
+  without GPS.
+- **Last Heard log** kept in flash: time, duration, level, destination. 🔧
+- **Microphone and speaker settings**: gain up to 42 dB with soft limiter, voice filter, bass and
+  treble for both directions. ✅ / 🔧 (microphone side tested, speaker side not)
+- **BERT** (bit error test) for transmit and receive, as in the M17 specification.
+
+### FM
+
+- **Repeater shift in the VFO**, by hand or automatically by band plan (IARU regions 1 to 3).
+- **DTMF**: send with the keypad while PTT is held, four stored sequences; received digits are
+  shown. ✅ / 🔧 (sending tested, receiving not)
+- **1750 Hz tone burst** and monitor on the function key. 🔧
+- **CTCSS tail elimination** when transmitting and receiving. ✅ / 🔧 (no repeater with phase
+  reversal tested yet)
+- **CTCSS hold**: a tone loss of up to 200 ms no longer interrupts the audio. 🔧
+- **Microphone gain** set separately for 12.5 and 25 kHz, selectable pre-emphasis and
+  de-emphasis, compressor and microphone AGC (the last two for experiments).
+
+### Radio, display and operation
+
+- **TX power 0.1 / 0.2 / 0.5 / 1 / 2.5 / 5 W**, from measured output, for example 100 mW next to a
+  hotspot. 2 m has its own table for the steps up to 1 W.
+- **Scan** of channels, memory banks or the VFO band.
+- **Device Memory**: save up to 64 channels on the radio itself and edit them there.
+- **Signal meter in dBm**, calibrated for each band, with the squelch set in dBm on the same scale.
+- **Display dimming** and an adjustable standby brightness; green LED flash in standby 🔧.
+- **Battery display** from a measured discharge curve, as icon, percent or both.
+- **Menu sorted by use**: entries that do nothing in the current mode are hidden, the channel knob
+  changes values directly, `*` starts the scan (long: save the channel).
+- **PTT works in menus**: it closes the menu and transmits at once. 🔧
+- **Frequency trim** of the reference oscillator for RX and TX, set over USB.
+- **Info > Test Page** with live values and test signals (FM tones, M17 patterns, BERT).
+
+### With a PC (USB)
+
+- Codeplug, device settings, full backup including calibration data, restore, firmware backup and
+  firmware update with [qRTX](#qrtx), started from the PC without a menu on the radio.
+- **Bootloader without key combination**: qRTX asks, you confirm on the radio.
+- Live values, M17 messages and the Last Heard log can be read by qRTX. ✅ / 🔧 (the commands are
+  tested on the test bench, the current message page of qRTX not with a radio)
+- Test mode for a measuring setup: transmits only after confirmation on the radio, at most 1 W
+  and 30 s.
+
+## What was fixed
+
+Problems of OpenRTX v0.5.0 on these radios that this fork fixes. The status is the same as in the
+[tables below](#test-status-in-detail). Values were measured on one RT3S.
+
+### M17
+
+| Problem | Now | Status |
+| --- | --- | :---: |
+| Clicks while transmitting: the microphone was sampled slightly too fast, so a 20 ms voice frame was lost about every 52 s | Exact 48 kHz sample rate, no lost frames in the recordings | ✅ |
+| Noise bursts when an audio block was late (wrong half of the buffer was converted) | The right half is converted | ✅ |
+| Hissing sounds above 4 kHz were partly folded back into the voice as whistling tones | Proper decimation filter for the microphone | ✅ |
+| Carrier about 3 kHz off when the transmission starts | About 1 kHz, settling faster (analog path) | ✅ |
+| M17 carrier 330 to 380 Hz above the FM carrier | Within about 25 Hz | ✅ |
+| Transmit signal too strong at very low audio frequencies, symbol error 9 to 10 % | 5 to 6 % on the analog path, about 4 % with the chip modem | ✅ |
+| The callsign of the other station vanished at the end of the over and during short fades | Held for 10 s | ✅ |
+| No audio after joining a running transmission when its meta data changes (also proposed upstream, [PR 627](https://github.com/OpenRTX/OpenRTX/pull/627)) | Link setup data is collected correctly | ✅ |
+| A message (SMS) was often not decoded by the hotspot, because the transmitter was still settling | Longer preamble (480 ms) before a message | ✅ |
+| During a fade one syllable was repeated for the whole gap | At most 80 ms, then silence; short dropouts no longer lose the signal | ✅ / 🔧 |
+| M17 receive stayed dead after pressing PTT while transmitting was blocked | Reception continues | 🔧 |
+| With GPS on, the meta text was sent as wrong positions | Position and text are marked correctly | 🔧 |
+| Data streams were played as noise | Only voice is played | 🔧 |
+
+Chirping that is still heard over an MMDVM hotspot can come from the hotspot: on the hotspot used for
+the tests it was caused by bit errors of the modem firmware, not by the radio.
+
+### FM
+
+| Problem | Now | Status |
+| --- | --- | :---: |
+| After using M17, FM kept wrong receive and transmit levels until the radio was restarted | FM levels are restored | ✅ |
+| Speech far over the 12.5 kHz channel limit (peaks up to about 12 kHz deviation) | Default gain lowered, peaks at about 2.5 kHz | ✅ |
+| Pre-emphasis was applied twice | Applied once by default (stored settings are kept) | ✅ / 🔧 |
+| The repeater offset was lost with the next frequency typed into the VFO | The offset stays within the band | ✅ |
+| The green LED lit on a carrier without the right CTCSS tone, although the speaker was muted | Green only when the squelch opens, green and red for a signal without the tone | 🔧 |
+
+### Radio and operation
+
+| Problem | Now | Status |
+| --- | --- | :---: |
+| Upper half of the volume knob distorted, with a jump in the middle | The knob covers only the clean range | ✅ |
+| Steps of the channel knob were lost, or lagged 3 s after the last change | Every step counts, no lag | ✅ |
+| Signal meter up to 11 dB wrong, and S-units on the HF scale (about 20 dB low on 2 m and 70 cm) | Calibrated for each band, VHF/UHF scale | ✅ |
+| Battery showed about 50 % with only 15 to 20 % left, and dropped at every PTT press | Measured curve, value held while transmitting | ✅ |
+| Holding the green key counted twice: it could clear the callsign or confirm *Default Settings* | A long press counts once | ✅ |
+| A key in the quick menu (MONI + number) could act twice | Acts once | 🔧 |
+| Channel selection stopped at DMR channels, which OpenRTX cannot use | Only FM and M17 channels are listed | ✅ |
+| *Backup & Restore* did nothing on this radio | Works over USB with qRTX | ✅ |
+
+Fixes for bugs that only existed in test builds of this fork are not listed.
+
+## Test status in detail
 
 <!--
   Status table: update this section when a feature is tested or changes.
   Keep one row per feature, and always name the build and date of a test.
 -->
 
-**Status as of test build `test71` (`claude/test-build-all` at `5e9e4de`, 21 Dec 2026); regression run passed on 21 Dec.**
+**Status as of 1.0.0-beta.2 (`a200e89`, 23 Dec 2026).** The published build itself was not flashed
+and tested. The test build with the same firmware changes, test75 (`1504e68`), passed the test
+bench on 23 Dec, including the regression run.
 
 At a glance (rows of the tables below):
 
 | Area | ✅ Tested | ✅ / 🔧 Partly tested | ⚠️ Limited | 🔧 Built only |
 | --- | :---: | :---: | :---: | :---: |
-| M17 | 9 | 3 | 0 | 4 |
-| FM | 6 | 1 | 2 | 1 |
-| Radio, display, battery | 7 | 2 | 1 | 3 |
+| M17 | 11 | 4 | 0 | 4 |
+| FM | 6 | 1 | 2 | 3 |
+| Radio, display, battery | 8 | 4 | 1 | 2 |
 | Measuring and USB | 8 | 1 | 0 | 2 |
 
 Legend:
@@ -105,15 +227,17 @@ multimeter.
 | --- | --- | --- |
 | TX audio chain: exact mic sample rate, decimation filters, PWM/DAC buffer sync | ✅ | IQ recordings 13-14 Dec: own TX decoded without errors (406/406 frames), M17 cal deviation 3.22-3.37 kHz (spec 3394 Hz ±5 %), symbol rate 4799.97 Bd |
 | M17 mic gain (6-42 dB, default 36 on the MD-UV3x0) with soft limiter, and mic filter | ✅ | 21 Dec, one voice, RT3S by cable into a USRP B210: 36 dB is about 4 dB louder than 30 dB, no clipping; 22 Dec (test74): four voice transmissions without clipping. Gains above 36 dB not tested |
+| Transmit equalizer for the analog path (`m17_tx_eq`, on by default) | ✅ | 21 Dec, by cable into a USRP B210: symbol EVM 9.0-9.8 % without, 5.2-6.3 % with. Values measured on **one** radio |
+| TX LED: red, yellow only on strong microphone overdrive | 🔧 | test75. Yellow not triggered on the test bench |
 | M17 carrier correction (`m17_dc`, default -33) | ✅ | test61, 20 Dec, M17 carrier vs FM carrier: +4/+5/+7 Hz at 435 MHz, 0/+5/-14 Hz at 145.5 MHz (before: about +330..+380 Hz). Default measured on **one** radio only |
-| M17 through the HR_C6000's own modem (USB setting `m17_chip`, on by default; port of upstream draft PR 596 by Ryan Turner) | ✅ / 🔧 | test73/74, 22 Dec, one RT3S by cable into a USRP B210, analog / chip: symbol EVM 5.6-6.1 / 3.6-3.8 % at 435 MHz, 6.1-6.5 / 3.9-4.3 % at 145.5 MHz; 5 % bit error point equal within 0.3 dB; carrier within 16 Hz of the FM carrier; voice decoded without gaps. Hotspot, repeater and other radios not tested. The microphone modification is still needed |
+| M17 through the HR_C6000's own modem (USB setting `m17_chip`, on by default; port of upstream draft PR 596 by Ryan Turner) | ✅ / 🔧 | test73/74, 22 Dec, one RT3S by cable into a USRP B210, analog / chip: symbol EVM 5.6-6.1 / 3.6-3.8 % at 435 MHz, 6.1-6.5 / 3.9-4.3 % at 145.5 MHz; 5 % bit error point equal within 0.3 dB; carrier within 16 Hz of the FM carrier; voice decoded without gaps. Test75, 23 Dec: also as the default, with SMS in both directions and BERT; carrier within 23 Hz. Voice over a hotspot or repeater, longer listening and other radios not tested. The microphone modification is still needed |
 | HR_C6000 M17 input kept on in RX (TX start offset roughly halved) | ✅ | test25, 14 Dec: no RX noise, start offset roughly halved |
 | Remote callsign hold, FROM label, meta text | ✅ | Daily use with the test builds, 14-20 Dec (owner's check, no single dated test) |
 | Position: locator, distance, sending own locator | ✅ | Dec 14 (PR #19), via ECHO |
 | Destinations: reflectors and stations, link/unlink/ECHO/INFO from the radio | ✅ / 🔧 | Destination selection tested via hotspot (test30, 15 Dec). F1 + knob shortcut and Destinations tabs: built, not tested |
-| M17 SMS: channel access, 480 ms packet preamble, templates, echo mark, inbox in flash | ✅ / 🔧 | Sending and echo via hotspot tested (test34, 15 Dec). Power-fail safe storage (PR #52): built |
+| M17 SMS: channel access, 480 ms packet preamble, templates, echo mark, inbox in flash | ✅ / 🔧 | Sending and echo via hotspot tested (test34, 15 Dec), both directions with umlauts on the test bench (test71, 21 Dec). Power-fail safe storage (PR #52): built |
 | Persistent Last Heard log in flash (time, duration, dBm, destination) | 🔧 | Built (test53+), not tested |
-| RX: LSF assembled only from LICH segments of one superframe (late entry fix) | 🔧 | test62+. Unit tests. Also proposed upstream (OpenRTX#627) |
+| RX: late entry, link setup rebuilt from LICH segments also when META changes | ✅ | test75, 23 Dec, test bench: callsign shown after joining a running transmission. Unit tests. Also proposed upstream (OpenRTX#627) |
 | RX: stream end per spec (EOS, lock lost after 6 missed syncs) | 🔧 | test62+ |
 | BERT receive (Test Page counts bit errors) | ✅ | test61, 20 Dec: USRP B210 as source over ~1 m of air, receiver locked from about -93 dBm (435 MHz) / -86 dBm (145.5 MHz), 0 errors in 39 373 bits after FEC. Lock only on an LSF at the start, so this is an acquisition threshold, not a sensitivity figure |
 | BERT as in the spec (no LSF, preamble + BERT frames) | ✅ | test68/69, 20 Dec, USRP B210 as source at -84 dBm: entry in the middle of a BERT stream with 0 errors. Radio-to-radio not tested |
@@ -132,6 +256,8 @@ multimeter.
 | Pre-/de-emphasis setting (double / single / off), default **single** | ✅ / 🔧 | Measurement (test34) recommends single. New default since test67 (stored values are kept; double stays selectable): built |
 | VFO repeater shift, auto shift | ✅ | FM via repeater during the test builds, 14-20 Dec (owner's check, no single dated test) |
 | Settings > Audio: FM compressor, mic AGC | ✅ | test61, 20 Dec, same speech sample: compressor point 11 gives 1.75 kHz with quiet parts strongly raised; AGC level 4 gives 1.21 kHz, hardly any effect |
+| CTCSS hold (`ctcss_hold`, default 200 ms) | 🔧 | test75. No test of its own yet |
+| 1750 Hz tone burst and monitor on the function key | 🔧 | Built |
 | CTCSS tail elimination, TX (phase shift in the last 200 ms) | ✅ | test63, 20 Dec, bench: tone present for the whole transmission, shift 200 ms before the end at all settings (120/180/240) |
 | CTCSS tail elimination, RX (mute on the shift of the received tone, max 400 ms) | ✅ / ⚠️ | test66, 20 Dec, B210 as station: squelch closes 170-290 ms before the carrier ends at 180° and 120°, following transmissions normal, 435 and 145.5 MHz. On a real repeater (438.450 MHz, which sends no phase shift but drops CTCSS ~0.4 s before the carrier) no noise tail with Off/180/240. A repeater that really sends a phase shift is not tested |
 | Mic level bar while transmitting | 🔧 | FM bar fix not confirmed on hardware |
@@ -140,7 +266,9 @@ multimeter.
 
 | Feature | Status | Evidence |
 | --- | --- | --- |
-| TX power 0.1 / 0.2 / 0.5 / 1 / 2.5 / 5 W | ✅ | 14 Dec, 435 MHz, full battery: 0.11 / 0.18 / 0.49 / 1.00 / 2.50 / 4.80 W |
+| TX power 0.1 / 0.2 / 0.5 / 1 / 2.5 / 5 W | ✅ | 14 Dec, 435 MHz, full battery: 0.11 / 0.18 / 0.49 / 1.00 / 2.50 / 4.80 W. 2 m with its own table (test75, 23 Dec): 0.1 / 0.5 / 1 W give 91 / 459 / 877 mW; 2.5 and 5 W not measured on 2 m |
+| Frequency trim of the reference oscillator (`ref_trim`, RX and TX) | ✅ | test72, 21 Dec: 5 steps move FM and M17 by about 210 Hz at 435 MHz, back to 0 is exact |
+| Receive trim per band (`rx_trim_vhf`, `rx_trim_uhf`, default 0) | ✅ / 🔧 | 21 Dec, test bench: the receive filter follows 1:1 at 435 MHz. The stored setting itself has no dated test |
 | Volume knob range, channel knob, FM gains after M17 | ✅ | Daily use, 14-20 Dec (owner's check, no single dated test) |
 | RSSI calibrated per band, linear dBm meter, squelch in dBm | ✅ / 🔧 | Calibration against tinySA, 16-17 Dec (one radio). Squelch in dBm partly tested (test47) |
 | Battery: measured Li-ion curve, voltage correction, icon / percent | ✅ | test55, 19 Dec: 8.31 V shown at 8.355 V (multimeter); ~45 mV pack-dependent offset |
@@ -151,7 +279,7 @@ multimeter.
 | PTT inside a menu leaves the menu and transmits | 🔧 | Built (test32+) |
 | Calm main screen, macro tiles, menus regrouped, knob changes values in settings | ✅ | Daily use, test24-test66 (14-20 Dec; owner's check, no single dated test) |
 | Boot splash and About screen of this fork | ✅ | Shown on every test build, test17-test71 |
-| Fork version from the release tag (`1.0.0-beta.N`) in Info > Build, About and the `ORTX?` ident | 🔧 | test71 |
+| Fork version from the release tag (`1.0.0-beta.N`) in Info > Build, About and the `ORTX?` ident | ✅ / 🔧 | `ORTX?` checked on the test bench (test72, 21 Dec). Display on the radio: emulator only |
 | Main menu sorted by use, entries of the other mode hidden, `*` shortcuts (short: scan, long: Save Channel) | ✅ | test71, 21 Dec: owner's check, regression run passed |
 
 ### Measuring and USB
@@ -180,8 +308,14 @@ multimeter.
 - **FM 25 kHz** reaches only about **3.5 kHz deviation**, not 5 kHz, even at 0 dB mic gain
   (measured test61, 20 Dec).
 - **M17 receive fixes** were measured only with a USRP B210 as the source, not radio to radio; the
-  voice concealment has not been listened to, and the late-entry (LICH) and stream-end fixes have
-  no hardware test of their own yet.
+  voice concealment has not been listened to, and the stream-end fix has no hardware test of its
+  own yet.
+- **M17 chip modem**: measured on one radio only. It uses the DMR calibration of each radio for the
+  deviation; a radio with a stored value of 204 or more transmits with too little deviation. The
+  analog path can be selected in qRTX (*Device Settings*, Ctrl+Shift+M, *M17 Modem*).
+- **CTCSS hold**: without tail elimination up to 200 ms of noise can follow the end of a
+  transmission.
+- **Going back to an older version** resets all settings to defaults. Make a backup with qRTX first.
 - **CTCSS tail elimination on receive** is not tested with a repeater that really sends a phase shift.
 - **BERT** since test62 follows the spec and cannot be received by older builds of this fork.
 - **Mic and USB share a jack**: the microphone does not work while the USB cable is plugged in.
@@ -189,7 +323,14 @@ multimeter.
   `juribeparada/MMDVM_HS`); stock `g4klx/MMDVM_HS` does not pass M17 packets.
 - **Display dimming** cannot go below 9.1 %.
 - **Lowest volume step** is still fairly loud.
-- **DM-1701** and all other radios are untested.
+- **DM-1701**: only a first test by one tester, who reports a frequency several 100 Hz too low while
+  the stock firmware is correct. The cause is open; the frequency trim corrects it by hand. Built in
+  but never tested on this radio: power below 1 W (shown with "~", the steps were measured on an
+  RT3S), the chip modem for M17 (off, USB setting `m17_chip`), the M17 low shelf correction (off,
+  `m17_tx_eq`), the USB test mode and switching to the bootloader over USB. If the bootloader does
+  not start by itself after that switch, start it with the buttons. A settings backup must not be
+  moved between a DM-1701 and an RT3S: the stored M17 modem choice means the opposite there.
+- All other radios are untested.
 - Not implemented from the M17 spec: ECDSA signatures, packet types other than SMS, Voice+Data,
   hashed addresses. Encryption is deliberately not implemented.
 

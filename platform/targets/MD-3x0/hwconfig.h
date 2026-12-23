@@ -71,4 +71,7 @@ extern const struct Adc adc1;
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS
 
+/* Radio driver cannot detect a received CTCSS tone */
+#define CONFIG_NO_CTCSS_RX
+
 #endif /* HWCONFIG_H */
