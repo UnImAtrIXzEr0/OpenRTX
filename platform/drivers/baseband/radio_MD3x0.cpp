@@ -261,7 +261,9 @@ void radio_enableTx()
             if(config->toneEn)
             {
                 source = TxAudioSource::LINE_IN;    // HR_C5000 audio input is tone generator
-                C5000.setModFactor(0x1E);           // Set correct modulation factor
+                // Modulation factor for the tone: 0x1E gives 3.3kHz of
+                // deviation (measured), half of it is meant for 12.5kHz
+                C5000.setModFactor((config->bandwidth == BW_12_5) ? 0x0F : 0x1E);
                 gpio_setMode(BEEP_OUT, ALTERNATE | ALTERNATE_FUNC(2));
                 toneGen_beepOn(1750.0f, 255, 0);    // Enable 1750Hz tone, always on
             }
@@ -282,6 +284,10 @@ void radio_enableTx()
 
     if(config->txToneEn == 1)
     {
+        // Full scale gives 2.2kHz of deviation, 75 gives 640Hz (measured on a
+        // UHF MD-380 at 435MHz). The modulation factor does not act on it, so
+        // 12.5kHz channels need a lower level.
+        toneGen_setToneLevel((config->bandwidth == BW_12_5) ? 40 : 75);
         toneGen_toneOn();       // Enable CTSS
     }
 

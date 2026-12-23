@@ -48,6 +48,13 @@ void toneGen_terminate();
 void toneGen_setToneFreq(const float toneFreq);
 
 /**
+ * Set the amplitude of the CTCSS tone.
+ *
+ * @param level: amplitude, 255 (the default) is full scale.
+ */
+void toneGen_setToneLevel(const uint8_t level);
+
+/**
  * Activate generation of CTCSS tone.
  */
 void toneGen_toneOn();
