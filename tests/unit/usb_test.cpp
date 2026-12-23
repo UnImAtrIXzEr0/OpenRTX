@@ -33,6 +33,7 @@ static hwInfo_t hwInfo;
 static uint32_t busEvents = 0;
 static uint32_t encFrames = 0;
 static uint32_t clipFrames = 0;
+static bool codecRunning = false;
 
 /*
  * Band limits of a VHF/UHF radio, set before any test case runs (Catch2 may
@@ -94,6 +95,11 @@ uint32_t vcom_busEvents()
     return busEvents;
 }
 
+bool codec_running()
+{
+    return codecRunning;
+}
+
 uint32_t codec_encodedFrames()
 {
     return encFrames;
@@ -107,7 +113,7 @@ uint32_t codec_clippedFrames()
 
 static std::string cmd(const char *arg)
 {
-    char reply[64];
+    char reply[USB_TEST_REPLY_MAX];
     usbTest_command(arg, reply, sizeof(reply));
     return std::string(reply);
 }
@@ -571,7 +577,20 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
     usbTest_countM17Slots(1, 0);
     usbTest_countM17Slots(1, 2);
     usbTest_countM17Glitches(3, 4);
-    REQUIRE(cmd("m17stat") == "OK m17stat chip=1 slots=2 miss=2 late=4 und=3");
+    REQUIRE(cmd("m17stat")
+            == "OK m17stat chip=1 slots=2 miss=2 late=4 und=3 "
+               "mic=0 lost=0");
+
+    // The chip's microphone, only with its modem
+    REQUIRE(usbTest_m17ChipMic() == false);
+    REQUIRE(cmd("m17mic 2") == "ERR VALUE");
+    REQUIRE(cmd("m17mic 1") == "OK m17mic 1");
+    REQUIRE(usbTest_m17ChipMic());
+    usbTest_countM17MicLost();
+    REQUIRE(cmd("m17stat").find(" mic=1 lost=1") != std::string::npos);
+    REQUIRE(cmd("m17chip 0") == "OK m17chip 0");
+    REQUIRE(cmd("m17stat").find(" mic=0 lost=1") != std::string::npos);
+    REQUIRE(cmd("m17chip 1") == "OK m17chip 1");
 
     int8_t drive;
     int16_t apc;
@@ -607,4 +626,38 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
     usbTest_paRaw(&drive, &apc, &dac);
     REQUIRE(apc == -1);
     REQUIRE(dac == -1);
+}
+
+TEST_CASE("Microphone recording", "[usbtest]")
+{
+    startOn();
+    REQUIRE(cmd("micrec 2") == "ERR VALUE");
+    REQUIRE(cmd("micpcm 0") == "ERR VALUE");
+
+    // Nothing is recorded, nor written, before it is armed
+    usbTest_micSample(1);
+    REQUIRE(cmd("micrec state") == "OK micrec 0");
+
+    codecRunning = true;
+    REQUIRE(cmd("micrec 1") == "ERR BUSY");
+    codecRunning = false;
+    REQUIRE(cmd("micrec 1") == "OK micrec 1");
+
+    // Half a second is skipped, then one second recorded
+    for (int i = 0; i < 20000; i++)
+        usbTest_micSample((int16_t)(i - 4001));
+
+    REQUIRE(cmd("micrec state") == "OK micrec 8000");
+    std::string line = cmd("micpcm 0");
+    REQUIRE(line.substr(0, 24) == "OK micpcm 0 ffff00000001");
+    REQUIRE(line.size() == 12 + 32 * 4);
+    // 7990 - 1 = 0x1f35, and only the ten samples left
+    line = cmd("micpcm 7990");
+    REQUIRE(line.substr(0, 19) == "OK micpcm 7990 1f35");
+    REQUIRE(line.size() == 15 + 10 * 4);
+    REQUIRE(cmd("micpcm 8000") == "ERR VALUE");
+    REQUIRE(cmd("micpcm x") == "ERR VALUE");
+
+    REQUIRE(cmd("micrec 0") == "OK micrec 0");
+    REQUIRE(cmd("micpcm 0") == "ERR VALUE");
 }

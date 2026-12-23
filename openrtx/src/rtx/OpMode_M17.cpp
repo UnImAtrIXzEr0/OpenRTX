@@ -769,7 +769,14 @@ void OpMode_M17::txState(rtxStatus_t *const status)
                            state.settings.m17MicFilter,
                            eqDb(state.settings.m17TxBass),
                            eqDb(state.settings.m17TxTreble));
-        codec_startEncode(txAudioPath);
+#ifdef CONFIG_M17_CHIP_MIC
+        const bool chipMic = status->m17Chip && status->m17ChipMic;
+        codec_setMicSourceLevel(chipMic ? M17_CHIP_MIC_LEVEL_DB : 0);
+#else
+        const bool chipMic = false;
+#endif
+        if (chipMic == false)
+            codec_startEncode(txAudioPath);
 
         // Start the baseband output, idling at its center value, before
         // keying the transmitter: the step from the idle output pin to the
@@ -793,6 +800,13 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         modulator.invertPhase(invertTxPhase && (status->m17Chip == false));
         modulator.setTxEq(txEqEnabled());
         modulator.start();
+
+        // The baseband chip's codec clocks its samples out by itself: start
+        // on it only after the chip was set up to send, which writes its I2S
+        // mode register
+        if (chipMic)
+            codec_startEncode(txAudioPath);
+
         radio_enableTx();
         modulator.sendPreamble(bert ? 5 : 4, bert);
 
@@ -821,8 +835,16 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     bool lastFrame = false;
 
     // Wait until there are 16 bytes of compressed speech, then send them
-    codec_popFrame(dataFrame.data(), true);
-    codec_popFrame(dataFrame.data() + 8, true);
+    // Without an encoder, e.g. when its microphone stream failed, send silence:
+    // the transmission then still ends with the PTT
+    for (size_t i = 0; i < 16; i += 8) {
+        if (codec_popFrame(dataFrame.data() + i, true) < 0) {
+            memcpy(dataFrame.data() + i, silenceFrame, 8);
+#ifdef CONFIG_USB_TEST
+            usbTest_countM17MicLost();
+#endif
+        }
+    }
 
     // TX ends on PTT release or on a hard lockout (transmit time limit)
     bool pttAny = platform_getPttStatus() || rtx_hostPtt();

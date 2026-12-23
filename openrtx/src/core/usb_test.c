@@ -128,11 +128,26 @@ static int8_t m17TxEq = -1;
 static volatile int8_t m17Chip = -1;
 static volatile uint16_t m17ChipDev = M17_CHIP_DEV_DEFAULT;
 
+static volatile bool m17ChipMic = false;
+
+/*
+ * Microphone recording, one second. The codec thread writes while it is armed;
+ * the buffer is only replaced or freed while the codec is stopped.
+ */
+#define MIC_REC_SAMPLES 8000
+#define MIC_REC_SKIP 4000
+#define MIC_REC_LINE 32
+
+static int16_t *micRec = NULL;
+static volatile bool micRecArmed = false;
+static volatile size_t micRecCount = 0; ///< Samples seen, also the skipped
+
 // Counters since power-on, each written by a single thread
 static volatile uint32_t m17Slots = 0;
 static volatile uint32_t m17SlotsMissed = 0;
 static volatile uint32_t m17Underruns = 0;
 static volatile uint32_t m17Late = 0;
+static volatile uint32_t m17MicLost = 0;
 static int8_t paDrive = -1;
 static int16_t apcCal = -1;
 static int16_t apcDac = -1;
@@ -588,6 +603,122 @@ static void cmdM17Dev(const char *arg, char *reply, size_t len)
 }
 #endif
 
+#ifdef CONFIG_M17_CHIP_MIC
+/*
+ * "m17mic <0|1>": M17 microphone from the ADC or from the baseband chip's
+ * codec.
+ */
+static void cmdM17Mic(const char *arg, char *reply, size_t len)
+{
+    if ((strcmp(arg, "0") != 0) && (strcmp(arg, "1") != 0)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    if (txState != TX_IDLE) {
+        snprintf(reply, len, "ERR BUSY");
+        return;
+    }
+
+    m17ChipMic = (arg[0] == '1');
+    dirty = true;
+    snprintf(reply, len, "OK m17mic %c", arg[0]);
+}
+#endif
+
+static size_t micRecorded()
+{
+    size_t count = micRecCount;
+    return (count > MIC_REC_SKIP) ? (count - MIC_REC_SKIP) : 0;
+}
+
+/*
+ * "micrec <0|1>", "micrec state": see usbTest_micSample().
+ */
+static void cmdMicRec(const char *arg, char *reply, size_t len)
+{
+    if (strcmp(arg, "state") == 0) {
+        snprintf(reply, len, "OK micrec %u", (unsigned int)micRecorded());
+        return;
+    }
+
+    if ((strcmp(arg, "0") != 0) && (strcmp(arg, "1") != 0)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    if ((txState != TX_IDLE) || codec_running()) {
+        snprintf(reply, len, "ERR BUSY");
+        return;
+    }
+
+    micRecArmed = false;
+    micRecCount = 0;
+    if (arg[0] == '0') {
+        free(micRec);
+        micRec = NULL;
+    } else {
+        if (micRec == NULL)
+            micRec = malloc(MIC_REC_SAMPLES * sizeof(int16_t));
+
+        if (micRec == NULL) {
+            snprintf(reply, len, "ERR MEM");
+            return;
+        }
+
+        micRecArmed = true;
+    }
+
+    snprintf(reply, len, "OK micrec %c", arg[0]);
+}
+
+/*
+ * "micpcm <first sample>": 32 recorded samples, four hex digits each.
+ */
+static void cmdMicPcm(const char *arg, char *reply, size_t len)
+{
+    char *end;
+    unsigned long first = strtoul(arg, &end, 10);
+    size_t count = micRecorded();
+    if ((end == arg) || (*end != '\0') || (first >= count)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    int pos = snprintf(reply, len, "OK micpcm %lu ", first);
+    for (size_t i = first; (i < count) && (i < first + MIC_REC_LINE); i++) {
+        if ((pos < 0) || ((size_t)pos + 5 > len))
+            break;
+
+        pos += snprintf(reply + pos, len - pos, "%04x",
+                        (unsigned int)(uint16_t)micRec[i]);
+    }
+}
+
+void usbTest_micSample(const int16_t sample)
+{
+    if (micRecArmed == false)
+        return;
+
+    size_t count = micRecCount;
+    if (count >= MIC_REC_SKIP)
+        micRec[count - MIC_REC_SKIP] = sample;
+
+    micRecCount = count + 1;
+    if (count + 1 == MIC_REC_SKIP + MIC_REC_SAMPLES)
+        micRecArmed = false;
+}
+
+bool usbTest_m17ChipMic()
+{
+    return m17ChipMic;
+}
+
+void usbTest_countM17MicLost()
+{
+    m17MicLost = m17MicLost + 1;
+}
+
 bool usbTest_m17Chip(const bool stored)
 {
     return (m17Chip < 0) ? stored : (m17Chip != 0);
@@ -805,12 +936,24 @@ void usbTest_command(const char *arg, char *reply, size_t len)
     } else if (strncmp(arg, "m17dev ", 7) == 0) {
         cmdM17Dev(arg + 7, reply, len);
 #endif
+#ifdef CONFIG_M17_CHIP_MIC
+    } else if (strncmp(arg, "m17mic ", 7) == 0) {
+        cmdM17Mic(arg + 7, reply, len);
+#endif
+    } else if (strncmp(arg, "micrec ", 7) == 0) {
+        cmdMicRec(arg + 7, reply, len);
+    } else if (strncmp(arg, "micpcm ", 7) == 0) {
+        cmdMicPcm(arg + 7, reply, len);
     } else if (strcmp(arg, "m17stat") == 0) {
-        snprintf(reply, len,
-                 "OK m17stat chip=%d slots=%lu miss=%lu late=%lu und=%lu",
-                 usbTest_m17Chip(!state.settings.m17Analog) ? 1 : 0,
-                 (unsigned long)m17Slots, (unsigned long)m17SlotsMissed,
-                 (unsigned long)m17Late, (unsigned long)m17Underruns);
+        snprintf(
+            reply, len,
+            "OK m17stat chip=%d slots=%lu miss=%lu late=%lu und=%lu "
+            "mic=%d lost=%lu",
+            usbTest_m17Chip(!state.settings.m17Analog) ? 1 : 0,
+            (unsigned long)m17Slots, (unsigned long)m17SlotsMissed,
+            (unsigned long)m17Late, (unsigned long)m17Underruns,
+            (m17ChipMic && usbTest_m17Chip(!state.settings.m17Analog)) ? 1 : 0,
+            (unsigned long)m17MicLost);
     } else if (strncmp(arg, "reg ", 4) == 0) {
         cmdReg(arg + 4, reply, len);
     } else if (strncmp(arg, "sig ", 4) == 0) {

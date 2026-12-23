@@ -1340,7 +1340,7 @@ static void usbHandleCommand(const char *cmd)
         while(*arg == ' ')
             arg++;
 
-        char reply[96];
+        char reply[USB_TEST_REPLY_MAX];
         usbTest_command(arg, reply, sizeof(reply));
         usbReply(reply);
         return;

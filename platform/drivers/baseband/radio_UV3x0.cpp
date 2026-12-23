@@ -371,7 +371,12 @@ void radio_enableRx()
     // and every transmission started some kHz off frequency, decaying in
     // about 50ms. Keep it enabled while receiving in M17 mode.
     if(config->opMode == OPMODE_M17)
-        C6000.writeCfgRegister(0xE0, 0xCB);
+    {
+        // Not with the microphone taken from the same codec: the line input
+        // would be mixed into it, and the chip's modem does not need it.
+        const bool chipMic = config->m17Chip && config->m17ChipMic;
+        C6000.writeCfgRegister(0xE0, chipMic ? 0xC9 : 0xCB);
+    }
 
     if(currRxBand == BND_VHF)
     {
@@ -855,6 +860,7 @@ void radio_updateConfiguration()
         Q = std::min< uint32_t >(scaled, UINT8_MAX);
     }
     C6000modem_useChip(chip);
+    C6000modem_useChipMic(chip && config->m17ChipMic);
     #endif
 
     C6000.setModAmplitude(0, Q);

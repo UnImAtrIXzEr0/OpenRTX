@@ -22,6 +22,7 @@
 #include "core/dsp.h"
 #include "core/utils.h"
 #include "hwconfig.h"
+#include "core/usb_test.h"
 
 #define BUF_SIZE 4
 #define CODEC2_FRAME_SAMPLES 160 /* Samples per codec2 3200-mode frame */
@@ -65,6 +66,7 @@ static uint64_t dataBuffer[BUF_SIZE];
  * change of cfgVersion tells it to set up its filters again.
  */
 static volatile float micGain = CONFIG_MIC_GAIN;
+static volatile float micSourceGain = 1.0f;
 static volatile bool micFilter = false;
 static volatile int8_t micBass = 0;
 static volatile int8_t micTreble = 0;
@@ -162,6 +164,11 @@ void codec_setMicConfig(const int8_t gainDb, const bool filter,
     cfgVersion += 1;
 }
 
+void codec_setMicSourceLevel(const int8_t levelDb)
+{
+    micSourceGain = dbToLinear(-levelDb);
+}
+
 void codec_setRxConfig(const int8_t levelDb, const int8_t bassDb,
                        const int8_t trebleDb)
 {
@@ -218,6 +225,12 @@ int codec_popFrame(uint8_t *frame, const bool blocking)
     // Blocking call: wait until some data is pushed
     pthread_mutex_lock(&data_mutex);
     while (numElements == 0) {
+        // The encoder gave up, e.g. its microphone stream stopped
+        if (running == false) {
+            pthread_mutex_unlock(&data_mutex);
+            return -EPERM;
+        }
+
         pthread_cond_wait(&wakeup_cond, &data_mutex);
     }
 
@@ -319,7 +332,7 @@ static void *encodeFunc(void *arg)
         bool clipped = false;
         bool overdriven = false;
         int16_t peak = 0;
-        const float gain = micGain;
+        const float gain = micGain * micSourceGain;
         const bool filter = micFilter;
         if (eqVersion != cfgVersion) {
             eqVersion = cfgVersion;
@@ -333,6 +346,7 @@ static void *encodeFunc(void *arg)
                 continue;
 #endif
 
+            usbTest_micSample(sample);
             sample = dsp_dcBlockFilter(&dcBlock, sample);
             if (filter)
                 sample = dsp_micFilter(&voiceFilter, sample);
@@ -405,7 +419,12 @@ exit:
         pthread_detach(pthread_self());
 
     micLevelDb = -90;
+
+    // Wake up a thread waiting for a frame that will never come
+    pthread_mutex_lock(&data_mutex);
     running = false;
+    pthread_cond_broadcast(&wakeup_cond);
+    pthread_mutex_unlock(&data_mutex);
     return NULL;
 }
 
