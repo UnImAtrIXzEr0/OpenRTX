@@ -11,6 +11,7 @@
 #error This header is C++ only!
 #endif
 
+#include "hwconfig.h"
 #include "core/audio_stream.h"
 #include "protocols/M17/PwmCompensator.hpp"
 #include "protocols/M17/TxShelfEq.hpp"
@@ -159,7 +160,7 @@ private:
     PwmCompensator pwmComp;
     bool           basebandCold;    ///< Output network not charged yet
     #endif
-    #if defined(PLATFORM_MDUV3x0)
+    #ifdef CONFIG_M17_TX_EQ
     TxShelfEq      txEq;            ///< Low shelf correction
     #endif
     bool           txEqOn = false;  ///< Low shelf correction enabled

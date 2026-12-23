@@ -17,9 +17,7 @@
 #include "drivers/ADC/adc_stm32.h"
 #include "drivers/audio/Cx000_dac.h"
 
-#ifdef ENABLE_BKLIGHT_DIMMING
 #include "drivers/backlight/backlight.h"
-#endif
 
 static const hwInfo_t hwInfo =
 {
@@ -56,29 +54,20 @@ void platform_init()
     chSelector_init();               /* Initialise channel selector handler    */
     audio_init();                    /* Initialise audio management module     */
 
-    #ifdef ENABLE_BKLIGHT_DIMMING
     backlight_init();                /* Initialise backlight driver            */
-    #else
-    gpio_setMode(LCD_BKLIGHT, OUTPUT);
-    gpio_clearPin(LCD_BKLIGHT);
-    #endif
 }
 
 void platform_terminate()
 {
     /* Shut down backlight */
-    #ifdef ENABLE_BKLIGHT_DIMMING
     backlight_terminate();
-    #else
-    gpio_clearPin(LCD_BKLIGHT);
-    #endif
 
     /* Shut down LEDs */
     gpio_clearPin(GREEN_LED);
     gpio_clearPin(RED_LED);
 
     /* Shut down all the modules */
-    adcStm32_init(&adc1);
+    adcStm32_terminate(&adc1);
     nvm_terminate();
     toneGen_terminate();
     chSelector_terminate();

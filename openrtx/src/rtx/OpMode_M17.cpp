@@ -1085,7 +1085,7 @@ void OpMode_M17::setMetaText(M17::LinkSetupFrame &lsf)
 
 bool OpMode_M17::ownPositionEnabled() const
 {
-    if (state.settings.gps_enabled)
+    if (state.gpsDetected && state.settings.gps_enabled)
         return true;
 
     return (state.settings.m17SendLocator != 0)

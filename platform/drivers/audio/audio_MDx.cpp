@@ -25,6 +25,9 @@
 #include "C6000_symbols.h"
 #include "C6000_fmcopy.h"
 #include "C6000_modem.h"
+#endif
+
+#ifdef CONFIG_M17_CHIP_MIC
 #include "stm32_i2s.h"
 #endif
 
@@ -78,6 +81,7 @@ static const struct C6000modemPath rtxInAnalog =
     &stm32_adc_audio_driver, (const void *) 13
 };
 
+#ifdef CONFIG_M17_CHIP_MIC
 // Microphone: the HR_C6000's codec, or the ADC sampled 6 times faster
 static const struct C6000micPaths micPaths =
 {
@@ -85,6 +89,7 @@ static const struct C6000micPaths micPaths =
     {&stm32_adc_audio_driver, (const void *) 3},
     6
 };
+#endif
 
 // HR_C6000 timeslot interrupt, falling edge
 void __attribute__((used)) EXTI0_IRQHandler()
@@ -189,9 +194,12 @@ const struct audioDevice inputDevices[] =
     {NULL,                    0,                 0,              SOURCE_MCU},
     #ifdef CONFIG_M17_CHIP_MODEM
     {&C6000_modem_in_audio_driver, &rtxInAnalog, STM32_ADC_ADC2, SOURCE_RTX},
-    {&C6000_modem_mic_audio_driver, &micPaths,   STM32_ADC_ADC2, SOURCE_MIC},
     #else
     {&stm32_adc_audio_driver, (const void *) 13, STM32_ADC_ADC2, SOURCE_RTX},
+    #endif
+    #ifdef CONFIG_M17_CHIP_MIC
+    {&C6000_modem_mic_audio_driver, &micPaths,   STM32_ADC_ADC2, SOURCE_MIC},
+    #else
     {&stm32_adc_audio_driver, (const void *) 3,  STM32_ADC_ADC2, SOURCE_MIC},
     #endif
 };
@@ -227,8 +235,10 @@ void audio_init()
     gpio_setMode(DMR_MISO, INPUT);
     spi_init((const struct spiDevice *) &c6000_spi);
     C6000.init();
-    #ifdef CONFIG_M17_CHIP_MODEM
+    #ifdef CONFIG_M17_CHIP_MIC
     stm32i2s_init();
+    #endif
+    #ifdef CONFIG_M17_CHIP_MODEM
     chipModemInit();
     #endif
 
@@ -257,7 +267,7 @@ void audio_terminate()
 
     stm32pwm_terminate();
     stm32adc_terminate();
-    #ifdef CONFIG_M17_CHIP_MODEM
+    #ifdef CONFIG_M17_CHIP_MIC
     stm32i2s_terminate();
     #endif
 }

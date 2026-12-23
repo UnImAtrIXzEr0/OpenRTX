@@ -128,7 +128,9 @@ static int8_t m17TxEq = -1;
 static volatile int8_t m17Chip = -1;
 static volatile uint16_t m17ChipDev = M17_CHIP_DEV_DEFAULT;
 
+#ifdef CONFIG_M17_CHIP_MIC
 static volatile int8_t m17ChipMic = -1;
+#endif
 
 /*
  * Microphone recording, one second. The codec thread writes while it is armed.
@@ -701,7 +703,12 @@ void usbTest_micSample(const int16_t sample)
 
 bool usbTest_m17ChipMic(const bool stored)
 {
+#ifdef CONFIG_M17_CHIP_MIC
     return (m17ChipMic < 0) ? stored : (m17ChipMic != 0);
+#else
+    (void)stored;
+    return false;
+#endif
 }
 
 void usbTest_countM17MicLost()
@@ -938,11 +945,11 @@ void usbTest_command(const char *arg, char *reply, size_t len)
         snprintf(reply, len,
                  "OK m17stat chip=%d slots=%lu miss=%lu late=%lu und=%lu "
                  "mic=%d lost=%lu",
-                 usbTest_m17Chip(!state.settings.m17Analog) ? 1 : 0,
+                 usbTest_m17Chip(settings_m17Chip(&state.settings)) ? 1 : 0,
                  (unsigned long)m17Slots, (unsigned long)m17SlotsMissed,
                  (unsigned long)m17Late, (unsigned long)m17Underruns,
                  (usbTest_m17ChipMic(!state.settings.m17AdcMic)
-                  && usbTest_m17Chip(!state.settings.m17Analog)) ?
+                  && usbTest_m17Chip(settings_m17Chip(&state.settings))) ?
                      1 :
                      0,
                  (unsigned long)m17MicLost);

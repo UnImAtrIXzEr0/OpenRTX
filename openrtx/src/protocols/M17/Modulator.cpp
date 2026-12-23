@@ -45,7 +45,7 @@ void Modulator::init()
     pwmComp.reset();
     basebandCold = true;
     #endif
-    #if defined(PLATFORM_MDUV3x0)
+    #ifdef CONFIG_M17_TX_EQ
     txEq.reset();
     #endif
 }
@@ -198,7 +198,7 @@ void Modulator::stop()
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     pwmComp.reset();
     #endif
-    #if defined(PLATFORM_MDUV3x0)
+    #ifdef CONFIG_M17_TX_EQ
     txEq.reset();
     #endif
 }
@@ -241,7 +241,7 @@ void Modulator::symbolsToBaseband()
     {
         float elem    = static_cast< float >(idleBuffer[i]);
         elem          = M17::rrc_48k(elem * RRC_GAIN);
-        #if defined(PLATFORM_MDUV3x0)
+        #ifdef CONFIG_M17_TX_EQ
         // Before the offset, which the correction would scale at DC
         if(txEqOn) elem = txEq(elem);
         #endif

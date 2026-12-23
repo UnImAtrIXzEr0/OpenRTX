@@ -860,7 +860,21 @@ void radio_updateConfiguration()
         Q = std::min< uint32_t >(scaled, UINT8_MAX);
     }
     C6000modem_useChip(chip);
+    #ifdef CONFIG_M17_CHIP_MIC
     C6000modem_useChipMic(chip && config->m17ChipMic);
+    #endif
+
+    #ifdef PLATFORM_DM1701
+    // Upstream saw noise over the voice received by the chip's modem on a
+    // DM-1701 and suspects the audio switch on PD9, which nothing drives on
+    // this radio. Drive it as on the MD-UV3x0, but only once the chip's modem
+    // is in use: FM and analog M17 work without it.
+    if(chip)
+    {
+        gpio_setPin(RX_AUDIO_MUX);
+        gpio_setMode(RX_AUDIO_MUX, OUTPUT);
+    }
+    #endif
     #endif
 
     C6000.setModAmplitude(0, Q);

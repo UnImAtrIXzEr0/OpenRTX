@@ -170,6 +170,7 @@ extern const struct Adc adc1;
  * ("ORTX-TEST m17chip") until power-off.
  */
 #define CONFIG_M17_CHIP_MODEM
+#define M17_CHIP_DEFAULT 1
 
 /*
  * With the chip's modem, take the M17 microphone from the HR_C6000's codec

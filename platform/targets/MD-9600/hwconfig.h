@@ -62,4 +62,13 @@ extern const struct Adc adc1;
 }
 #endif
 
+/* Radio has no LEDs */
+#define CONFIG_NO_LED
+
+/* No driver yet for beeps and for audio from the MCU to the speaker */
+#define CONFIG_NO_VOICE_OUTPUT
+
+/* Radio driver cannot detect a received CTCSS tone */
+#define CONFIG_NO_CTCSS_RX
+
 #endif /* HWCONFIG_H */

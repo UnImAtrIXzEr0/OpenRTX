@@ -209,7 +209,7 @@ struct settings
              ctcssTail       : 2,  ///< CTCSS tail elimination, see enum ctcssTail
              batteryPercent  : 1,  ///< With showBatteryIcon: percentage inside the icon
              m17AdcMic       : 1,  ///< With the chip's modem: M17 mic from the ADC, not the chip's codec
-             m17Analog       : 1;  ///< M17 by the analog paths, not the baseband chip's modem
+             m17OtherModem   : 1;  ///< M17 not by the platform's default modem, see settings_m17Chip()
     int8_t   m17DcTrim;            ///< M17 TX carrier correction, 10 Hz steps
     int16_t  refTrim;              ///< Reference oscillator correction, bias steps
     uint8_t  m17MicGainDb;         ///< M17 mic gain in dB up to 42, 0 = m17MicDb
@@ -274,7 +274,7 @@ static const struct settings default_settings =
     CTCSS_TAIL_OFF,               // No CTCSS tail elimination
     0,                            // Battery: no percentage next to the icon
     0,                            // M17 mic through the baseband chip's codec
-    0,                            // M17 through the baseband chip's modem
+    0,                            // M17 modem: platform default
 #ifdef CONFIG_M17_DC_TRIM
     M17_DC_TRIM_DEFAULT,          // M17 TX carrier correction, see hwconfig.h
 #else
@@ -291,6 +291,29 @@ static const struct settings default_settings =
     0,                            // RX frequency correction VHF: none
     0,                            // RX frequency correction UHF: none
 };
+
+/*
+ * M17 modem used unless the setting says otherwise: 1 for the baseband chip's
+ * own, 0 for the analog paths. See hwconfig.h.
+ */
+#ifndef M17_CHIP_DEFAULT
+#define M17_CHIP_DEFAULT 1
+#endif
+
+/**
+ * True if M17 goes through the baseband chip's modem, false for the analog
+ * paths. The settings store only whether the platform default is changed:
+ * settings written by firmware without this choice hold 0 and keep the default.
+ */
+static inline bool settings_m17Chip(const struct settings *s)
+{
+    return (s->m17OtherModem != 0) != (M17_CHIP_DEFAULT != 0);
+}
+
+static inline void settings_setM17Chip(struct settings *s, const bool chip)
+{
+    s->m17OtherModem = (chip != (M17_CHIP_DEFAULT != 0)) ? 1 : 0;
+}
 
 /**
  * M17 mic gain in dB, 0 for the platform default. The 5 bit m17MicDb holds
