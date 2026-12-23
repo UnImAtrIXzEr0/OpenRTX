@@ -186,6 +186,9 @@ extern const struct Adc adc1;
 #define CONFIG_M17_CHIP_MODEM
 #define M17_CHIP_DEFAULT 0
 
+/* No hardware version is read on this radio: no "Hw Version" in the Info menu */
+#define CONFIG_NO_HW_VERSION
+
 /* Left out on purpose: GPS (none fitted). */
 
 #endif

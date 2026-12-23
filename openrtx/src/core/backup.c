@@ -644,6 +644,32 @@ static const struct usbSetting usbSettings[] =
 
 #define USB_SETTINGS_NUM (sizeof(usbSettings) / sizeof(usbSettings[0]))
 
+/*
+ * True if this radio has the hardware for a setting. The others are neither
+ * listed by "ORTX-GET" nor accepted by "ORTX-SET", like their menu entries,
+ * which are hidden too.
+ */
+static bool usbSettingAvailable(size_t idx)
+{
+    switch(idx)
+    {
+#ifndef CONFIG_SCREEN_BRIGHTNESS
+        case 2:     // brightness
+        case 3:     // standby
+            return false;
+#endif
+#ifndef CONFIG_SCREEN_CONTRAST
+        case 4:     // contrast
+            return false;
+#endif
+        case 8:     // gps
+        case 9:     // gps_time
+            return state.gpsDetected;
+        default:
+            return true;
+    }
+}
+
 static int usbSettingGet(size_t idx, const struct settings *s)
 {
     switch(idx)
@@ -782,6 +808,9 @@ static void usbSendSettings()
 
     for(size_t i = 0; i < USB_SETTINGS_NUM; i++)
     {
+        if(usbSettingAvailable(i) == false)
+            continue;
+
         if(i == 0)
             snprintf(line, sizeof(line), "callsign=%.9s", s.callsign);
         else if(i == 1)
@@ -857,7 +886,7 @@ static void usbSetSetting(const char *arg)
             break;
     }
 
-    if(idx >= USB_SETTINGS_NUM)
+    if((idx >= USB_SETTINGS_NUM) || (usbSettingAvailable(idx) == false))
     {
         usbReply("ERR KEY");
         return;

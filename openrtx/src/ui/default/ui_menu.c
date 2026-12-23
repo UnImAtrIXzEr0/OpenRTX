@@ -468,6 +468,11 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
                     return false;
             }
 
+#ifdef CONFIG_NO_HW_VERSION
+        case MENU_INFO:
+            return item == 6;       // Hw Version, see _ui_getInfoValueName
+#endif
+
         case SETTINGS_RADIO:
 #ifdef CONFIG_CTCSS_TAIL
             if(item == R_CTCSS_TAIL)
@@ -2079,7 +2084,8 @@ void _ui_drawMacroTop()
         gfx_drawSymbol(layout.top_pos, layout.top_symbol_size, TEXT_ALIGN_LEFT,
                        color_white, SYMBOL_ALPHA_M_BOX_OUTLINE);
     }
-    if(last_state.settings.gps_enabled)
+    // The setting may be on without a GPS, e.g. from another radio's backup
+    if(last_state.gpsDetected && last_state.settings.gps_enabled)
     {
         if(last_state.gps_data.fix_quality > 0)
         {
