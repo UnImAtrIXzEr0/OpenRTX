@@ -12,6 +12,7 @@
 #include "drivers/SPI/spi_bitbang.h"
 #include "drivers/ADC/adc_stm32.h"
 #include "hwconfig.h"
+#include "c5000_probe.h"
 #include <algorithm>
 #include "core/utils.h"
 #include "drivers/baseband/HR_C5000.h"
@@ -224,6 +225,11 @@ void radio_enableRx()
 void radio_enableTx()
 {
     if(config->txDisable == 1) return;
+
+    #ifdef CONFIG_C5000_PROBE
+    // Chip registers were changed for a measurement: no transmission
+    if(c5000Probe_txLocked()) return;
+    #endif
 
     gpio_clearPin(RX_STG_EN);   // Disable RX LNA
 

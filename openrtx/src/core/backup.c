@@ -25,6 +25,9 @@
 #include "core/vfo.h"
 #include "core/usb_test.h"
 #include "core/usb_sms.h"
+#ifdef CONFIG_C5000_PROBE
+#include "drivers/baseband/c5000_probe.h"
+#endif
 #if defined(BOOTLOADER_ENTRY)
 #include "stm32f4xx.h"
 #endif
@@ -1382,6 +1385,14 @@ static void usbHandleCommand(const char *cmd)
         char reply[USB_TEST_REPLY_MAX];
         usbTest_command(arg, reply, sizeof(reply));
         usbReply(reply);
+        return;
+    }
+    #endif
+
+    #ifdef CONFIG_C5000_PROBE
+    if(strncmp(cmd, "ORTX-PROBE ", 11) == 0)
+    {
+        c5000Probe_command(cmd + 11);
         return;
     }
     #endif

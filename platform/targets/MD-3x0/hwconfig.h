@@ -80,4 +80,25 @@ extern const struct Adc adc1;
  */
 #define CONFIG_CTCSS_PWM_LEVEL 75
 
+/* USB commands of a host tool: identification, settings, status, backup */
+#define CONFIG_EFLASH_BACKUP
+
+/* "ORTX-SMS": send an M17 SMS from a host tool over USB */
+#define CONFIG_USB_SMS
+
+/*
+ * Test mode for a test bench on a PC ("ORTX-TEST" over USB, core/usb_test.h).
+ * The lowest power of this radio is 1W, which is also the limit of the mode.
+ */
+#define CONFIG_USB_TEST
+
+/* A USB bus reset ends the test mode (drivers/usb_vcom.h) */
+#define CONFIG_USB_BUS_EVENTS
+
+/*
+ * Bench only, not for a release: record two ADC inputs and look into the
+ * HR_C5000 ("ORTX-PROBE" over USB, drivers/baseband/c5000_probe.h).
+ */
+#define CONFIG_C5000_PROBE
+
 #endif /* HWCONFIG_H */

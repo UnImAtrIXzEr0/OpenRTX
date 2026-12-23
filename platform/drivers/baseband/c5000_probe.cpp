@@ -1,0 +1,313 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <new>
+#include "peripherals/gpio.h"
+#include "peripherals/spi.h"
+#include "interfaces/delays.h"
+#include "interfaces/platform.h"
+#include "drivers/usb_vcom.h"
+#include "drivers/SPI/spi_custom.h"
+#include "drivers/baseband/HR_Cx000.h"
+#include "drivers/audio/stm32_adc.h"
+#include "rtx/rtx.h"
+#include "hwconfig.h"
+#include "c5000_probe.h"
+
+static constexpr size_t READ_MAX = 64;
+static constexpr uint32_t REC_RATE = 24000; // Pairs per second
+static constexpr size_t REC_PAIRS = 1024;   // Per block, 42.7 ms
+static constexpr uint32_t BLOCK_US = (REC_PAIRS * 1000000ull) / REC_RATE;
+static constexpr unsigned long REC_MAX_MS = 20000;
+static constexpr uint32_t CH_PC3 = 13;
+static constexpr uint32_t CH_PA2 = 2;
+
+/*
+ * Configuration registers that may be written: the ones the HR_C6000 driver
+ * uses for its FM copy and its physical layer mode. Clock, PLL and power
+ * registers (0x0A to 0x0C, 0xB9 to 0xBB) and the transmission control (0x60)
+ * are left out on purpose.
+ */
+static constexpr uint8_t WRITABLE[] = { 0x06, 0x07, 0x08, 0x09, 0x10,
+                                        0x20, 0x21, 0x22, 0x25, 0x26,
+                                        0x34, 0x36, 0x39, 0x3D, 0x3E,
+                                        0x40, 0x41, 0x81, 0x83, 0x87 };
+
+struct __attribute__((packed)) BlockHeader {
+    char magic[4];
+    uint16_t seq;
+    uint16_t lost;
+    uint16_t pairs;
+    uint16_t reserved;
+};
+
+static const struct gpioPin chipCs = { DMR_CS };
+static volatile bool txLocked = false;
+
+static void reply(const char *msg)
+{
+    vcom_writeBlock(msg, strlen(msg));
+    vcom_writeBlock("\r\n", 2);
+}
+
+/**
+ * Read a block of a register page, with 8 or 16 bit addressing. In the 16 bit
+ * case one word more is read in front and dropped, as on the HR_C6000.
+ */
+static void chipRead(const uint8_t page, const uint16_t addr, uint8_t *data,
+                     const size_t len, const bool wide)
+{
+    const auto *spi = reinterpret_cast<const struct spiDevice *>(&c5000_spi);
+    ScopedChipSelect cs(spi, chipCs);
+
+    if (wide) {
+        const uint16_t start = addr - 2;
+        const uint8_t cmd[3] = { static_cast<uint8_t>(0xC0 | page),
+                                 static_cast<uint8_t>(start & 0xFF),
+                                 static_cast<uint8_t>((start >> 8) & 0x07) };
+        uint8_t lead[2];
+        spi_send(spi, cmd, sizeof(cmd));
+        spi_receive(spi, lead, sizeof(lead));
+    } else {
+        const uint8_t cmd[2] = { static_cast<uint8_t>(0x80 | page),
+                                 static_cast<uint8_t>(addr) };
+        spi_send(spi, cmd, sizeof(cmd));
+    }
+
+    spi_receive(spi, data, len);
+}
+
+static void chipWrite(const uint8_t addr, const uint8_t value)
+{
+    const auto *spi = reinterpret_cast<const struct spiDevice *>(&c5000_spi);
+    const uint8_t cmd[3] = { 0x00, addr, value };
+
+    ScopedChipSelect cs(spi, chipCs);
+    spi_send(spi, cmd, sizeof(cmd));
+}
+
+/**
+ * Parse up to three numbers, the last one decimal if asked for.
+ *
+ * @return true if exactly "count" numbers were found.
+ */
+static bool parse(const char *arg, unsigned long *val, const size_t count,
+                  const bool lastDecimal)
+{
+    for (size_t i = 0; i < count; i++) {
+        char *end;
+        const int base = (lastDecimal && (i == (count - 1))) ? 10 : 16;
+        val[i] = strtoul(arg, &end, base);
+        if (end == arg)
+            return false;
+        arg = end;
+    }
+
+    return *arg == '\0';
+}
+
+static bool fmReceive()
+{
+    const rtxStatus_t *status = rtx_getStatus();
+    return (status->opMode == OPMODE_FM) && (status->opStatus == RX)
+        && (platform_getPttStatus() == false);
+}
+
+static void cmdRead(const char *arg, const bool wide)
+{
+    unsigned long v[3];
+    const unsigned long addrMin = wide ? 2 : 0;
+    const unsigned long addrMax = wide ? 0x800 : 0x100;
+
+    if ((parse(arg, v, 3, true) == false) || (v[0] > 7) || (v[1] < addrMin)
+        || (v[2] == 0) || (v[2] > READ_MAX) || (v[1] >= addrMax)
+        || ((v[1] + v[2]) > addrMax)) {
+        reply("ERR VALUE");
+        return;
+    }
+
+    uint8_t data[READ_MAX];
+    chipRead(v[0], v[1], data, v[2], wide);
+
+    char line[4 + 2 * READ_MAX];
+    size_t pos = snprintf(line, sizeof(line), "OK ");
+    for (size_t i = 0; i < v[2]; i++)
+        pos += snprintf(line + pos, sizeof(line) - pos, "%02x", data[i]);
+    reply(line);
+}
+
+static void cmdWrite(const char *arg)
+{
+    unsigned long v[2];
+    if ((parse(arg, v, 2, false) == false) || (v[1] > 0xFF)
+        || (std::find(std::begin(WRITABLE), std::end(WRITABLE), v[0])
+            == std::end(WRITABLE))) {
+        reply("ERR VALUE");
+        return;
+    }
+
+    // Locked first: a PTT press from here on no longer transmits
+    txLocked = true;
+    if (fmReceive() == false) {
+        reply("ERR MODE");
+        return;
+    }
+
+    uint8_t before;
+    uint8_t after;
+    chipRead(0, v[0], &before, 1, false);
+    chipWrite(v[0], v[1]);
+    chipRead(0, v[0], &after, 1, false);
+
+    char line[48];
+    snprintf(line, sizeof(line), "OK wr %02lx before=%02x after=%02x", v[0],
+             before, after);
+    reply(line);
+}
+
+static void cmdDmrSw(const char *arg)
+{
+    if ((strcmp(arg, "0") != 0) && (strcmp(arg, "1") != 0)) {
+        reply("ERR VALUE");
+        return;
+    }
+
+    txLocked = true;
+    if (fmReceive() == false) {
+        reply("ERR MODE");
+        return;
+    }
+
+    if (arg[0] == '1')
+        gpio_setPin(DMR_SW);
+    else
+        gpio_clearPin(DMR_SW);
+
+    reply((arg[0] == '1') ? "OK dmrsw 1" : "OK dmrsw 0");
+}
+
+/**
+ * Record PC3 and PA2 with ADC2, which nothing else uses in FM receive: the
+ * audio driver starts it for a single input, here it scans two per trigger.
+ */
+static void cmdRecord(const char *arg)
+{
+    char *end;
+    const unsigned long ms = strtoul(arg, &end, 10);
+    if ((end == arg) || (*end != '\0') || (ms == 0) || (ms > REC_MAX_MS)) {
+        reply("ERR VALUE");
+        return;
+    }
+
+    if ((fmReceive() == false) || ((ADC2->CR2 & ADC_CR2_ADON) != 0)) {
+        reply("ERR MODE");
+        return;
+    }
+
+    // Two blocks of pairs
+    std::unique_ptr<stream_sample_t[]> buf(new (std::nothrow)
+                                               stream_sample_t[4 * REC_PAIRS]);
+    if (buf == nullptr) {
+        reply("ERR MEMORY");
+        return;
+    }
+
+    gpio_setMode(GPIOA, 2, ANALOG);
+
+    const uint32_t cr1 = ADC2->CR1;
+    const uint32_t sqr1 = ADC2->SQR1;
+    const uint32_t smpr1 = ADC2->SMPR1;
+    ADC2->CR1 = (cr1 & ~ADC_CR1_DISCEN) | ADC_CR1_SCAN;
+    ADC2->SQR1 = ADC_SQR1_L_0;               // Two conversions
+    ADC2->SMPR1 = smpr1 | ADC_SMPR1_SMP13_2; // 84 cycles, as for PA2
+
+    // Static: the interrupt at the end of the stream still uses it
+    static struct streamCtx ctx;
+    ctx = {};
+    ctx.buffer = buf.get();
+    ctx.bufSize = 4 * REC_PAIRS;
+    ctx.bufMode = BUF_CIRC_DOUBLE;
+    ctx.sampleRate = REC_RATE;
+
+    const auto *config = reinterpret_cast<const void *>(CH_PC3 | (CH_PA2 << 5));
+
+    unsigned long blocks = (ms * REC_RATE) / (1000 * REC_PAIRS);
+    blocks = std::max(blocks, 1ul);
+
+    char line[24];
+    snprintf(line, sizeof(line), "OK rec %lu", blocks);
+    reply(line);
+
+    if (stm32_adc_audio_driver.start(STM32_ADC_ADC2, config, &ctx) == 0) {
+        const long long start = getTick();
+        struct BlockHeader hdr = { { 'P', 'R', 'B', '1' }, 0, 0, REC_PAIRS, 0 };
+
+        for (unsigned long i = 0; i < blocks; i++) {
+            stm32_adc_audio_driver.sync(&ctx, 0);
+
+            // sync() always waits for the next block. If sending took too
+            // long, more blocks have passed since the start than were sent.
+            const uint32_t us = static_cast<uint32_t>(getTick() - start) * 1000;
+            const uint32_t passed = (us + (BLOCK_US / 2)) / BLOCK_US;
+            if (passed > (i + 1))
+                hdr.lost = passed - (i + 1);
+
+            stream_sample_t *data;
+            stm32_adc_audio_driver.data(&ctx, &data);
+
+            hdr.seq = i;
+            bool ok = vcom_writeBlock(&hdr, sizeof(hdr)) > 0;
+            const auto *bytes = reinterpret_cast<const uint8_t *>(data);
+            for (size_t pos = 0; ok && (pos < (4 * REC_PAIRS)); pos += 1024)
+                ok = vcom_writeBlock(bytes + pos, 1024) > 0;
+
+            // Host gone, or the radio is being switched off
+            if ((ok == false) || (platform_pwrButtonStatus() == false))
+                break;
+        }
+
+        stm32_adc_audio_driver.terminate(&ctx);
+        sleepFor(0u, 2u);
+    }
+
+    ADC2->CR1 = cr1;
+    ADC2->SQR1 = sqr1;
+    ADC2->SMPR1 = smpr1;
+}
+
+void c5000Probe_command(const char *arg)
+{
+    if (strncmp(arg, "rd ", 3) == 0) {
+        cmdRead(arg + 3, false);
+    } else if (strncmp(arg, "rx ", 3) == 0) {
+        cmdRead(arg + 3, true);
+    } else if (strncmp(arg, "wr ", 3) == 0) {
+        cmdWrite(arg + 3);
+    } else if (strncmp(arg, "dmrsw ", 6) == 0) {
+        cmdDmrSw(arg + 6);
+    } else if (strncmp(arg, "rec ", 4) == 0) {
+        cmdRecord(arg + 4);
+    } else if (strcmp(arg, "state") == 0) {
+        const rtxStatus_t *status = rtx_getStatus();
+        char line[48];
+        snprintf(line, sizeof(line), "OK state txlock=%d mode=%u op=%u",
+                 txLocked ? 1 : 0, (unsigned)status->opMode,
+                 (unsigned)status->opStatus);
+        reply(line);
+    } else {
+        reply("ERR SYNTAX");
+    }
+}
+
+bool c5000Probe_txLocked()
+{
+    return txLocked;
+}

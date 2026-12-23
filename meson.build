@@ -501,7 +501,12 @@ endif
 ##
 ## TYT MD-3x0 family
 ##
-md3x0_src = ['platform/drivers/CPS/cps_io_native_MD3x0.c',
+md3x0_src = ['openrtx/src/core/backup.c',
+             'openrtx/src/core/usb_test.c',
+             'openrtx/src/core/usb_sms.c',
+             'openrtx/src/core/xmodem.c',
+             'platform/drivers/CPS/cps_io_native_MD3x0.c',
+             'platform/drivers/baseband/c5000_probe.cpp',
              'platform/drivers/baseband/SKY72310.c',
              'platform/drivers/baseband/radio_MD3x0.cpp',
              'platform/drivers/baseband/HR_C5000_MDx.cpp',
