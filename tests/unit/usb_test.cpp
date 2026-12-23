@@ -608,3 +608,19 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
     REQUIRE(apc == -1);
     REQUIRE(dac == -1);
 }
+
+TEST_CASE("Stored M17 modem follows the platform default", "[usbtest]")
+{
+    const bool def = (M17_CHIP_DEFAULT != 0);
+    struct settings s = default_settings;
+
+    // Settings of older firmware hold 0 here and keep the default
+    REQUIRE(s.m17OtherModem == 0);
+    REQUIRE(settings_m17Chip(&s) == def);
+
+    settings_setM17Chip(&s, !def);
+    REQUIRE(settings_m17Chip(&s) == !def);
+    settings_setM17Chip(&s, def);
+    REQUIRE(settings_m17Chip(&s) == def);
+    REQUIRE(s.m17OtherModem == 0);
+}

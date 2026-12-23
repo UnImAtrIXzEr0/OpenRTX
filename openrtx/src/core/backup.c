@@ -700,7 +700,7 @@ static int usbSettingGet(size_t idx, const struct settings *s)
         case 41: return s->rxTrimUhf;
 #endif
 #ifdef CONFIG_M17_CHIP_MODEM
-        case 42: return s->m17Analog ? 0 : 1;
+        case 42: return settings_m17Chip(s) ? 1 : 0;
 #endif
         default: return 0;
     }
@@ -762,7 +762,7 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
         case 41: s->rxTrimUhf       = v; break;
 #endif
 #ifdef CONFIG_M17_CHIP_MODEM
-        case 42: s->m17Analog       = (v == 0); break;
+        case 42: settings_setM17Chip(s, v != 0); break;
 #endif
         default: break;
     }

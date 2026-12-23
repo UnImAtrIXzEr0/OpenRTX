@@ -169,6 +169,7 @@ extern const struct Adc adc1;
  * ("ORTX-TEST m17chip") until power-off.
  */
 #define CONFIG_M17_CHIP_MODEM
+#define M17_CHIP_DEFAULT 1
 
 /*
  * RX frequency correction per band (settings "rx_trim_vhf", "rx_trim_uhf"

@@ -151,7 +151,7 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.m17_can = state.channel.m17_can;
             rtx_cfg.canRxEn = state.settings.m17_can_rx;
             #ifdef CONFIG_M17_CHIP_MODEM
-            rtx_cfg.m17Chip = usbTest_m17Chip(!state.settings.m17Analog);
+            rtx_cfg.m17Chip = usbTest_m17Chip(settings_m17Chip(&state.settings));
             #else
             rtx_cfg.m17Chip = false;
             #endif
