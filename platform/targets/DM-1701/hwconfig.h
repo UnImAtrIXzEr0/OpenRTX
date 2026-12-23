@@ -148,9 +148,44 @@ extern const struct Adc adc1;
 #define CONFIG_USB_SMS
 
 /*
- * Left out on purpose: GPS (none fitted), TX power below 1W (the APC points
- * below 1W were measured on an RT3S only) and the USB test bench mode
- * (ORTX-TEST transmits on request, only checked on the MD-UV3x0).
+ * Test mode for a test bench on a PC ("ORTX-TEST" over USB, core/usb_test.h).
+ * It starts only after ENTER on the radio, sends at most 1W and 30s at a time.
  */
+#define CONFIG_USB_TEST
+
+// A USB bus reset ends the test mode (drivers/usb_vcom.h)
+#define CONFIG_USB_BUS_EVENTS
+
+/*
+ * TX power can be set below 1W. The steps come from measurements on an RT3S
+ * and were never measured on a DM-1701, so the display marks them with "~".
+ * They cannot exceed 1W: the APC never goes above the radio's own factory 1W
+ * point there, only the drive level or the set point is lowered.
+ */
+#define CONFIG_TX_PWR_SUB_1W
+#define CONFIG_TX_PWR_SUB_1W_APPROX
+
+/*
+ * M17 TX low shelf correction (setting "m17_tx_eq" over USB). Off by default:
+ * the filter was fitted to the analog M17 path of an RT3S.
+ */
+#define CONFIG_M17_TX_EQ
+#define M17_TX_EQ_DEFAULT 0
+
+/*
+ * RX frequency correction per band (settings "rx_trim_vhf", "rx_trim_uhf"
+ * over USB, Hz, default 0) and the CTCSS hold time ("ctcss_hold", ms).
+ */
+#define CONFIG_RX_TRIM
+
+/*
+ * M17 also through the HR_C6000's own modem: setting "m17_chip" over USB.
+ * Unlike on the MD-UV3x0 the analog paths stay the default: the deviation of
+ * the chip's modem was never measured on a DM-1701.
+ */
+#define CONFIG_M17_CHIP_MODEM
+#define M17_CHIP_DEFAULT 0
+
+/* Left out on purpose: GPS (none fitted). */
 
 #endif

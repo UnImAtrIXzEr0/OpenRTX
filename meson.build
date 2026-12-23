@@ -686,6 +686,7 @@ cs7000p_def += openrtx_def + stm32h743_def + miosix_cm7_def
 ## Baofeng DM-1701
 ##
 dm1701_src = ['openrtx/src/core/backup.c',
+              'openrtx/src/core/usb_test.c',
               'openrtx/src/core/usb_sms.c',
               'openrtx/src/core/xmodem.c',
               'platform/targets/DM-1701/platform.c',
@@ -697,6 +698,9 @@ dm1701_src = ['openrtx/src/core/backup.c',
               'platform/drivers/backlight/backlight_MDx.c',
               'platform/drivers/chSelector/chSelector_UV3x0.c',
               'platform/drivers/audio/Cx000_dac.cpp',
+              'platform/drivers/audio/C6000_symbols.cpp',
+              'platform/drivers/audio/C6000_fmcopy.cpp',
+              'platform/drivers/audio/C6000_modem.cpp',
               'platform/drivers/baseband/radio_UV3x0.cpp',
               'platform/drivers/baseband/AT1846S_UV3x0.cpp',
               'platform/drivers/baseband/HR_C6000_UV3x0.cpp']

@@ -35,6 +35,7 @@
 
 /* UI main screen helper functions, their implementation is in "ui_main.c" */
 extern void _ui_drawMainBottom();
+extern void _ui_formatPower(char *buf, size_t len, uint32_t mW);
 extern const char* _ui_getToneEnabledString(bool tone_tx_enable,
                             bool tone_rx_enable, bool use_abbreviation);
 
@@ -762,18 +763,8 @@ int _ui_getChannelSetupValueName(char *buf, uint8_t max_len, uint8_t index)
             sniprintf(buf, max_len, "%s", (ch->mode == OPMODE_M17) ? "M17" : "FM");
             break;
         case CH_POWER:
-        {
-            // Watts with one decimal below 1 W: "0.5 W", "5 W"
-            uint32_t pwr = ch->power;
-            if(pwr < 1000)
-                sniprintf(buf, max_len, "0.%u W", (unsigned int) (pwr / 100));
-            else if((pwr % 1000) != 0)
-                sniprintf(buf, max_len, "%u.%u W", (unsigned int) (pwr / 1000),
-                          (unsigned int) ((pwr % 1000) / 100));
-            else
-                sniprintf(buf, max_len, "%u W", (unsigned int) (pwr / 1000));
+            _ui_formatPower(buf, max_len, ch->power);
             break;
-        }
         case CH_SQUELCH:
             // Threshold in dBm, also for settings of older versions
             if(ch->sqlLevel == 0)
@@ -2138,8 +2129,6 @@ static void _ui_drawMacroItem(ui_state_t *ui_state, uint8_t index, point_t pos,
 #endif // CONFIG_M17
 
 #if CONFIG_SCREEN_HEIGHT > 127
-extern void _ui_formatPower(char *buf, size_t len, uint32_t mW);
-
 /*
  * One tile of the macro menu on large screens: key number and function in
  * small font at the top, the current value below it. Without a value the
