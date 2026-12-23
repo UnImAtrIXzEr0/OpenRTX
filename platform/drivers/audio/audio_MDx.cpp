@@ -27,6 +27,9 @@
 #include "C6000_fmcopy.h"
 #endif
 #include "C6000_modem.h"
+#ifdef PLATFORM_MD3x0
+#include "rx_pair_MD3x0.h"
+#endif
 #endif
 
 #ifdef CONFIG_M17_CHIP_MIC
@@ -80,7 +83,11 @@ static const struct C6000modemPath rtxOutAnalog =
 
 static const struct C6000modemPath rtxInAnalog =
 {
+    #ifdef PLATFORM_MD3x0
+    &MD3x0_rx_pair_audio_driver, NULL
+    #else
     &stm32_adc_audio_driver, (const void *) 13
+    #endif
 };
 
 #ifdef CONFIG_M17_CHIP_MIC

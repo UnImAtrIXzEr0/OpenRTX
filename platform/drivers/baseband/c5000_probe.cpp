@@ -18,6 +18,7 @@
 #include "drivers/SPI/spi_custom.h"
 #include "drivers/baseband/HR_C5000.h"
 #include "drivers/audio/stm32_adc.h"
+#include "drivers/audio/rx_pair_MD3x0.h"
 #include "rtx/rtx.h"
 #include "hwconfig.h"
 #include "c5000_probe.h"
@@ -363,6 +364,29 @@ static void cmdPins()
     reply(line);
 }
 
+static void cmdEqualiser(const char *arg)
+{
+    if ((strcmp(arg, "0") == 0) || (strcmp(arg, "1") == 0)) {
+        rxPair_enable(arg[0] == '1');
+        reply("OK eq");
+        return;
+    }
+
+    char *end;
+    const unsigned long index = strtoul(arg, &end, 10);
+    if ((end != arg) && (*end == ' ')) {
+        const char *num = end;
+        const long millionths = strtol(num, &end, 10);
+        if ((end != num) && (*end == '\0')
+            && rxPair_setTap(index, static_cast<float>(millionths) * 1e-6f)) {
+            reply("OK eq");
+            return;
+        }
+    }
+
+    reply("ERR VALUE");
+}
+
 void c5000Probe_command(const char *arg)
 {
     if (strncmp(arg, "rd ", 3) == 0) {
@@ -377,6 +401,8 @@ void c5000Probe_command(const char *arg)
         cmdRecord(arg + 4);
     } else if (strncmp(arg, "sym ", 4) == 0) {
         cmdSymbols(arg + 4);
+    } else if (strncmp(arg, "eq ", 3) == 0) {
+        cmdEqualiser(arg + 3);
     } else if (strcmp(arg, "pins") == 0) {
         cmdPins();
     } else if (strcmp(arg, "state") == 0) {

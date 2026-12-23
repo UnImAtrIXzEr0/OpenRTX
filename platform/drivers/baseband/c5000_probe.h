@@ -29,6 +29,11 @@ extern "C" {
  *   sym half 0|1               write the symbols of a slot to both halves of
  *                              the data RAM in turn (0) or to the first (1)
  *   sym reset                  default set-up
+ *   eq <index> <millionths>    one coefficient of the M17 receive filters over
+ *                              PC3 (0 to 60) and PA2 (61 to 121), decimal,
+ *                              newest sample first
+ *   eq 0|1                     M17 reception from PC3 alone (0, after power-on)
+ *                              or from both inputs through the filters (1)
  *   pins                       level changes within 100 ms of the interrupt and
  *                              I2S lines between chip and MCU, also while
  *                              transmitting
