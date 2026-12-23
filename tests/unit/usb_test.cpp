@@ -579,13 +579,16 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
     usbTest_countM17Glitches(3, 4);
     REQUIRE(cmd("m17stat")
             == "OK m17stat chip=1 slots=2 miss=2 late=4 und=3 "
-               "mic=0 lost=0");
+               "mic=1 lost=0");
 
     // The chip's microphone, only with its modem
-    REQUIRE(usbTest_m17ChipMic() == false);
+    REQUIRE(usbTest_m17ChipMic(false) == false);
+    REQUIRE(usbTest_m17ChipMic(true));
     REQUIRE(cmd("m17mic 2") == "ERR VALUE");
+    REQUIRE(cmd("m17mic 0") == "OK m17mic 0");
+    REQUIRE(usbTest_m17ChipMic(true) == false);
     REQUIRE(cmd("m17mic 1") == "OK m17mic 1");
-    REQUIRE(usbTest_m17ChipMic());
+    REQUIRE(usbTest_m17ChipMic(false));
     usbTest_countM17MicLost();
     REQUIRE(cmd("m17stat").find(" mic=1 lost=1") != std::string::npos);
     REQUIRE(cmd("m17chip 0") == "OK m17chip 0");

@@ -172,11 +172,12 @@ extern const struct Adc adc1;
 #define CONFIG_M17_CHIP_MODEM
 
 /*
- * Test option, "ORTX-TEST m17mic 1" until power-off: with the chip's modem,
- * take the M17 microphone from the HR_C6000's codec over I2S instead of the
- * ADC, which needs the mic hardware mod. The codec's samples are this many dB
- * above the ADC's: 30.1 dB (the ADC path's gain of 32 in upstream PR 596)
- * plus 1.6 dB measured there on an MD-UV390, not checked on an RT3S.
+ * With the chip's modem, take the M17 microphone from the HR_C6000's codec
+ * over I2S instead of the ADC, which needs the mic hardware mod: setting
+ * "m17_chip_mic" over USB, default 1, 0 = ADC, or for a test ("ORTX-TEST
+ * m17mic") until power-off. The codec's samples are this many dB above the
+ * ADC's: 31.7 dB on an MD-UV390 (upstream PR 596), 30.9 and 32.5 dB measured
+ * on one RT3S.
  */
 #define CONFIG_M17_CHIP_MIC
 #define M17_CHIP_MIC_LEVEL_DB 32

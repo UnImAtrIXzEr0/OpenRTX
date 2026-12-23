@@ -128,7 +128,7 @@ static int8_t m17TxEq = -1;
 static volatile int8_t m17Chip = -1;
 static volatile uint16_t m17ChipDev = M17_CHIP_DEV_DEFAULT;
 
-static volatile bool m17ChipMic = false;
+static volatile int8_t m17ChipMic = -1;
 
 /*
  * Microphone recording, one second. The codec thread writes while it is armed.
@@ -621,7 +621,7 @@ static void cmdM17Mic(const char *arg, char *reply, size_t len)
         return;
     }
 
-    m17ChipMic = (arg[0] == '1');
+    m17ChipMic = (arg[0] == '1') ? 1 : 0;
     dirty = true;
     snprintf(reply, len, "OK m17mic %c", arg[0]);
 }
@@ -697,9 +697,9 @@ void usbTest_micSample(const int16_t sample)
         micRecArmed = false;
 }
 
-bool usbTest_m17ChipMic()
+bool usbTest_m17ChipMic(const bool stored)
 {
-    return m17ChipMic;
+    return (m17ChipMic < 0) ? stored : (m17ChipMic != 0);
 }
 
 void usbTest_countM17MicLost()
@@ -933,15 +933,17 @@ void usbTest_command(const char *arg, char *reply, size_t len)
     } else if (strncmp(arg, "micpcm ", 7) == 0) {
         cmdMicPcm(arg + 7, reply, len);
     } else if (strcmp(arg, "m17stat") == 0) {
-        snprintf(
-            reply, len,
-            "OK m17stat chip=%d slots=%lu miss=%lu late=%lu und=%lu "
-            "mic=%d lost=%lu",
-            usbTest_m17Chip(!state.settings.m17Analog) ? 1 : 0,
-            (unsigned long)m17Slots, (unsigned long)m17SlotsMissed,
-            (unsigned long)m17Late, (unsigned long)m17Underruns,
-            (m17ChipMic && usbTest_m17Chip(!state.settings.m17Analog)) ? 1 : 0,
-            (unsigned long)m17MicLost);
+        snprintf(reply, len,
+                 "OK m17stat chip=%d slots=%lu miss=%lu late=%lu und=%lu "
+                 "mic=%d lost=%lu",
+                 usbTest_m17Chip(!state.settings.m17Analog) ? 1 : 0,
+                 (unsigned long)m17Slots, (unsigned long)m17SlotsMissed,
+                 (unsigned long)m17Late, (unsigned long)m17Underruns,
+                 (usbTest_m17ChipMic(!state.settings.m17AdcMic)
+                  && usbTest_m17Chip(!state.settings.m17Analog)) ?
+                     1 :
+                     0,
+                 (unsigned long)m17MicLost);
     } else if (strncmp(arg, "reg ", 4) == 0) {
         cmdReg(arg + 4, reply, len);
     } else if (strncmp(arg, "sig ", 4) == 0) {

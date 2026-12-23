@@ -195,11 +195,14 @@ uint16_t usbTest_m17ChipDev();
 
 /**
  * M17 microphone from the baseband chip's codec instead of the ADC ("m17mic"),
- * with the chip's modem only. Kept like usbTest_m17Chip(), off at power-on.
+ * with the chip's modem only. Overrides the stored setting and is kept like
+ * usbTest_m17Chip().
  *
+ * @param stored: the choice in the settings (not m17AdcMic), used until the
+ * host picks one.
  * @return true for the chip's codec.
  */
-bool usbTest_m17ChipMic();
+bool usbTest_m17ChipMic(const bool stored);
 
 /**
  * Count M17 voice frames sent as silence because the microphone encoder had
