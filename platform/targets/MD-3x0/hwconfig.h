@@ -95,4 +95,15 @@ extern const struct Adc adc1;
  */
 #define CONFIG_C5000_PROBE
 
+/*
+ * Bench only: M17 transmission through the HR_C5000's own modem and microphone
+ * codec ("ORTX-TEST m17chip 1", "m17mic 1"). Off after power-on. Reception
+ * stays on the analog path.
+ */
+#define CONFIG_M17_CHIP_MODEM
+#define CONFIG_M17_CHIP_NO_RX
+#define M17_CHIP_DEFAULT 0
+#define CONFIG_M17_CHIP_MIC
+#define M17_CHIP_MIC_LEVEL_DB 32
+
 #endif /* HWCONFIG_H */

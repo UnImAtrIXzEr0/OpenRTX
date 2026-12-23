@@ -13,6 +13,11 @@
 #include "drivers/ADC/adc_stm32.h"
 #include "hwconfig.h"
 #include "c5000_probe.h"
+#ifdef CONFIG_M17_CHIP_MODEM
+#include "drivers/audio/C6000_symbols.h"
+#include "drivers/audio/C6000_modem.h"
+#include "core/usb_test.h"
+#endif
 #include <algorithm>
 #include "core/utils.h"
 #include "drivers/baseband/HR_C5000.h"
@@ -124,6 +129,10 @@ void radio_init(const rtxStatus_t *rtxState)
     gpio_setPin(PLL_PWR);
     SKY73210_init(&pll, 31);
     C5000.init();
+    #ifdef CONFIG_M17_CHIP_MODEM
+    C6000symbols_init(&C5000);
+    c5000Probe_init(&C5000);
+    #endif
 
     /*
      * Modulation bias settings, as per TYT firmware.
@@ -273,7 +282,9 @@ void radio_enableTx()
             break;
 
         case OPMODE_M17:
-            C5000.startAnalogTx(TxAudioSource::LINE_IN, FmConfig::BW_25kHz);
+            // Baseband from the PWM, unless the chip's own modem sends M17
+            if(config->m17Chip == false)
+                C5000.startAnalogTx(TxAudioSource::LINE_IN, FmConfig::BW_25kHz);
             break;
 
         default:
@@ -341,6 +352,19 @@ void radio_updateConfiguration()
 
     uint8_t I = interpCalParameter(config->txFrequency, calData.txFreq, Ical, 9);
     uint8_t Q = interpCalParameter(config->txFrequency, calData.txFreq, Qcal, 9);
+
+    #ifdef CONFIG_M17_CHIP_MODEM
+    // The chip's modem sends M17 symbols as DMR ones: scale the DMR
+    // calibration from DMR's outer deviation (1944 Hz) to M17's (2400 Hz)
+    const bool chip = (config->opMode == OPMODE_M17) && config->m17Chip;
+    if(chip)
+    {
+        const uint32_t dev = usbTest_m17ChipDev();
+        I = std::min< uint32_t >((I * dev + 500) / 1000, UINT8_MAX);
+        Q = std::min< uint32_t >((Q * dev + 500) / 1000, UINT8_MAX);
+    }
+    C6000modem_useChipMic(chip && config->m17ChipMic);
+    #endif
 
     C5000.setModAmplitude(I, Q);
 

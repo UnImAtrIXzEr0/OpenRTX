@@ -8,7 +8,10 @@
 #include <memory>
 #include <new>
 #include "core/dsp.h"
+#include "hwconfig.h"
+#ifndef CONFIG_M17_CHIP_NO_RX
 #include "C6000_fmcopy.h"
+#endif
 #include "C6000_symbols.h"
 #include "C6000_modem.h"
 
@@ -84,10 +87,12 @@ static int in_start(const uint8_t instance, const void *config,
     const struct C6000modemPath *analog =
         static_cast<const struct C6000modemPath *>(config);
 
+#ifndef CONFIG_M17_CHIP_NO_RX
     if (useChip) {
         inDriver = &C6000_fmcopy_audio_driver;
         return inDriver->start(instance, NULL, ctx);
     }
+#endif
 
     inDriver = analog->driver;
     return inDriver->start(instance, analog->config, ctx);

@@ -634,6 +634,7 @@ static const struct usbSetting usbSettings[] =
     { "rx_trim_vhf",   US_INT,  -RX_TRIM_MAX_HZ, RX_TRIM_MAX_HZ },
     { "rx_trim_uhf",   US_INT,  -RX_TRIM_MAX_HZ, RX_TRIM_MAX_HZ },
 #endif
+#ifndef CONFIG_C5000_PROBE // Bench build: no stored settings of the modem
 #ifdef CONFIG_M17_CHIP_MODEM
 // Index 42 follows "rx_trim_uhf"
 #ifndef CONFIG_RX_TRIM
@@ -644,6 +645,7 @@ static const struct usbSetting usbSettings[] =
 #ifdef CONFIG_M17_CHIP_MIC
 // Index 43 follows "m17_chip"
     { "m17_chip_mic",  US_INT,  0,   1 },
+#endif
 #endif
 };
 

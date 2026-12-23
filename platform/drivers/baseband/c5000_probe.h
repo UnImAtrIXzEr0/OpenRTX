@@ -23,6 +23,15 @@ extern "C" {
  *   wr <addr> <value>          write a configuration register of an allow-list
  *   dmrsw 0|1                  IF signal to the HR_C5000 (DMR_SW)
  *   rec <ms>                   record PC3 and PA2, 24 kHz each
+ *   sym <reg> <value>          change one register of the set-up written when an
+ *                              M17 transmission through the chip's own modem
+ *                              starts ("ORTX-TEST m17chip 1")
+ *   sym half 0|1               write the symbols of a slot to both halves of
+ *                              the data RAM in turn (0) or to the first (1)
+ *   sym reset                  default set-up
+ *   pins                       level changes within 100 ms of the interrupt and
+ *                              I2S lines between chip and MCU, also while
+ *                              transmitting
  *   state                      transmission lock and radio status
  *
  * Page, address and value are hexadecimal in lower case (an upper case C would
@@ -51,6 +60,15 @@ bool c5000Probe_txLocked();
 
 #ifdef __cplusplus
 }
+
+#include "drivers/baseband/HR_C5000.h"
+
+/**
+ * Tell the module which chip object "sym" acts on.
+ *
+ * @param device: the HR_C5000 of the radio driver.
+ */
+void c5000Probe_init(HR_C5000 *device);
 #endif
 
 #endif /* C5000_PROBE_H */

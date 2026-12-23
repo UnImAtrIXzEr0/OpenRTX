@@ -23,7 +23,9 @@
 
 #ifdef CONFIG_M17_CHIP_MODEM
 #include "C6000_symbols.h"
+#ifndef CONFIG_M17_CHIP_NO_RX
 #include "C6000_fmcopy.h"
+#endif
 #include "C6000_modem.h"
 #endif
 
@@ -98,12 +100,14 @@ void __attribute__((used)) EXTI0_IRQHandler()
     C6000symbols_timeslotIrq();
 }
 
+#ifndef CONFIG_M17_CHIP_NO_RX
 // HR_C6000 system interrupt, falling edge
 void __attribute__((used)) EXTI1_IRQHandler()
 {
     EXTI->PR = EXTI_PR_PR1;
     C6000fmcopy_systemIrq();
 }
+#endif
 
 /**
  * Route the HR_C6000 timeslot (DMR_TS_INT, PC0) and system (DMR_SYS_INT, PC1)
@@ -111,8 +115,13 @@ void __attribute__((used)) EXTI1_IRQHandler()
  */
 static void chipModemInit()
 {
+    // The radio driver of the MD-3x0 owns the chip and registers it
+    #ifndef PLATFORM_MD3x0
     C6000symbols_init(&C6000);
+    #endif
+    #ifndef CONFIG_M17_CHIP_NO_RX
     C6000fmcopy_init(&C6000);
+    #endif
 
     gpio_setMode(DMR_TS_INT,  INPUT);
     gpio_setMode(DMR_SYS_INT, INPUT);
@@ -121,13 +130,18 @@ static void chipModemInit()
     SYSCFG->EXTICR[0] = (SYSCFG->EXTICR[0]
                       & ~(SYSCFG_EXTICR1_EXTI0 | SYSCFG_EXTICR1_EXTI1))
                       | SYSCFG_EXTICR1_EXTI0_PC | SYSCFG_EXTICR1_EXTI1_PC;
-    EXTI->FTSR |= EXTI_FTSR_TR0 | EXTI_FTSR_TR1;
-    EXTI->PR    = EXTI_PR_PR0 | EXTI_PR_PR1;
-    EXTI->IMR  |= EXTI_IMR_MR0 | EXTI_IMR_MR1;
+    EXTI->FTSR |= EXTI_FTSR_TR0;
+    EXTI->PR    = EXTI_PR_PR0;
+    EXTI->IMR  |= EXTI_IMR_MR0;
     NVIC_SetPriority(EXTI0_IRQn, 10);
-    NVIC_SetPriority(EXTI1_IRQn, 10);
     NVIC_EnableIRQ(EXTI0_IRQn);
+    #ifndef CONFIG_M17_CHIP_NO_RX
+    EXTI->FTSR |= EXTI_FTSR_TR1;
+    EXTI->PR    = EXTI_PR_PR1;
+    EXTI->IMR  |= EXTI_IMR_MR1;
+    NVIC_SetPriority(EXTI1_IRQn, 10);
     NVIC_EnableIRQ(EXTI1_IRQn);
+    #endif
 }
 #endif
 
@@ -169,6 +183,24 @@ static void *audio_thread(void *arg)
     }
 
     Cx000dac_terminate();
+
+    return NULL;
+}
+#endif
+
+#if defined(PLATFORM_MD3x0) && defined(CONFIG_M17_CHIP_MODEM)
+/**
+ * Give the HR_C5000 its next symbols after each timeslot interrupt.
+ */
+static void *symbol_thread(void *arg)
+{
+    (void) arg;
+
+    while(state.devStatus != SHUTDOWN)
+    {
+        C6000symbols_task();
+        sleepFor(0, 2);
+    }
 
     return NULL;
 }
@@ -252,6 +284,24 @@ void audio_init()
     param.sched_priority = THREAD_PRIO_RT;
     pthread_attr_setschedparam(&attr, &param);
     pthread_create(&thread, &attr, audio_thread, NULL);
+    #endif
+
+    #if defined(PLATFORM_MD3x0) && defined(CONFIG_M17_CHIP_MODEM)
+    #ifdef CONFIG_M17_CHIP_MIC
+    stm32i2s_init();
+    #endif
+    chipModemInit();
+
+    pthread_attr_t attr;
+    pthread_t      thread;
+    struct sched_param param;
+
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, AUDIO_THREAD_STKSIZE);
+
+    param.sched_priority = THREAD_PRIO_RT;
+    pthread_attr_setschedparam(&attr, &param);
+    pthread_create(&thread, &attr, symbol_thread, NULL);
     #endif
 }
 

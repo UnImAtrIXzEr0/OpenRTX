@@ -16,7 +16,7 @@
 #include "interfaces/platform.h"
 #include "drivers/usb_vcom.h"
 #include "drivers/SPI/spi_custom.h"
-#include "drivers/baseband/HR_Cx000.h"
+#include "drivers/baseband/HR_C5000.h"
 #include "drivers/audio/stm32_adc.h"
 #include "rtx/rtx.h"
 #include "hwconfig.h"
@@ -51,6 +51,7 @@ struct __attribute__((packed)) BlockHeader {
 
 static const struct gpioPin chipCs = { DMR_CS };
 static volatile bool txLocked = false;
+static HR_C5000 *chip = NULL;
 
 static void reply(const char *msg)
 {
@@ -283,6 +284,85 @@ static void cmdRecord(const char *arg)
     ADC2->SMPR1 = smpr1;
 }
 
+/**
+ * Registers that the symbol set-up may not contain: reset, clock and PLL, and
+ * the transmission control of the analog and protocol modes.
+ */
+static bool symbolRegAllowed(const uint8_t reg)
+{
+    static constexpr uint8_t DENIED[] = { 0x00, 0x0A, 0x0B, 0x0C,
+                                          0x60, 0xB9, 0xBA, 0xBB };
+    return std::find(std::begin(DENIED), std::end(DENIED), reg)
+        == std::end(DENIED);
+}
+
+static void cmdSymbols(const char *arg)
+{
+    if (chip == NULL) {
+        reply("ERR MODE");
+        return;
+    }
+
+    unsigned long v[2];
+    if (strcmp(arg, "reset") == 0) {
+        chip->resetSymbolSetup();
+        chip->useOneSymbolHalf(false);
+    } else if (strcmp(arg, "half 0") == 0) {
+        chip->useOneSymbolHalf(false);
+    } else if (strcmp(arg, "half 1") == 0) {
+        chip->useOneSymbolHalf(true);
+    } else if ((parse(arg, v, 2, false) == false) || (v[0] > 0xFF)
+               || (v[1] > 0xFF) || (symbolRegAllowed(v[0]) == false)
+               || (chip->changeSymbolSetup(v[0], v[1]) == false)) {
+        reply("ERR VALUE");
+        return;
+    }
+
+    reply("OK sym");
+}
+
+/**
+ * Count the level changes of the lines between the chip and the MCU, by
+ * polling them for 100 ms.
+ */
+static void cmdPins()
+{
+    // PC0 timeslot, PC1 system and PC2 RF interrupt, PC10 I2S bit clock, PC11
+    // and PC12 I2S data, PA15 I2S frame clock
+    static constexpr uint8_t LINES[] = { 0, 1, 2, 10, 11, 12, 15 };
+    static constexpr size_t COUNT = sizeof(LINES);
+    static constexpr uint32_t MASK_C = 0x1C07;
+    static constexpr uint32_t MASK_A = 0x8000;
+
+    uint32_t edges[COUNT] = {};
+    uint32_t polls = 0;
+    uint32_t last = (GPIOC->IDR & MASK_C) | (GPIOA->IDR & MASK_A);
+    const long long start = getTick();
+    long long now = start;
+
+    while ((now - start) < 100) {
+        for (size_t i = 0; i < 500; i++) {
+            const uint32_t state = (GPIOC->IDR & MASK_C)
+                                 | (GPIOA->IDR & MASK_A);
+            const uint32_t changed = state ^ last;
+            last = state;
+            for (size_t k = 0; (changed != 0) && (k < COUNT); k++)
+                edges[k] += (changed >> LINES[k]) & 1;
+        }
+
+        polls += 500;
+        now = getTick();
+    }
+
+    char line[128];
+    snprintf(line, sizeof(line),
+             "OK pins ms=%u polls=%lu ts=%lu sys=%lu rf=%lu ck=%lu rx=%lu "
+             "tx=%lu ws=%lu level=%04lx",
+             (unsigned)(now - start), polls, edges[0], edges[1], edges[2],
+             edges[3], edges[4], edges[5], edges[6], last);
+    reply(line);
+}
+
 void c5000Probe_command(const char *arg)
 {
     if (strncmp(arg, "rd ", 3) == 0) {
@@ -295,6 +375,10 @@ void c5000Probe_command(const char *arg)
         cmdDmrSw(arg + 6);
     } else if (strncmp(arg, "rec ", 4) == 0) {
         cmdRecord(arg + 4);
+    } else if (strncmp(arg, "sym ", 4) == 0) {
+        cmdSymbols(arg + 4);
+    } else if (strcmp(arg, "pins") == 0) {
+        cmdPins();
     } else if (strcmp(arg, "state") == 0) {
         const rtxStatus_t *status = rtx_getStatus();
         char line[48];
@@ -310,4 +394,9 @@ void c5000Probe_command(const char *arg)
 bool c5000Probe_txLocked()
 {
     return txLocked;
+}
+
+void c5000Probe_init(HR_C5000 *device)
+{
+    chip = device;
 }
