@@ -35,4 +35,13 @@ extern const struct Adc adc1;
 #define CONFIG_BAT_LIION
 #define CONFIG_BAT_NCELLS 2
 
+/* Hardware version is not known: Info > Hw Version would always show 0 */
+#define CONFIG_NO_HW_VERSION
+
+/* No driver yet for beeps and for audio from the MCU to the speaker */
+#define CONFIG_NO_VOICE_OUTPUT
+
+/* Radio driver cannot detect a received CTCSS tone */
+#define CONFIG_NO_CTCSS_RX
+
 #endif

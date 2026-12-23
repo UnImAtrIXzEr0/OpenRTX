@@ -1347,6 +1347,20 @@ ui_macro_keys_test = executable('ui_macro_keys_test',
                                 sources : unit_test_src + ['tests/unit/ui_macro_keys.cpp'],
                                 kwargs  : unit_test_opts)
 
+ui_menu_hidden_test = executable('ui_menu_hidden_test',
+                                 sources : unit_test_src + ['tests/unit/ui_menu_hidden.cpp'],
+                                 kwargs  : unit_test_opts)
+
+# The same for a radio that lacks everything the menus can hide
+ui_menu_none_defs = ['-DCONFIG_NO_HW_VERSION', '-DCONFIG_NO_LED',
+                     '-DCONFIG_NO_VOICE_OUTPUT', '-DCONFIG_NO_CTCSS_RX',
+                     '-DCONFIG_NO_CODEPLUG']
+ui_menu_hidden_none_test = executable('ui_menu_hidden_none_test',
+                                      sources : unit_test_src + ['tests/unit/ui_menu_hidden.cpp'],
+                                      kwargs  : unit_test_opts + {
+                                        'c_args'   : linux_c_args + ui_menu_none_defs,
+                                        'cpp_args' : linux_cpp_args + ui_menu_none_defs})
+
 m17_packet_test = executable('m17_packet_test',
                               sources : unit_test_src + ['tests/unit/M17_packet.cpp'],
                               kwargs  : unit_test_opts)
@@ -1562,6 +1576,8 @@ test('Ring Buffer Test', ringbuf_test)
 test('RTX TX Disable Test', rtx_tx_disable_test)
 test('M17 Packet Disassembly Test', m17_packet_disassembly_test)
 test('M17 Packet Framing Test', m17_packet_framing_test)
+test('UI Hidden Menu Entries Test', ui_menu_hidden_test)
+test('UI Hidden Menu Entries Test, nothing fitted', ui_menu_hidden_none_test)
 test('M17 SMS Packet Test', m17_sms_packet_test)
 test('M17 Packet OpMode Test', m17_packet_opmode_test)
 test('Messages Test', messages_test)
