@@ -31,7 +31,7 @@ static const bool missing = true;
 static const bool missing = false;
 #endif
 
-static const uint8_t INFO_HW_VERSION = 6;
+static const uint8_t INFO_HW_VERSION = 7;
 
 static void press(keyboard_t k)
 {
@@ -68,8 +68,8 @@ TEST_CASE("Entries without effect on the radio are hidden", "[ui][menu]")
 TEST_CASE("Info shows the ranges of the fitted bands only", "[ui][menu]")
 {
     const hwInfo_t *info = platform_getHwInfo();
-    CHECK(_ui_menuItemHidden(MENU_INFO, 4) == (info->vhf_band == 0));
-    CHECK(_ui_menuItemHidden(MENU_INFO, 5) == (info->uhf_band == 0));
+    CHECK(_ui_menuItemHidden(MENU_INFO, 5) == (info->vhf_band == 0));
+    CHECK(_ui_menuItemHidden(MENU_INFO, 6) == (info->uhf_band == 0));
 }
 
 TEST_CASE("Cursor moves off a hidden first entry", "[ui][menu]")
