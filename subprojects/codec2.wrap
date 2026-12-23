@@ -1,5 +1,5 @@
 [wrap-git]
-url = https://github.com/M17-Project/codec2
+url = https://github.com/UnImAtrIXzEr0/codec2
 revision = a298f3789d7ef9e829049ebe14da8845d97ba8c1
 patch_directory = codec2
 
