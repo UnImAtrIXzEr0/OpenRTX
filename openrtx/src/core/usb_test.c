@@ -131,14 +131,15 @@ static volatile uint16_t m17ChipDev = M17_CHIP_DEV_DEFAULT;
 static volatile bool m17ChipMic = false;
 
 /*
- * Microphone recording, one second. The codec thread writes while it is armed;
- * the buffer is only replaced or freed while the codec is stopped.
+ * Microphone recording, one second. The codec thread writes while it is armed.
+ * Not on the heap: the 16 kB would be missing when Codec2 starts, on the
+ * MD-UV3x0 a static buffer goes to the CCM RAM, which has the room.
  */
 #define MIC_REC_SAMPLES 8000
 #define MIC_REC_SKIP 4000
 #define MIC_REC_LINE 32
 
-static int16_t *micRec = NULL;
+static int16_t micRec[MIC_REC_SAMPLES];
 static volatile bool micRecArmed = false;
 static volatile size_t micRecCount = 0; ///< Samples seen, also the skipped
 
@@ -654,20 +655,7 @@ static void cmdMicRec(const char *arg, char *reply, size_t len)
 
     micRecArmed = false;
     micRecCount = 0;
-    if (arg[0] == '0') {
-        free(micRec);
-        micRec = NULL;
-    } else {
-        if (micRec == NULL)
-            micRec = malloc(MIC_REC_SAMPLES * sizeof(int16_t));
-
-        if (micRec == NULL) {
-            snprintf(reply, len, "ERR MEM");
-            return;
-        }
-
-        micRecArmed = true;
-    }
+    micRecArmed = (arg[0] == '1');
 
     snprintf(reply, len, "OK micrec %c", arg[0]);
 }
