@@ -350,6 +350,11 @@ typedef struct ui_state_t
     // Name of the channel being saved to the device memory
     char new_mem_name[17];
 #endif
+#ifdef CONFIG_M17_CHIP_MIC
+    // Info > About: last digits typed, and the M17 mic source is shown
+    uint32_t about_code;
+    bool about_mic_shown;
+#endif
     freq_t new_offset;          // Offset being typed, in kHz
     bool   new_offset_neg;      // Direction of the offset being typed
     // Which state to return to when we exit menu

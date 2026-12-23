@@ -155,6 +155,12 @@ void *ui_threadFunc(void *arg)
             #else
             rtx_cfg.m17Chip = false;
             #endif
+            #ifdef CONFIG_M17_CHIP_MIC
+            rtx_cfg.m17ChipMic = rtx_cfg.m17Chip &&
+                usbTest_m17ChipMic(!state.settings.m17AdcMic);
+            #else
+            rtx_cfg.m17ChipMic = false;
+            #endif
             strncpy(rtx_cfg.source_address,      state.settings.callsign, 10);
             strncpy(rtx_cfg.destination_address, state.channel.m17_dest, 10);
 

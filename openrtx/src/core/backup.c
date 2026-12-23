@@ -638,6 +638,10 @@ static const struct usbSetting usbSettings[] =
 #endif
     { "m17_chip",      US_INT,  0,   1 },
 #endif
+#ifdef CONFIG_M17_CHIP_MIC
+// Index 43 follows "m17_chip"
+    { "m17_chip_mic",  US_INT,  0,   1 },
+#endif
 };
 
 #define USB_SETTING_META 20
@@ -728,6 +732,9 @@ static int usbSettingGet(size_t idx, const struct settings *s)
 #ifdef CONFIG_M17_CHIP_MODEM
         case 42: return settings_m17Chip(s) ? 1 : 0;
 #endif
+#ifdef CONFIG_M17_CHIP_MIC
+        case 43: return s->m17AdcMic ? 0 : 1;
+#endif
         default: return 0;
     }
 }
@@ -789,6 +796,9 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
 #endif
 #ifdef CONFIG_M17_CHIP_MODEM
         case 42: settings_setM17Chip(s, v != 0); break;
+#endif
+#ifdef CONFIG_M17_CHIP_MIC
+        case 43: s->m17AdcMic       = (v == 0); break;
 #endif
         default: break;
     }
@@ -1369,7 +1379,7 @@ static void usbHandleCommand(const char *cmd)
         while(*arg == ' ')
             arg++;
 
-        char reply[96];
+        char reply[USB_TEST_REPLY_MAX];
         usbTest_command(arg, reply, sizeof(reply));
         usbReply(reply);
         return;

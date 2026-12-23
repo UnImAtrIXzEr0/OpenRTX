@@ -541,6 +541,7 @@ mduv3x0_src = ['platform/drivers/CPS/cps_io_native_MDUV3x0.c',
                'platform/drivers/audio/C6000_symbols.cpp',
                'platform/drivers/audio/C6000_fmcopy.cpp',
                'platform/drivers/audio/C6000_modem.cpp',
+               'platform/drivers/audio/stm32_i2s.cpp',
                'platform/drivers/baseband/radio_UV3x0.cpp',
                'platform/drivers/baseband/AT1846S_UV3x0.cpp',
                'platform/drivers/baseband/HR_C6000_UV3x0.cpp']
@@ -1508,7 +1509,8 @@ lastheard_test = executable('lastheard_test',
 # Test mode for host tools over USB, with simulated time, PTT and RTX status
 usb_test_defs = ['-DCONFIG_USB_TEST', '-DCONFIG_TX_PWR_SUB_1W',
                  '-DCONFIG_FM_TEST_SIGNALS', '-DCONFIG_FM_MIC_LEVEL',
-                 '-DCONFIG_USB_BUS_EVENTS', '-DCONFIG_M17_CHIP_MODEM']
+                 '-DCONFIG_USB_BUS_EVENTS', '-DCONFIG_M17_CHIP_MODEM',
+                 '-DCONFIG_M17_CHIP_MIC']
 data_conversion_test = executable('data_conversion_test',
                                   sources : ['openrtx/src/core/data_conversion.c',
                                              'tests/unit/data_conversion.cpp'],

@@ -65,7 +65,9 @@ extern const struct Adc adc1;
 /*
  * Microphone audio input.
  *
- * Oversample by 6, not 8: the mic ADC is triggered by TIM2, clocked at 84MHz,
+ * The mic ADC is oversampled by 6 and decimated in the mic driver (see
+ * micPaths in audio_MDx.cpp), so the codec gets 8 kHz from both mic paths.
+ * By 6, not 8: the mic ADC is triggered by TIM2, clocked at 84MHz,
  * and 84MHz / 48kHz = 1750 is exact, while 84MHz / 64kHz = 1312.5 is not and
  * truncates to 64.024kHz. At 48kHz the mic runs on exactly the same rate as
  * the M17 baseband output (TIM7, also 84MHz / 1750), so the codec2 queue
@@ -77,7 +79,6 @@ extern const struct Adc adc1;
  * recordings with the soft limiter, one speaker).
  */
 #define CONFIG_MIC_GAIN 63
-#define CONFIG_MIC_OVERSAMPLE 6
 
 /*
  * Display backlight dimming.
@@ -170,6 +171,18 @@ extern const struct Adc adc1;
  */
 #define CONFIG_M17_CHIP_MODEM
 #define M17_CHIP_DEFAULT 1
+
+/*
+ * With the chip's modem, take the M17 microphone from the HR_C6000's codec
+ * over I2S instead of the ADC, which needs the mic hardware mod. Setting
+ * "m17_chip_mic" over USB, default 1, 0 = ADC; the code 17642 ("17", "MIC")
+ * typed on Info > About switches it on the radio, and "ORTX-TEST m17mic" for a
+ * test until power-off. The codec's samples are this many dB above the ADC's:
+ * 31.7 dB on an MD-UV390 (upstream PR 596), 30.9 and 32.5 dB measured on one
+ * RT3S.
+ */
+#define CONFIG_M17_CHIP_MIC
+#define M17_CHIP_MIC_LEVEL_DB 32
 
 /*
  * RX frequency correction per band (settings "rx_trim_vhf", "rx_trim_uhf"

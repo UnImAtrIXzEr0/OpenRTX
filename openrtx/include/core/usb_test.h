@@ -45,6 +45,7 @@ extern "C" {
 #define USB_TEST_KEEPALIVE_MS 2000
 #define USB_TEST_IDLE_MS (10 * 60 * 1000)
 #define USB_TEST_ASK_TIMEOUT_MS 30000
+#define USB_TEST_REPLY_MAX 160
 
 #ifdef CONFIG_USB_TEST
 
@@ -54,7 +55,8 @@ extern "C" {
  *   on | state | off | ping | stop | freq <Hz> | mode nfm|fm|m17 |
  *   power <mW> | ctcss <0 or Hz * 10> | rxctcss <0 or Hz * 10> |
  *   rxtrim <Hz> | reg <addr hex> <value hex> | reg clear | m17eq 0|1 |
- *   m17chip 0|1 | m17dev <500..1500> | m17stat |
+ *   m17chip 0|1 | m17mic 0|1 | m17dev <500..1500> | m17stat |
+ *   micrec 0|1|2 | micrec state | micpcm <first sample> |
  *   sig <name> | tx <s>
  * ("ctcss" is the TX tone, "rxctcss" the tone squelch of the receiver)
  * with the signal names off, fm_1k, fm_2tone, fm_carrier, m17_cal, m17_mute,
@@ -192,6 +194,37 @@ bool usbTest_m17Chip(const bool stored);
 uint16_t usbTest_m17ChipDev();
 
 /**
+ * M17 microphone from the baseband chip's codec instead of the ADC ("m17mic"),
+ * with the chip's modem only. Overrides the stored setting and is kept like
+ * usbTest_m17Chip().
+ *
+ * @param stored: the choice in the settings (not m17AdcMic), used until the
+ * host picks one.
+ * @return true for the chip's codec.
+ */
+bool usbTest_m17ChipMic(const bool stored);
+
+/**
+ * Count M17 voice frames sent as silence because the microphone encoder had
+ * stopped, for "m17stat". Called by the RTX thread.
+ */
+void usbTest_countM17MicLost();
+
+/**
+ * Record the microphone for the test bench: "micrec 1" arms the recording of
+ * MIC_REC_SAMPLES samples at 8 kHz of the next voice transmission, from
+ * MIC_REC_SKIP samples after its start, "micrec 2" from its start. "micrec
+ * state" replies with the number of samples recorded, "micpcm" reads 32 of them
+ * as hex, and "micrec 0" discards them.
+ *
+ * Called by the codec thread for each sample, as it comes from the microphone
+ * path, before DC removal, filters and gain.
+ *
+ * @param sample: the sample.
+ */
+void usbTest_micSample(const int16_t sample);
+
+/**
  * Count the symbol slots of the chip's modem, for "m17stat". Called by one
  * thread only.
  *
@@ -235,6 +268,10 @@ static inline void usbTest_answer(bool yes)
 }
 static inline void usbTest_shutdown()
 {
+}
+static inline void usbTest_micSample(const int16_t sample)
+{
+    (void)sample;
 }
 
 #endif /* CONFIG_USB_TEST */
