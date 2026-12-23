@@ -53,6 +53,8 @@ extern "C" {
  * a firmware waiting in its XMODEM backup menu takes as a CRC request:
  *   on | state | off | ping | stop | freq <Hz> | mode nfm|fm|m17 |
  *   power <mW> | ctcss <0 or Hz * 10> | rxctcss <0 or Hz * 10> |
+ *   rxtrim <Hz> | reg <addr hex> <value hex> | reg clear | m17eq 0|1 |
+ *   m17chip 0|1 | m17dev <500..1500> | m17stat |
  *   sig <name> | tx <s>
  * ("ctcss" is the TX tone, "rxctcss" the tone squelch of the receiver)
  * with the signal names off, fm_1k, fm_2tone, fm_carrier, m17_cal, m17_mute,
@@ -126,6 +128,85 @@ bool usbTest_transmitting();
  * @return the number of characters written.
  */
 size_t usbTest_statFields(char *buf, size_t len);
+
+/**
+ * Receiver experiments of the host ("rxtrim", "reg"), for the radio driver
+ * when it enters RX. Empty while the test mode is off.
+ *
+ * @param trimHz: receive frequency offset in Hz.
+ * @param addr: register addresses (0x100 + reg for AT1846S page 1), room for
+ * 8 entries.
+ * @param val: register values, room for 8 entries.
+ * @param count: number of registers.
+ * @return true if there is anything to apply.
+ */
+bool usbTest_rxTweaks(int32_t *trimHz, uint16_t *addr, uint16_t *val,
+                      uint8_t *count);
+
+/**
+ * Tell whether a register from usbTest_rxTweaks() is a TX gain register, to
+ * be written while transmitting FM instead of while receiving.
+ *
+ * @param addr: register address as returned by usbTest_rxTweaks().
+ * @return true for a TX register.
+ */
+bool usbTest_regIsTx(uint16_t addr);
+
+/**
+ * Raw TX power control set by the host ("drive", "apc") instead of the
+ * power table, for measuring a new table.
+ *
+ * @param drive: AT1846S PA drive 0..15, -1 = from the table.
+ * @param apc: APC set point on the factory calibration line, mW, at most
+ * 1000 (the 1 W point), -1 = from the table.
+ * @param dac: raw 12 bit APC DAC value, at most the 1 W point, -1 = from the
+ * table or apc.
+ */
+void usbTest_paRaw(int8_t *drive, int16_t *apc, int16_t *dac);
+
+/**
+ * M17 transmit low shelf correction set by the host ("m17eq"), overriding
+ * the m17TxEq setting while the test mode is on.
+ *
+ * @return 1 or 0 when set by the host, -1 to follow the setting.
+ */
+int8_t usbTest_m17TxEq();
+
+/**
+ * M17 through the baseband chip's own modem instead of the analog paths
+ * ("m17chip"), overriding the stored setting. Unlike the other values it is
+ * kept when the test mode ends, for transmissions with the PTT, until the power
+ * is switched off.
+ *
+ * @param stored: the path in the settings (not m17Analog), used until the host
+ * picks one.
+ * @return true for the chip's modem.
+ */
+bool usbTest_m17Chip(const bool stored);
+
+/**
+ * Deviation of the chip's modem ("m17dev"), kept like usbTest_m17Chip().
+ *
+ * @return factor on the DMR modulation calibration, in thousandths.
+ */
+uint16_t usbTest_m17ChipDev();
+
+/**
+ * Count the symbol slots of the chip's modem, for "m17stat". Called by one
+ * thread only.
+ *
+ * @param served: slots given to the chip.
+ * @param missed: slots that got no symbols in time.
+ */
+void usbTest_countM17Slots(uint32_t served, uint32_t missed);
+
+/**
+ * Count M17 glitches since power-on, for "m17stat". Called by the RTX thread.
+ *
+ * @param underruns: times the voice decoder had no frame to play.
+ * @param late: transmit baseband blocks that were not ready in time.
+ */
+void usbTest_countM17Glitches(uint32_t underruns, uint32_t late);
 
 /**
  * End the test mode and restore the radio state before it is saved at

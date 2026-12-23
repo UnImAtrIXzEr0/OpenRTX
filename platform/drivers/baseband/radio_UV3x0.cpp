@@ -11,11 +11,16 @@
 #include "calibration/calibInfo_MDx.h"
 #include "hwconfig.h"
 #include <algorithm>
+#include <cmath>
 #include "core/utils.h"
 #include "radioUtils.h"
 #include "drivers/baseband/HR_C6000.h"
 #include "drivers/baseband/AT1846S.h"
 #include "core/state.h"
+#include "core/usb_test.h"
+#ifdef CONFIG_M17_CHIP_MODEM
+#include "drivers/audio/C6000_modem.h"
+#endif
 
 
 static const rtxStatus_t *config;                // Pointer to data structure with radio configuration
@@ -29,6 +34,9 @@ static uint8_t rxModBias  = 0;                   // VCXO bias for RX
 static uint8_t txModBias  = 0;                   // VCXO bias for TX
 
 static enum opstatus radioStatus;                // Current operating status
+#ifdef CONFIG_USB_TEST
+static bool testTxRegs = false;                 // Test TX gain registers written
+#endif
 
 HR_C6000 C6000((const struct spiDevice *) &c6000_spi, { DMR_CS }); // HR_C6000 driver
 static AT1846S& at1846s = AT1846S::instance();   // AT1846S driver
@@ -242,9 +250,10 @@ static bool fmCompressor()
  * In M17 the carrier comes out about 300 Hz above the FM carrier on both
  * bands, the same in Hz and not in ppm. It does not come from the PWM
  * baseband (a DC offset there does not reach the carrier, the path to the
- * HR_C6000 is AC coupled) but from inside the HR_C6000 line input path. The
- * bias moves the 26 MHz reference instead, about 0.0966 ppm per step (42 Hz
- * at 435 MHz, measured), so the steps are worked out for the TX frequency.
+ * HR_C6000 is AC coupled) but from inside the HR_C6000; its own modem has the
+ * same offset (+340 Hz on both bands, measured on one RT3S). The bias moves
+ * the 26 MHz reference instead, about 0.0966 ppm per step (42 Hz at 435 MHz,
+ * measured), so the steps are worked out for the TX frequency.
  */
 static int16_t m17CarrierTrim(const rtxStatus_t *config)
 {
@@ -310,7 +319,43 @@ void radio_enableRx()
 
     C6000.setModBias(vcxoBias(rxModBias, 0));
     fmMicAgc(false);
-    at1846s.setFrequency(config->rxFrequency);
+
+    freq_t rxFreq = config->rxFrequency;
+    #ifdef CONFIG_RX_TRIM
+    // Per band receive frequency correction (settings)
+    int32_t bandTrim = (rxFreq < 300000000) ? state.settings.rxTrimVhf
+                                            : state.settings.rxTrimUhf;
+    rxFreq = static_cast< freq_t >(static_cast< int32_t >(rxFreq) + bandTrim);
+    #endif
+    #ifdef CONFIG_USB_TEST
+    // Test bench experiments: receive frequency offset and filter register
+    // values, set before the frequency so its config reload applies them.
+    // The bandwidth setting writes these registers again on every change.
+    int32_t  trimHz;
+    uint16_t regAddr[8];
+    uint16_t regVal[8];
+    uint8_t  regCount;
+    if(testTxRegs)
+    {
+        // TX gain registers of the last transmission back to normal
+        if(config->opMode == OPMODE_FM)
+            at1846s.setBandwidth((config->bandwidth == BW_25) ?
+                                 AT1846S_BW::_25 : AT1846S_BW::_12P5);
+        testTxRegs = false;
+    }
+
+    if(usbTest_rxTweaks(&trimHz, regAddr, regVal, &regCount))
+    {
+        for(uint8_t i = 0; i < regCount; i++)
+        {
+            if(usbTest_regIsTx(regAddr[i]) == false)
+                at1846s.writeTestRegister(regAddr[i], regVal[i]);
+        }
+
+        rxFreq = static_cast< freq_t >(static_cast< int32_t >(rxFreq) + trimHz);
+    }
+    #endif
+    at1846s.setFrequency(rxFreq);
 
     // De-emphasis of the received FM audio, done by the AT1846S. Set before
     // entering RX, as the pre-emphasis is before entering TX.
@@ -446,6 +491,16 @@ void radio_enableTx()
     // so the loop is kept at the 1W point and the drive level of the AT1846S
     // (reg 0x0A[14:11], 15 = default) is reduced instead. With drive 9 or
     // more the loop still reaches 1W.
+    //
+    // On 2m (measured 144.85-145.75MHz with a tinySA) the PA drive has no
+    // effect: the loop reaches the 1W point at every drive level. The lowest
+    // set point on the calibration line (power 0) gives about 0.28W. Below
+    // that the APC DAC is set lower than the calibration line, by the steps
+    // (12 bit) in vhfLowPoints: the PA starts at about 540 steps below, 100mW
+    // were 195 steps below, 200mW 91 steps below. Measured on a single RT3S;
+    // the output there moved up to 2dB with battery and temperature, so 100mW
+    // is about 65 to 160mW. The offset to the radio's own calibration line
+    // should fit other units better than a fixed DAC value.
     struct PwrPoint { float out; float cal; };
     static constexpr PwrPoint apcPoints[] =
     {
@@ -456,6 +511,25 @@ void radio_enableTx()
         {4.73f, 5.000f}
     };
 
+    static constexpr PwrPoint apcPointsVhf[] =
+    {
+        {0.28f, 0.000f},
+        {0.36f, 0.150f},
+        {0.46f, 0.391f},
+        {0.91f, 1.108f},
+        {2.29f, 2.583f},
+        {5.75f, 5.000f}
+    };
+
+    struct DacPoint { float out; float steps; };
+    static constexpr DacPoint vhfLowPoints[] =
+    {
+        {0.045f, 291.0f},
+        {0.100f, 195.0f},
+        {0.200f,  91.0f},
+        {0.280f,   0.0f}
+    };
+
     struct DrvPoint { float out; float drive; };
     static constexpr DrvPoint drvPoints[] =
     {
@@ -464,14 +538,41 @@ void radio_enableTx()
         {0.20f, 6.0f}
     };
 
-    constexpr size_t numApc = sizeof(apcPoints) / sizeof(apcPoints[0]);
     constexpr size_t numDrv = sizeof(drvPoints) / sizeof(drvPoints[0]);
+
+    const bool      vhf  = (config->txFrequency < 300000000);
+    const PwrPoint* apcP = vhf ? apcPointsVhf : apcPoints;
+    const size_t numApc  = vhf ? (sizeof(apcPointsVhf) / sizeof(apcPointsVhf[0]))
+                               : (sizeof(apcPoints) / sizeof(apcPoints[0]));
 
     float   reqPower = static_cast < float >(config->txPower) / 1000.0f;
     float   power    = 1.0f;
+    float   dacBelow = 0.0f;    // 12 bit DAC steps below the calibration line
     uint8_t paDrive  = 15;
 
-    if(reqPower < apcPoints[0].out)
+    if(vhf && (reqPower < apcP[0].out))
+    {
+        // Below the calibration line on 2m, see above. Interpolated in dB.
+        constexpr size_t numLow = sizeof(vhfLowPoints) / sizeof(vhfLowPoints[0]);
+        power    = apcP[0].cal;
+        dacBelow = vhfLowPoints[0].steps;
+        for(size_t i = 1; i < numLow; i++)
+        {
+            if(reqPower <= vhfLowPoints[i].out)
+            {
+                const DacPoint& lo = vhfLowPoints[i - 1];
+                const DacPoint& hi = vhfLowPoints[i];
+                if(reqPower > lo.out)
+                {
+                    float pos = std::log10(reqPower / lo.out)
+                              / std::log10(hi.out / lo.out);
+                    dacBelow  = lo.steps + (hi.steps - lo.steps) * pos;
+                }
+                break;
+            }
+        }
+    }
+    else if(reqPower < apcP[0].out)
     {
         float drive = drvPoints[numDrv - 1].drive;
         if(reqPower <= drvPoints[0].out)
@@ -495,19 +596,35 @@ void radio_enableTx()
     }
     else
     {
-        power = apcPoints[numApc - 1].cal;
+        power = apcP[numApc - 1].cal;
         for(size_t i = 1; i < numApc; i++)
         {
-            if(reqPower <= apcPoints[i].out)
+            if(reqPower <= apcP[i].out)
             {
-                const PwrPoint& lo = apcPoints[i - 1];
-                const PwrPoint& hi = apcPoints[i];
+                const PwrPoint& lo = apcP[i - 1];
+                const PwrPoint& hi = apcP[i];
                 power = lo.cal + (hi.cal - lo.cal)
                       * (reqPower - lo.out) / (hi.out - lo.out);
                 break;
             }
         }
     }
+
+    #ifdef CONFIG_USB_TEST
+    // Test bench: raw drive and APC set point for measuring a new table,
+    // never above the 1 W calibration point
+    int8_t  testDrive;
+    int16_t testApc;
+    int16_t testDac;
+    usbTest_paRaw(&testDrive, &testApc, &testDac);
+    if(testDrive >= 0)
+        paDrive = static_cast< uint8_t >(testDrive);
+    if(testApc >= 0)
+    {
+        power    = std::min(static_cast< float >(testApc) / 1000.0f, 1.0f);
+        dacBelow = 0.0f;
+    }
+    #endif
 
     at1846s.setPaDrive(paDrive);
 
@@ -519,7 +636,20 @@ void radio_enableTx()
     // Use the full 12 bit DAC resolution instead of truncating the set point
     // to 8 bit: near the bottom of the range one 8 bit step is worth tens of
     // mW of output power.
-    DAC->DHR12L1 = static_cast< uint16_t >(apc * 256.0f) & 0xFFF0;
+    float    dacF   = std::max(apc * 256.0f - dacBelow * 16.0f, 0.0f);
+    uint16_t dacVal = static_cast< uint16_t >(dacF) & 0xFFF0;
+
+    #ifdef CONFIG_USB_TEST
+    // Test bench: raw DAC value below the calibration line, never above the
+    // 1 W point
+    if(testDac >= 0)
+    {
+        uint16_t maxDac = static_cast< uint16_t >(pwrLo * 256.0f) & 0xFFF0;
+        dacVal = std::min(static_cast< uint16_t >(testDac << 4), maxDac);
+    }
+    #endif
+
+    DAC->DHR12L1 = dacVal;
 
     switch(config->opMode)
     {
@@ -562,7 +692,10 @@ void radio_enableTx()
 
         case OPMODE_M17:
             fmMicAgc(false);
-            C6000.startAnalogTx(TxAudioSource::LINE_IN, FmConfig::BW_25kHz);
+            // Baseband from the PWM, unless the chip's own modem sends M17
+            if(config->m17Chip == false)
+                C6000.startAnalogTx(TxAudioSource::LINE_IN,
+                                    FmConfig::BW_25kHz);
             break;
 
         default:
@@ -616,6 +749,26 @@ void radio_enableTx()
     #endif
 
     applyTxTones();
+
+    #ifdef CONFIG_USB_TEST
+    // Test bench experiments: FM TX gain registers, e.g. the tone level
+    if(config->opMode == OPMODE_FM)
+    {
+        int32_t  trimHz;
+        uint16_t regAddr[8];
+        uint16_t regVal[8];
+        uint8_t  regCount;
+        usbTest_rxTweaks(&trimHz, regAddr, regVal, &regCount);
+        for(uint8_t i = 0; i < regCount; i++)
+        {
+            if(usbTest_regIsTx(regAddr[i]))
+            {
+                at1846s.writeTestRegister(regAddr[i], regVal[i]);
+                testTxRegs = true;
+            }
+        }
+    }
+    #endif
 
     txStarted.frequency = config->txFrequency;
     txStarted.power     = config->txPower;
@@ -691,6 +844,19 @@ void radio_updateConfiguration()
     // HR_C6000 modulation amplitude
     uint8_t Q = interpCalParameter(config->txFrequency, txCalPoints, qRangeCal,
                                                                      calPoints);
+
+    #ifdef CONFIG_M17_CHIP_MODEM
+    // The chip's modem sends M17 symbols as DMR ones: scale the DMR
+    // calibration from DMR's outer deviation (1944 Hz) to M17's (2400 Hz)
+    bool chip = (config->opMode == OPMODE_M17) && config->m17Chip;
+    if(chip)
+    {
+        uint32_t scaled = (Q * usbTest_m17ChipDev() + 500) / 1000;
+        Q = std::min< uint32_t >(scaled, UINT8_MAX);
+    }
+    C6000modem_useChip(chip);
+    #endif
+
     C6000.setModAmplitude(0, Q);
 
     // Set bandwidth, only for analog FM mode

@@ -71,8 +71,12 @@ extern const struct Adc adc1;
  * the M17 baseband output (TIM7, also 84MHz / 1750), so the codec2 queue
  * between them no longer fills up and drops a 20ms voice frame about once a
  * minute during a transmission.
+ *
+ * M17 mic gain 63 (36 dB): with 30 dB speech at 5 cm reached Codec2 about
+ * 10 dB below its reference level; 36 dB gave +4 dB without clipping (bench
+ * recordings with the soft limiter, one speaker).
  */
-#define CONFIG_MIC_GAIN 32
+#define CONFIG_MIC_GAIN 63
 #define CONFIG_MIC_OVERSAMPLE 6
 
 /*
@@ -148,6 +152,32 @@ extern const struct Adc adc1;
  * and +329 Hz at 145.5 MHz uncorrected, +13 Hz on both bands with -33.
  */
 #define M17_DC_TRIM_DEFAULT -33
+
+/*
+ * M17 TX low shelf correction (setting "m17_tx_eq" over USB, 0 = off): the
+ * M17 transmit path of one MD-UV380 (RT3S) put out about 3.3 dB too much
+ * modulation below 20 Hz on 2 m and 70 cm (zero 68.3 Hz, pole 46.8 Hz). With
+ * the inverse filter the symbol EVM went from 9-10 % to 5-6 %, deviation,
+ * adjacent channel power and FM unchanged. Values from that one radio only.
+ */
+#define CONFIG_M17_TX_EQ
+#define M17_TX_EQ_DEFAULT 1
+
+/*
+ * M17 also through the HR_C6000's own modem instead of the analog baseband
+ * paths: setting "m17_chip" over USB, default 1, 0 = analog, or for a test
+ * ("ORTX-TEST m17chip") until power-off.
+ */
+#define CONFIG_M17_CHIP_MODEM
+
+/*
+ * RX frequency correction per band (settings "rx_trim_vhf", "rx_trim_uhf"
+ * over USB, Hz, default 0), and the CTCSS hold time over USB ("ctcss_hold",
+ * ms). One RT3S had its NFM receive filter centred about 0.7 kHz above its
+ * own carrier on 70 cm; -700 Hz there made 2 m worse, so each band has its
+ * own value.
+ */
+#define CONFIG_RX_TRIM
 
 /* Channels saved on the radio: 64 slots in 3 flash sectors from this address,
  * at the end of the (unused) DMR user database area */

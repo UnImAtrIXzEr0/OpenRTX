@@ -99,7 +99,7 @@ int8_t codec_micGainDefaultDb();
  * Range of the mic gain that can be set, in dB.
  */
 #define CODEC_MIC_GAIN_MIN_DB 6
-#define CODEC_MIC_GAIN_MAX_DB 31
+#define CODEC_MIC_GAIN_MAX_DB 42
 
 /**
  * Get current oprational status of the codec thread.
@@ -132,6 +132,16 @@ uint32_t codec_encodedFrames();
  * @return number of clipped frames.
  */
 uint32_t codec_clippedFrames();
+
+/**
+ * Get the number of encoded frames whose mic audio was strongly overdriven,
+ * since the codec was last started: at least one sample reached twice full
+ * scale (+6 dBFS) after the mic gain, before the soft limiter. Normal loud
+ * speech that the limiter only shapes does not count.
+ *
+ * @return number of overdriven frames.
+ */
+uint32_t codec_overdrivenFrames();
 
 /**
  * Mic level of the last encoded 20 ms frame, after gain: the peak in dB

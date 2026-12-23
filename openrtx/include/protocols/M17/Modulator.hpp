@@ -13,6 +13,7 @@
 
 #include "core/audio_stream.h"
 #include "protocols/M17/PwmCompensator.hpp"
+#include "protocols/M17/TxShelfEq.hpp"
 #include "protocols/M17/Constants.hpp"
 #include "core/audio_path.h"
 #include <cstdint>
@@ -98,6 +99,13 @@ public:
     void invertPhase(const bool status);
 
     /**
+     * Enable the transmit low shelf correction (MD-UV3x0 only, test bench).
+     *
+     * @param status: true to enable.
+     */
+    void setTxEq(const bool status);
+
+    /**
      * Get the number of baseband blocks that were not ready in time, since
      * the modulator was last started. Each of them was at least partly
      * played before being fully written, corrupting the frame on air.
@@ -108,6 +116,15 @@ public:
     {
         return lateCount;
     }
+
+    /**
+     * Send one sample per symbol, at the symbol rate, instead of the
+     * RRC-filtered baseband: for radios that shape and modulate the symbols
+     * themselves. Takes effect at the next start().
+     *
+     * @param status: if set to true symbols are sent.
+     */
+    void outputSymbols(const bool status);
 
 private:
 
@@ -136,11 +153,16 @@ private:
     bool                         txRunning;        ///< Transmission running.
     bool                         invPhase;        ///< Invert signal phase
     uint32_t                     lateCount;       ///< Blocks not ready in time
+    bool                         symbolOut;       ///< Send symbols, not baseband
 
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     PwmCompensator pwmComp;
     bool           basebandCold;    ///< Output network not charged yet
     #endif
+    #if defined(PLATFORM_MDUV3x0)
+    TxShelfEq      txEq;            ///< Low shelf correction
+    #endif
+    bool           txEqOn = false;  ///< Low shelf correction enabled
 };
 
 } /* M17 */

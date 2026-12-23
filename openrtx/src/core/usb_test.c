@@ -100,6 +100,60 @@ struct testValues {
 };
 
 /*
+ * Receiver experiments for the test bench, applied by the radio driver each
+ * time it enters RX while the test mode is on, never stored: an offset of
+ * the receive frequency and raw values of AT1846S filter registers.
+ */
+#define TEST_RX_TRIM_MAX_HZ 4000
+#define TEST_REG_MAX 8
+
+struct testReg {
+    uint16_t addr; ///< Register, 0x100 + reg for page 1 (0x7F = 1)
+    uint16_t val;
+};
+
+static int32_t rxTrimHz = 0;
+static int8_t m17TxEq = -1;
+
+/*
+ * M17 modem of the baseband chip, -1 = as in the settings: kept after the test
+ * mode, for transmissions with the PTT, until power-off. The factor scales the
+ * DMR modulation calibration, made for 1944 Hz, to the 2400 Hz of M17. That
+ * would be 1235; with it one RT3S was 0.6 % (435 MHz) and 2 % (145.5 MHz) low.
+ */
+#define M17_CHIP_DEV_DEFAULT 1256
+#define M17_CHIP_DEV_MIN 500
+#define M17_CHIP_DEV_MAX 1500
+
+static volatile int8_t m17Chip = -1;
+static volatile uint16_t m17ChipDev = M17_CHIP_DEV_DEFAULT;
+
+// Counters since power-on, each written by a single thread
+static volatile uint32_t m17Slots = 0;
+static volatile uint32_t m17SlotsMissed = 0;
+static volatile uint32_t m17Underruns = 0;
+static volatile uint32_t m17Late = 0;
+static int8_t paDrive = -1;
+static int16_t apcCal = -1;
+static int16_t apcDac = -1;
+static struct testReg regs[TEST_REG_MAX];
+static uint8_t regCount = 0;
+
+/*
+ * Registers the host may write: only those that the driver writes again on
+ * every change of the channel bandwidth (AT1846S::setBandwidth), so leaving
+ * the test mode restores them. The TX gain registers in regTx apply while
+ * transmitting FM, all others while receiving.
+ */
+static const uint16_t regTx[] = { 0x041, 0x043, 0x044 };
+
+static const uint16_t regAllowed[] = {
+    0x041, 0x043, 0x044, 0x015, 0x032, 0x03C, 0x03F, 0x048,
+    0x060, 0x062, 0x065, 0x066, 0x106, 0x107, 0x108, 0x109,
+    0x10A, 0x10B, 0x10C, 0x10D, 0x10E, 0x10F, 0x112,
+};
+
+/*
  * Radio state before the test mode, restored when it ends.
  */
 struct savedState {
@@ -237,6 +291,12 @@ static void stopTx(const enum stopReason reason)
 static void endTest(const enum stopReason reason)
 {
     stopTx(reason);
+    rxTrimHz = 0;
+    regCount = 0;
+    m17TxEq = -1;
+    paDrive = -1;
+    apcCal = -1;
+    apcDac = -1;
     if (testState == TEST_STATE_ON)
         restore = true;
 
@@ -405,6 +465,243 @@ static void cmdRxCtcss(const char *arg, char *reply, size_t len)
              values.rxToneEn ? ctcss_tone[values.rxToneIdx] : 0u);
 }
 
+/*
+ * "rxtrim <Hz>": receive frequency offset, -4000..4000 Hz.
+ */
+static void cmdRxTrim(const char *arg, char *reply, size_t len)
+{
+    char *end;
+    long hz = strtol(arg, &end, 10);
+    if ((end == arg) || (*end != '\0') || (hz < -TEST_RX_TRIM_MAX_HZ)
+        || (hz > TEST_RX_TRIM_MAX_HZ)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    rxTrimHz = hz;
+    dirty = true;
+    snprintf(reply, len, "OK rxtrim %ld", hz);
+}
+
+/*
+ * "drive <0..15|off>": AT1846S PA drive (0x0A[14:11]), "apc <0..1000|off>":
+ * APC set point on the factory calibration line in mW, 1000 = the 1 W point
+ * at most, and "dac <0..4095|off>": raw 12 bit APC DAC value, limited to the
+ * 1 W point too, all instead of the power table from the next transmission.
+ * Above the 1 W point never: the 1 W limit of the test mode stays.
+ */
+static void cmdPaRaw(const char *arg, int which, char *reply, size_t len)
+{
+    static const char *const names[] = { "drive", "apc", "dac" };
+    static const long maxVal[] = { 15, 1000, 4095 };
+    const char *name = names[which];
+    long max = maxVal[which];
+    long v = -1;
+
+    if (strcmp(arg, "off") != 0) {
+        char *end;
+        v = strtol(arg, &end, 10);
+        if ((end == arg) || (*end != '\0') || (v < 0) || (v > max)) {
+            snprintf(reply, len, "ERR VALUE");
+            return;
+        }
+    }
+
+    if (which == 0)
+        paDrive = (int8_t)v;
+    else if (which == 1)
+        apcCal = (int16_t)v;
+    else
+        apcDac = (int16_t)v;
+
+    dirty = true;
+    if (v < 0)
+        snprintf(reply, len, "OK %s off", name);
+    else
+        snprintf(reply, len, "OK %s %ld", name, v);
+}
+
+void usbTest_paRaw(int8_t *drive, int16_t *apc, int16_t *dac)
+{
+    pthread_mutex_lock(&testMutex);
+    bool on = (testState == TEST_STATE_ON);
+    *drive = on ? paDrive : -1;
+    *apc = on ? apcCal : -1;
+    *dac = on ? apcDac : -1;
+    pthread_mutex_unlock(&testMutex);
+}
+
+/*
+ * "m17eq <0|1>": M17 transmit low shelf correction, overriding the setting
+ * from the next transmission until the test mode ends.
+ */
+static void cmdM17Eq(const char *arg, char *reply, size_t len)
+{
+    if ((strcmp(arg, "0") != 0) && (strcmp(arg, "1") != 0)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    m17TxEq = (arg[0] == '1') ? 1 : 0;
+    dirty = true;
+    snprintf(reply, len, "OK m17eq %c", arg[0]);
+}
+
+#ifdef CONFIG_M17_CHIP_MODEM
+/*
+ * "m17chip <0|1>": M17 through the analog paths or the baseband chip's modem.
+ */
+static void cmdM17Chip(const char *arg, char *reply, size_t len)
+{
+    if ((strcmp(arg, "0") != 0) && (strcmp(arg, "1") != 0)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    if (txState != TX_IDLE) {
+        snprintf(reply, len, "ERR BUSY");
+        return;
+    }
+
+    m17Chip = (arg[0] == '1') ? 1 : 0;
+    dirty = true;
+    snprintf(reply, len, "OK m17chip %c", arg[0]);
+}
+
+/*
+ * "m17dev <500..1500>": deviation of the chip's modem, in thousandths of the
+ * DMR calibration.
+ */
+static void cmdM17Dev(const char *arg, char *reply, size_t len)
+{
+    char *end;
+    long val = strtol(arg, &end, 10);
+    if ((end == arg) || (*end != '\0') || (val < M17_CHIP_DEV_MIN)
+        || (val > M17_CHIP_DEV_MAX)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    m17ChipDev = (uint16_t)val;
+    dirty = true;
+    snprintf(reply, len, "OK m17dev %ld", val);
+}
+#endif
+
+bool usbTest_m17Chip(const bool stored)
+{
+    return (m17Chip < 0) ? stored : (m17Chip != 0);
+}
+
+uint16_t usbTest_m17ChipDev()
+{
+    return m17ChipDev;
+}
+
+void usbTest_countM17Slots(uint32_t served, uint32_t missed)
+{
+    m17Slots = m17Slots + served;
+    m17SlotsMissed = m17SlotsMissed + missed;
+}
+
+void usbTest_countM17Glitches(uint32_t underruns, uint32_t late)
+{
+    m17Underruns = m17Underruns + underruns;
+    m17Late = m17Late + late;
+}
+
+/*
+ * "reg <addr> <value>" (hex, lower case), "reg clear": raw value of an
+ * AT1846S filter register while receiving or of a gain register while
+ * transmitting FM, see regAllowed.
+ */
+static void cmdReg(const char *arg, char *reply, size_t len)
+{
+    if (strcmp(arg, "clear") == 0) {
+        regCount = 0;
+        dirty = true;
+        snprintf(reply, len, "OK reg clear");
+        return;
+    }
+
+    char *end;
+    unsigned long addr = strtoul(arg, &end, 16);
+    if ((end == arg) || (*end != ' ')) {
+        snprintf(reply, len, "ERR SYNTAX");
+        return;
+    }
+
+    const char *valStr = end + 1;
+    unsigned long val = strtoul(valStr, &end, 16);
+    if ((end == valStr) || (*end != '\0') || (val > 0xFFFF)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    bool allowed = false;
+    for (size_t i = 0; i < ARRAY_SIZE(regAllowed); i++) {
+        if (regAllowed[i] == addr)
+            allowed = true;
+    }
+
+    if (allowed == false) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    size_t i = 0;
+    while ((i < regCount) && (regs[i].addr != addr))
+        i++;
+
+    if (i == TEST_REG_MAX) {
+        snprintf(reply, len, "ERR BUSY");
+        return;
+    }
+
+    regs[i].addr = addr;
+    regs[i].val = val;
+    if (i == regCount)
+        regCount++;
+
+    dirty = true;
+    snprintf(reply, len, "OK reg %03lx %04lx", addr, val);
+}
+
+bool usbTest_regIsTx(uint16_t addr)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(regTx); i++) {
+        if (regTx[i] == addr)
+            return true;
+    }
+
+    return false;
+}
+
+int8_t usbTest_m17TxEq()
+{
+    pthread_mutex_lock(&testMutex);
+    int8_t val = (testState == TEST_STATE_ON) ? m17TxEq : -1;
+    pthread_mutex_unlock(&testMutex);
+
+    return val;
+}
+
+bool usbTest_rxTweaks(int32_t *trimHz, uint16_t *addr, uint16_t *val,
+                      uint8_t *count)
+{
+    pthread_mutex_lock(&testMutex);
+    bool on = (testState == TEST_STATE_ON);
+    *trimHz = on ? rxTrimHz : 0;
+    *count = on ? regCount : 0;
+    for (uint8_t i = 0; i < *count; i++) {
+        addr[i] = regs[i].addr;
+        val[i] = regs[i].val;
+    }
+    pthread_mutex_unlock(&testMutex);
+
+    return (*trimHz != 0) || (*count != 0);
+}
+
 static void cmdSig(const char *arg, char *reply, size_t len)
 {
     for (size_t i = 0; i < ARRAY_SIZE(sigNames); i++) {
@@ -492,6 +789,30 @@ void usbTest_command(const char *arg, char *reply, size_t len)
         cmdCtcss(arg + 6, reply, len);
     } else if (strncmp(arg, "rxctcss ", 8) == 0) {
         cmdRxCtcss(arg + 8, reply, len);
+    } else if (strncmp(arg, "rxtrim ", 7) == 0) {
+        cmdRxTrim(arg + 7, reply, len);
+    } else if (strncmp(arg, "drive ", 6) == 0) {
+        cmdPaRaw(arg + 6, 0, reply, len);
+    } else if (strncmp(arg, "apc ", 4) == 0) {
+        cmdPaRaw(arg + 4, 1, reply, len);
+    } else if (strncmp(arg, "dac ", 4) == 0) {
+        cmdPaRaw(arg + 4, 2, reply, len);
+    } else if (strncmp(arg, "m17eq ", 6) == 0) {
+        cmdM17Eq(arg + 6, reply, len);
+#ifdef CONFIG_M17_CHIP_MODEM
+    } else if (strncmp(arg, "m17chip ", 8) == 0) {
+        cmdM17Chip(arg + 8, reply, len);
+    } else if (strncmp(arg, "m17dev ", 7) == 0) {
+        cmdM17Dev(arg + 7, reply, len);
+#endif
+    } else if (strcmp(arg, "m17stat") == 0) {
+        snprintf(reply, len,
+                 "OK m17stat chip=%d slots=%lu miss=%lu late=%lu und=%lu",
+                 usbTest_m17Chip(!state.settings.m17Analog) ? 1 : 0,
+                 (unsigned long)m17Slots, (unsigned long)m17SlotsMissed,
+                 (unsigned long)m17Late, (unsigned long)m17Underruns);
+    } else if (strncmp(arg, "reg ", 4) == 0) {
+        cmdReg(arg + 4, reply, len);
     } else if (strncmp(arg, "sig ", 4) == 0) {
         cmdSig(arg + 4, reply, len);
     } else if (strncmp(arg, "tx ", 3) == 0) {
@@ -773,16 +1094,18 @@ size_t usbTest_statFields(char *buf, size_t len)
     }
 
     // The signal really set, not the requested one: read without the state
-    // mutex, a single byte written by the UI thread
+    // mutex, a single byte written by the UI thread. While the UI thread has
+    // not taken over the host's values yet, the requested one.
     uint8_t signal = values.signal;
-    if (testState == TEST_STATE_ON)
+    if ((testState == TEST_STATE_ON) && (dirty == false))
         signal = state.testSignal;
 
     int n = snprintf(buf, len,
                      " test=%d tfreq=%lu tmode=%s pwr_mw=%lu sig=%s"
                      " tctcss=%u rctcss=%u txleft_ms=%lu stop=%s mic_pk=%d"
                      " last_mic_pk=%d last_ms=%lu last_frames=%lu"
-                     " last_clip=%lu",
+                     " last_clip=%lu rxtrim=%ld regs=%u m17eq=%d"
+                     " drive=%d apc=%d dac=%d",
                      testVal, (unsigned long)values.freq,
                      modeName(values.mode, values.bandwidth),
                      (unsigned long)values.power, signalName(signal),
@@ -791,7 +1114,9 @@ size_t usbTest_statFields(char *buf, size_t len)
                      (unsigned long)left, stopNames[lastStop], (int)micPeak,
                      (int)lastTx.micPeak, (unsigned long)lastTx.ms,
                      (unsigned long)lastTx.frames,
-                     (unsigned long)lastTx.clipped);
+                     (unsigned long)lastTx.clipped, (long)rxTrimHz,
+                     (unsigned)regCount, (int)m17TxEq, (int)paDrive,
+                     (int)apcCal, (int)apcDac);
     micPeak = -90;
 
     pthread_mutex_unlock(&testMutex);

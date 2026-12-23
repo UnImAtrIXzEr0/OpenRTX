@@ -1764,8 +1764,8 @@ int _ui_getAudioMicValueName(char *buf, uint8_t max_len, uint8_t index)
 #ifdef CONFIG_M17
         case AM_GAIN_M17:
         {
-            int db = (st->m17MicDb == 0) ? codec_micGainDefaultDb()
-                                         : (int) st->m17MicDb;
+            int db = (settings_m17MicDb(st) == 0) ? codec_micGainDefaultDb()
+                                                  : (int) settings_m17MicDb(st);
             sniprintf(buf, max_len, "%d dB", db);
             break;
         }

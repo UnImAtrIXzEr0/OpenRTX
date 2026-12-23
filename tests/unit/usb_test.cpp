@@ -245,6 +245,16 @@ TEST_CASE("USB test mode checks the values", "[usbtest]")
     state.testSignal = TEST_OFF;
     REQUIRE(stat().find(" sig=off ") != std::string::npos);
 
+    // Right after a sig command STAT shows the requested signal, before the
+    // UI thread has taken it over
+    REQUIRE(cmd("sig fm_2tone") == "OK sig fm_2tone");
+    REQUIRE(stat().find(" sig=fm_2tone ") != std::string::npos);
+    run(10);
+    REQUIRE(state.testSignal == TEST_FM_2TONE);
+    REQUIRE(cmd("sig fm_1k") == "OK sig fm_1k");
+    run(10);
+    state.testSignal = TEST_OFF;
+
     // A transmission sets it again
     REQUIRE(cmd("tx 1") == "OK tx 1");
     run(200, 1000);
@@ -496,4 +506,105 @@ TEST_CASE("USB test reports the last transmission", "[usbtest]")
     REQUIRE(stat().find(" last_frames=50 last_clip=3") != std::string::npos);
     cmd("off");
     run(10);
+}
+
+TEST_CASE("USB test mode receiver experiments", "[usbtest]")
+{
+    startOn();
+
+    int32_t trim;
+    uint16_t addr[8];
+    uint16_t val[8];
+    uint8_t n;
+    REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n) == false);
+
+    REQUIRE(cmd("rxtrim -1188") == "OK rxtrim -1188");
+    REQUIRE(cmd("rxtrim 4001") == "ERR VALUE");
+    REQUIRE(cmd("rxtrim 12x") == "ERR VALUE");
+    REQUIRE(cmd("reg 15 1300") == "OK reg 015 1300");
+    REQUIRE(cmd("reg 10a 0314") == "OK reg 10a 0314");
+    REQUIRE(cmd("reg 15 1500") == "OK reg 015 1500");
+    REQUIRE(cmd("reg 30 0000") == "ERR VALUE");
+    REQUIRE(cmd("reg 15 10000") == "ERR VALUE");
+    REQUIRE(cmd("reg 15") == "ERR SYNTAX");
+    REQUIRE(cmd("reg 41 4111") == "OK reg 041 4111");
+    REQUIRE(cmd("reg 59 0000") == "ERR VALUE");
+
+    REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n));
+    REQUIRE(trim == -1188);
+    REQUIRE(n == 3);
+    REQUIRE(addr[0] == 0x015);
+    REQUIRE(val[0] == 0x1500);
+    REQUIRE(addr[1] == 0x10A);
+    REQUIRE(val[1] == 0x0314);
+    REQUIRE(addr[2] == 0x041);
+    REQUIRE(val[2] == 0x4111);
+    REQUIRE(usbTest_regIsTx(0x041));
+    REQUIRE(usbTest_regIsTx(0x044));
+    REQUIRE(usbTest_regIsTx(0x015) == false);
+
+    REQUIRE(cmd("reg clear") == "OK reg clear");
+    REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n));
+    REQUIRE(n == 0);
+
+    REQUIRE(usbTest_m17TxEq() == -1);
+    REQUIRE(cmd("m17eq 1") == "OK m17eq 1");
+    REQUIRE(cmd("m17eq 2") == "ERR VALUE");
+    REQUIRE(usbTest_m17TxEq() == 1);
+    REQUIRE(cmd("m17eq 0") == "OK m17eq 0");
+    REQUIRE(usbTest_m17TxEq() == 0);
+    REQUIRE(stat().find(" m17eq=0") != std::string::npos);
+
+    // The stored setting counts until the host picks a path
+    REQUIRE(usbTest_m17Chip(false) == false);
+    REQUIRE(usbTest_m17Chip(true));
+    REQUIRE(cmd("m17chip 0") == "OK m17chip 0");
+    REQUIRE(usbTest_m17Chip(true) == false);
+    REQUIRE(usbTest_m17ChipDev() == 1256);
+    REQUIRE(cmd("m17chip 2") == "ERR VALUE");
+    REQUIRE(cmd("m17chip 1") == "OK m17chip 1");
+    REQUIRE(usbTest_m17Chip(false));
+    REQUIRE(cmd("m17dev 499") == "ERR VALUE");
+    REQUIRE(cmd("m17dev 1501") == "ERR VALUE");
+    REQUIRE(cmd("m17dev 1210") == "OK m17dev 1210");
+    REQUIRE(usbTest_m17ChipDev() == 1210);
+    usbTest_countM17Slots(1, 0);
+    usbTest_countM17Slots(1, 2);
+    usbTest_countM17Glitches(3, 4);
+    REQUIRE(cmd("m17stat") == "OK m17stat chip=1 slots=2 miss=2 late=4 und=3");
+
+    int8_t drive;
+    int16_t apc;
+    int16_t dac;
+    usbTest_paRaw(&drive, &apc, &dac);
+    REQUIRE(drive == -1);
+    REQUIRE(apc == -1);
+    REQUIRE(cmd("drive 4") == "OK drive 4");
+    REQUIRE(cmd("drive 16") == "ERR VALUE");
+    REQUIRE(cmd("apc 350") == "OK apc 350");
+    REQUIRE(cmd("apc 1001") == "ERR VALUE");
+    REQUIRE(cmd("apc -1") == "ERR VALUE");
+    usbTest_paRaw(&drive, &apc, &dac);
+    REQUIRE(drive == 4);
+    REQUIRE(apc == 350);
+    REQUIRE(stat().find(" drive=4 apc=350 dac=-1") != std::string::npos);
+    REQUIRE(cmd("dac 800") == "OK dac 800");
+    REQUIRE(cmd("dac 4096") == "ERR VALUE");
+    usbTest_paRaw(&drive, &apc, &dac);
+    REQUIRE(dac == 800);
+    REQUIRE(cmd("drive off") == "OK drive off");
+    usbTest_paRaw(&drive, &apc, &dac);
+    REQUIRE(drive == -1);
+
+    // Nothing is kept after the test mode
+    REQUIRE(cmd("off") == "OK off");
+    REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n) == false);
+    REQUIRE(trim == 0);
+    REQUIRE(usbTest_m17TxEq() == -1);
+    // but the modem, for transmissions with the PTT
+    REQUIRE(usbTest_m17Chip(false));
+    REQUIRE(usbTest_m17ChipDev() == 1210);
+    usbTest_paRaw(&drive, &apc, &dac);
+    REQUIRE(apc == -1);
+    REQUIRE(dac == -1);
 }

@@ -150,6 +150,11 @@ void *ui_threadFunc(void *arg)
             // Copy new M17 CAN, source and destination addresses
             rtx_cfg.m17_can = state.channel.m17_can;
             rtx_cfg.canRxEn = state.settings.m17_can_rx;
+            #ifdef CONFIG_M17_CHIP_MODEM
+            rtx_cfg.m17Chip = usbTest_m17Chip(!state.settings.m17Analog);
+            #else
+            rtx_cfg.m17Chip = false;
+            #endif
             strncpy(rtx_cfg.source_address,      state.settings.callsign, 10);
             strncpy(rtx_cfg.destination_address, state.channel.m17_dest, 10);
 

@@ -19,6 +19,7 @@
 #include "core/state.h"
 #include "core/utils.h"
 #include "rtx/rtx.h"
+#include "core/usb_test.h"
 #include <cstring>
 
 #ifdef PLATFORM_MOD17
@@ -27,6 +28,21 @@
 
 extern mod17Calib_t mod17CalData;
 #endif
+
+/**
+ * M17 TX low shelf correction: the setting, or the host's choice in the USB
+ * test mode.
+ */
+static bool txEqEnabled()
+{
+    bool on = (state.settings.m17TxEq != 0);
+#ifdef CONFIG_USB_TEST
+    int8_t host = usbTest_m17TxEq();
+    if (host >= 0)
+        on = (host != 0);
+#endif
+    return on;
+}
 
 /*
  * Gain on the decoded voice of received M17 calls.
@@ -169,7 +185,7 @@ OpMode_M17::OpMode_M17() :
     startRx(false), startTx(false), locked(false), dataValid(false),
     extendedCall(false), rxFrameSeen(false), streamEnded(false),
     lastRxType(FrameType::UNKNOWN), invertTxPhase(false), invertRxPhase(false),
-    txLateBlocks(0), txDroppedFrames(0), txClippedFrames(0), txClipTicks(0),
+    txLateBlocks(0), txDroppedFrames(0), txOverdrivenFrames(0), txClipTicks(0),
     rxUnderruns(0), rxDroppedFrames(0), rxGlitchTicks(0), currRxPkt(nullptr),
     currTxPkt(nullptr), csmaStart(0), csmaSlot(0), csmaRand(0x4D3137)
 {
@@ -237,6 +253,20 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
     invertRxPhase = true;
 #endif
 
+    // A modem change takes effect at once: receive again from the new source
+    if (status->m17Chip != chipModem) {
+        chipModem = status->m17Chip;
+        if (status->opStatus == RX) {
+            demodulator.stopBasebandSampling();
+            codec_stop(rxAudioPath);
+            audioPath_release(rxAudioPath);
+            rxClearTransmission(status);
+            locked = false;
+            startRx = true;
+            status->opStatus = OFF;
+        }
+    }
+
     // Main FSM logic
     switch (status->opStatus) {
         case OFF:
@@ -275,6 +305,9 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
             }
 
             if ((underruns != rxUnderruns) || (dropped != rxDroppedFrames)) {
+#ifdef CONFIG_USB_TEST
+                usbTest_countM17Glitches(underruns - rxUnderruns, 0);
+#endif
                 rxUnderruns = underruns;
                 rxDroppedFrames = dropped;
                 rxGlitchTicks = 25;
@@ -296,8 +329,9 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
         }
 
         case TX:
-            // Green and red (mixed colour) for about one second after the
-            // mic audio clipped, see txState(); red alone otherwise.
+            // Yellow (green and red) for about one second after the mic was
+            // strongly overdriven, see txState(); red alone otherwise, also
+            // for loud speech that the soft limiter only shapes.
             if (txClipTicks > 0) {
                 platform_ledOn(GREEN);
                 platform_ledOn(RED);
@@ -731,7 +765,8 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         encoder.encodeLsf(lsf, m17Frame);
 
         txAudioPath = audioPath_request(SOURCE_MIC, SINK_MCU, PRIO_TX);
-        codec_setMicConfig(state.settings.m17MicDb, state.settings.m17MicFilter,
+        codec_setMicConfig(settings_m17MicDb(&state.settings),
+                           state.settings.m17MicFilter,
                            eqDb(state.settings.m17TxBass),
                            eqDb(state.settings.m17TxTreble));
         codec_startEncode(txAudioPath);
@@ -752,7 +787,11 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         bertSequence.reset();
         bool bert = (txTest == TEST_M17_BERT);
 
-        modulator.invertPhase(invertTxPhase);
+        // The baseband chip takes symbols, and its own mapping is the right
+        // phase: the inversion is for the analog path
+        modulator.outputSymbols(status->m17Chip);
+        modulator.invertPhase(invertTxPhase && (status->m17Chip == false));
+        modulator.setTxEq(txEqEnabled());
         modulator.start();
         radio_enableTx();
         modulator.sendPreamble(bert ? 5 : 4, bert);
@@ -775,7 +814,7 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         // the 200ms of preamble and LSF, but those frames never reach the air
         txLateBlocks = modulator.lateBlocks();
         txDroppedFrames = codec_droppedFrames();
-        txClippedFrames = codec_clippedFrames();
+        txOverdrivenFrames = codec_overdrivenFrames();
         txClipTicks = 0;
     }
     payload_t dataFrame;
@@ -791,6 +830,9 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         lastFrame = true;
         startRx = true;
         status->opStatus = OFF;
+#ifdef CONFIG_USB_TEST
+        usbTest_countM17Glitches(0, modulator.lateBlocks() - txLateBlocks);
+#endif
     }
 
     if (txTestIsTone()) {
@@ -828,10 +870,10 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     encoder.encodeStreamFrame(dataFrame, m17Frame, lastFrame);
     modulator.sendFrame(m17Frame);
 
-    // Signal mic clipping on the LED
-    uint32_t clipped = codec_clippedFrames();
-    if (clipped != txClippedFrames) {
-        txClippedFrames = clipped;
+    // Signal strong mic overdrive on the LED
+    uint32_t overdriven = codec_overdrivenFrames();
+    if (overdriven != txOverdrivenFrames) {
+        txOverdrivenFrames = overdriven;
         txClipTicks = 25;
     }
 
@@ -941,7 +983,11 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
         encoder.encodeLsf(lsf, m17Frame);
 
         // Baseband output first, as for voice: see txState()
-        modulator.invertPhase(invertTxPhase);
+        // The baseband chip takes symbols, and its own mapping is the right
+        // phase: the inversion is for the analog path
+        modulator.outputSymbols(status->m17Chip);
+        modulator.invertPhase(invertTxPhase && (status->m17Chip == false));
+        modulator.setTxEq(txEqEnabled());
         modulator.start();
         radio_enableTx();
         // A packet is short, often a single frame right after the LSF:

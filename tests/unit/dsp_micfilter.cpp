@@ -6,10 +6,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
 #include "core/dsp.h"
+#include "protocols/M17/TxShelfEq.hpp"
 
 static constexpr float FS = 8000.0f;
 static constexpr float PI = 3.14159265f;
@@ -74,4 +76,53 @@ TEST_CASE("Mic filter blocks DC and saturates", "[dsp][micfilter]")
         if (in == INT16_MAX)
             REQUIRE(out > -20000);
     }
+}
+
+TEST_CASE("Soft limiter is linear below the knee and never clips",
+          "[dsp][softlimit]")
+{
+    bool limited = false;
+    REQUIRE(dsp_softLimit(1000.0f, &limited) == 1000);
+    REQUIRE(dsp_softLimit(-16384.0f, &limited) == -16384);
+    REQUIRE(limited == false);
+
+    // Above the knee: compressed, monotonic, inside the int16 range
+    int16_t prev = 16384;
+    for (float x = 17000.0f; x < 200000.0f; x *= 1.2f) {
+        int16_t y = dsp_softLimit(x, &limited);
+        REQUIRE(y >= prev);
+        REQUIRE(y <= INT16_MAX);
+        REQUIRE(dsp_softLimit(-x, &limited) == -y);
+        prev = y;
+    }
+    REQUIRE(limited == true);
+
+    // Twice full scale (6 dB over) is compressed but still below full scale
+    REQUIRE(dsp_softLimit(65536.0f, &limited) < INT16_MAX);
+    REQUIRE(dsp_softLimit(65536.0f, &limited) > 32000);
+}
+
+TEST_CASE("M17 TX shelf correction: 0.685 at DC, unity above", "[dsp][m17]")
+{
+    // Steady state gain for a sine at f Hz, 48 kHz sample rate
+    auto gain = [](float f) {
+        M17::TxShelfEq eq;
+        float peak = 0.0f;
+        for (int n = 0; n < 96000; n++) {
+            float y = eq(sinf(2.0f * (float)M_PI * f * n / 48000.0f));
+            if (n >= 48000)
+                peak = std::max(peak, fabsf(y));
+        }
+        return peak;
+    };
+
+    M17::TxShelfEq dc;
+    float y = 0.0f;
+    for (int n = 0; n < 48000; n++)
+        y = dc(1.0f);
+    REQUIRE(fabsf(y - 0.685f) < 0.005f);
+
+    REQUIRE(fabsf(gain(1000.0f) - 1.0f) < 0.01f);
+    REQUIRE(fabsf(gain(2400.0f) - 1.0f) < 0.01f);
+    REQUIRE(gain(10.0f) < 0.75f);
 }

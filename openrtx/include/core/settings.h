@@ -90,6 +90,18 @@ enum fmPreEmph
 };
 
 /**
+ * FM receive with tone squelch: time the audio stays open when the CTCSS tone
+ * is lost while the squelch is open. A weak or fading signal drops the tone
+ * for 100 to 150 ms; without a hold every drop cuts the audio. A tail
+ * elimination mute closes at once. 0 turns the hold off.
+ */
+#define CTCSS_HOLD_DEFAULT_MS 200
+#define CTCSS_HOLD_MAX_MS     1000
+
+/** Largest RX frequency correction, Hz */
+#define RX_TRIM_MAX_HZ 4000
+
+/**
  * CTCSS squelch tail elimination: at the end of a transmission the CTCSS
  * tone keeps going for a short time with its phase shifted, which tells the
  * receiver to mute at once instead of letting the squelch tail through. The
@@ -196,9 +208,15 @@ struct settings
     uint8_t  fmAgcLevel      : 3,  ///< FM mic AGC target, HR_C6000 0xC3 = 2 * (value + 1)
              ctcssTail       : 2,  ///< CTCSS tail elimination, see enum ctcssTail
              batteryPercent  : 1,  ///< With showBatteryIcon: percentage inside the icon
-             _reserved4      : 2;  ///< Reserved for future use, keep set to 0
+             _reserved4      : 1,  ///< Reserved for future use, keep set to 0
+             m17Analog       : 1;  ///< M17 by the analog paths, not the baseband chip's modem
     int8_t   m17DcTrim;            ///< M17 TX carrier correction, 10 Hz steps
     int16_t  refTrim;              ///< Reference oscillator correction, bias steps
+    uint8_t  m17MicGainDb;         ///< M17 mic gain in dB up to 42, 0 = m17MicDb
+    uint8_t  m17TxEq;              ///< M17 TX low shelf correction on (1) or off
+    uint16_t ctcssHoldMs;          ///< FM RX: keep the audio open for a short CTCSS loss
+    int16_t  rxTrimVhf;            ///< RX frequency correction below 300 MHz, Hz
+    int16_t  rxTrimUhf;            ///< RX frequency correction from 300 MHz, Hz
 }
 __attribute__((packed));
 
@@ -256,13 +274,43 @@ static const struct settings default_settings =
     CTCSS_TAIL_OFF,               // No CTCSS tail elimination
     0,                            // Battery: no percentage next to the icon
     0,                            // not used
+    0,                            // M17 through the baseband chip's modem
 #ifdef CONFIG_M17_DC_TRIM
     M17_DC_TRIM_DEFAULT,          // M17 TX carrier correction, see hwconfig.h
 #else
     0,                            // M17 TX carrier correction: none
 #endif
     0,                            // Reference oscillator correction: none
+    0,                            // M17 mic gain: as m17MicDb
+#ifdef CONFIG_M17_TX_EQ
+    M17_TX_EQ_DEFAULT,            // M17 TX low shelf correction, see hwconfig.h
+#else
+    0,                            // M17 TX low shelf correction: off
+#endif
+    CTCSS_HOLD_DEFAULT_MS,        // CTCSS hold time
+    0,                            // RX frequency correction VHF: none
+    0,                            // RX frequency correction UHF: none
 };
+
+/**
+ * M17 mic gain in dB, 0 for the platform default. The 5 bit m17MicDb holds
+ * gains up to 31 dB only: higher gains are in m17MicGainDb, which settings
+ * stored by older firmware leave at 0.
+ */
+static inline int8_t settings_m17MicDb(const struct settings *s)
+{
+    return (s->m17MicGainDb != 0) ? (int8_t) s->m17MicGainDb
+                                  : (int8_t) s->m17MicDb;
+}
+
+/**
+ * Set the M17 mic gain in dB, 0 for the platform default.
+ */
+static inline void settings_setM17MicDb(struct settings *s, const int8_t db)
+{
+    s->m17MicGainDb = (db > 0) ? (uint8_t) db : 0;
+    s->m17MicDb     = (db > 31) ? 31 : ((db > 0) ? (uint8_t) db : 0);
+}
 
 /**
  * Initialize a settings storage.

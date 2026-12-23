@@ -191,6 +191,7 @@ private:
     bool startRx;                    ///< Flag for RX management.
     bool startTx;                    ///< Flag for TX management.
     bool locked;                     ///< Demodulator locked on data stream.
+    bool chipModem = false;          ///< M17 through the baseband chip.
     bool dataValid;                  ///< Demodulated data is valid
     bool extendedCall;               ///< Extended callsign data received
     bool rxFrameSeen;                ///< A frame was decoded in this lock
@@ -208,8 +209,8 @@ private:
     uint16_t gpsTimer;               ///< GPS data transmission interval timer
     uint32_t txLateBlocks;           ///< Late baseband blocks seen so far
     uint32_t txDroppedFrames;        ///< Dropped voice frames seen so far
-    uint32_t txClippedFrames;        ///< Clipped mic frames seen so far
-    uint8_t txClipTicks;             ///< Frames left to show mic clipping
+    uint32_t txOverdrivenFrames;     ///< Overdriven mic frames seen so far
+    uint8_t txClipTicks;             ///< Frames left to show mic overdrive
     uint32_t rxUnderruns;            ///< Decoder underruns seen so far
     uint32_t rxDroppedFrames;        ///< Frames dropped on a full queue
     uint8_t rxGlitchTicks;           ///< Updates left to show an RX glitch

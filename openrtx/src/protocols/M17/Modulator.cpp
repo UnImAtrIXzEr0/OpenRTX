@@ -6,6 +6,7 @@
 
 #include <new>
 #include <cstddef>
+#include <algorithm>
 #include <cstring>
 #include "protocols/M17/Modulator.hpp"
 #include "protocols/M17/Utils.hpp"
@@ -39,9 +40,13 @@ void Modulator::init()
     baseband_buffer = std::make_unique< int16_t[] >(2 * FRAME_SAMPLES);
     idleBuffer      = baseband_buffer.get();
     txRunning       = false;
+    symbolOut       = false;
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     pwmComp.reset();
     basebandCold = true;
+    #endif
+    #if defined(PLATFORM_MDUV3x0)
+    txEq.reset();
     #endif
 }
 
@@ -71,9 +76,10 @@ bool Modulator::start()
     if(outPath < 0)
         return false;
 
-    outStream = audioStream_start(outPath, baseband_buffer.get(),
-                                  2*FRAME_SAMPLES, TX_SAMPLE_RATE,
-                                  STREAM_OUTPUT | BUF_CIRC_DOUBLE);
+    const size_t   frame = symbolOut ? FRAME_SYMBOLS : FRAME_SAMPLES;
+    const uint32_t rate  = symbolOut ? SYMBOL_RATE : TX_SAMPLE_RATE;
+    outStream = audioStream_start(outPath, baseband_buffer.get(), 2 * frame,
+                                  rate, STREAM_OUTPUT | BUF_CIRC_DOUBLE);
 
     if(outStream < 0)
         return false;
@@ -94,7 +100,7 @@ bool Modulator::start()
      * since init(), idle at the center level long enough for this to settle
      * before the transmitter is keyed.
      */
-    if(basebandCold)
+    if(basebandCold && (symbolOut == false))
     {
         sleepFor(0, 500);
         basebandCold = false;
@@ -176,9 +182,13 @@ void Modulator::stop()
      * the baseband: without this, the transmission was cut about 8ms before
      * the end of the last frame (OpenRTX issue #251, on the MD-UV380).
      */
-    symbols.fill(0);
-    symbolsToBaseband();
-    sendBaseband();
+    // With symbol output the radio's driver ends the transmission itself.
+    if(symbolOut == false)
+    {
+        symbols.fill(0);
+        symbolsToBaseband();
+        sendBaseband();
+    }
 
     audioStream_stop(outStream);
     txRunning  = false;
@@ -188,6 +198,9 @@ void Modulator::stop()
     #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
     pwmComp.reset();
     #endif
+    #if defined(PLATFORM_MDUV3x0)
+    txEq.reset();
+    #endif
 }
 
 void Modulator::invertPhase(const bool status)
@@ -195,9 +208,28 @@ void Modulator::invertPhase(const bool status)
     invPhase = status;
 }
 
+void Modulator::setTxEq(const bool status)
+{
+    txEqOn = status;
+}
+
+void Modulator::outputSymbols(const bool status)
+{
+    symbolOut = status;
+}
+
 
 void Modulator::symbolsToBaseband()
 {
+    if(symbolOut)
+    {
+        // One sample per symbol: the radio shapes the pulses
+        const int8_t sign = invPhase ? -1 : 1;
+        std::transform(symbols.begin(), symbols.end(), idleBuffer,
+                       [sign](const int8_t sym) { return sign * sym; });
+        return;
+    }
+
     memset(idleBuffer, 0x00, FRAME_SAMPLES * sizeof(stream_sample_t));
 
     for(size_t i = 0; i < symbols.size(); i++)
@@ -208,7 +240,12 @@ void Modulator::symbolsToBaseband()
     for(size_t i = 0; i < FRAME_SAMPLES; i++)
     {
         float elem    = static_cast< float >(idleBuffer[i]);
-        elem          = M17::rrc_48k(elem * RRC_GAIN) - RRC_OFFSET;
+        elem          = M17::rrc_48k(elem * RRC_GAIN);
+        #if defined(PLATFORM_MDUV3x0)
+        // Before the offset, which the correction would scale at DC
+        if(txEqOn) elem = txEq(elem);
+        #endif
+        elem          = elem - RRC_OFFSET;
         #if defined(PLATFORM_MD3x0) || defined(PLATFORM_MDUV3x0)
         elem          = pwmComp(elem);
         #endif
