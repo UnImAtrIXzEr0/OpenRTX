@@ -12,14 +12,18 @@
  * Set-up of the physical layer transmission, in order. The values are those
  * proven on the HR_C6000 (HR_C6000::startSymbolTx()); the HR_C5000 datasheet
  * documents the same mode in register 0x10 (bits 4:3 = 00), the 30 ms
- * interrupt and 36 bytes of physical layer data in the data page. 0x35 has the
- * value of the vendor's DMR mode; 0x0D, 0x0E and 0x36 connect the microphone
- * to the codec and its samples to the I2S port.
+ * interrupt and 36 bytes of physical layer data in the data page.
+ *
+ * System clock (0xB9), IF (0x07, 0x08) and 0x35 have the values of the vendor's
+ * DMR mode: with the clock of the FM mode the symbols go out at 4000 instead of
+ * 4800 per second (measured on an MD-380). 0x0D, 0x0E and 0x36 connect the
+ * microphone to the codec and its samples to the I2S port.
  */
 static constexpr struct HR_C5000::RegValue SYMBOL_TX_DEFAULT[] = {
-    { 0x41, 0x00 }, { 0x10, 0x66 }, { 0x20, 0x00 }, { 0x21, 0x02 },
-    { 0x22, 0x86 }, { 0x35, 0x1E }, { 0x0D, 0x8C }, { 0x0E, 0x44 },
-    { 0x36, 0x00 }, { 0x40, 0xE3 }
+    { 0xB9, 0x32 }, { 0x07, 0x0B }, { 0x08, 0xB8 }, { 0x41, 0x00 },
+    { 0x10, 0x66 }, { 0x20, 0x00 }, { 0x21, 0x02 }, { 0x22, 0x86 },
+    { 0x35, 0x1E }, { 0x0D, 0x8C }, { 0x0E, 0x44 }, { 0x36, 0x00 },
+    { 0x40, 0xE3 }
 };
 
 HR_C5000::HR_C5000(const struct spiDevice *uSpi, const struct gpioPin uCs) :
@@ -80,7 +84,7 @@ void HR_C5000::startSymbolTx()
 void HR_C5000::writeSymbolSlot(const uint32_t interrupt, const uint8_t *symbols)
 {
     // As on the HR_C6000: two halves, taken in turn. The datasheet of the
-    // HR_C5000 names only the first one.
+    // HR_C5000 names only the first one, but it sends both (measured).
     const uint8_t addr = ((interrupt & 1) != 0) ? 0 : SYMBOL_SLOT_BYTES;
 
     writeRam(oneHalf ? 0 : addr, symbols, SYMBOL_SLOT_BYTES);

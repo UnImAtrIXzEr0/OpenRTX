@@ -30,8 +30,7 @@ extern const struct audioDriver MD3x0_rx_pair_audio_driver;
 #define RX_PAIR_TAPS 61 ///< Length of each filter, at the stream's sample rate
 
 /**
- * Set one coefficient, starting from all zeros after power-on. The newest
- * sample has index 0.
+ * Change one coefficient until power-off. The newest sample has index 0.
  *
  * @param index: 0 to RX_PAIR_TAPS - 1 for PC3, then the same number for PA2.
  * @param value: coefficient.
@@ -40,7 +39,7 @@ extern const struct audioDriver MD3x0_rx_pair_audio_driver;
 bool rxPair_setTap(const size_t index, const float value);
 
 /**
- * Use the filters, or pass on PC3 alone (after power-on), as needed with the
+ * Use the filters (after power-on), or pass on PC3 alone, as needed with the
  * hardware modification.
  */
 void rxPair_enable(const bool enable);

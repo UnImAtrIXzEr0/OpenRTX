@@ -290,10 +290,14 @@ static void cmdRecord(const char *arg)
  * Registers that the symbol set-up may not contain: reset, clock and PLL, and
  * the transmission control of the analog and protocol modes.
  */
-static bool symbolRegAllowed(const uint8_t reg)
+static bool symbolRegAllowed(const uint8_t reg, const uint8_t value)
 {
+    // System clock: only the values of the vendor's DMR and FM modes
+    if (reg == 0xB9)
+        return (value == 0x32) || (value == 0x33);
+
     static constexpr uint8_t DENIED[] = { 0x00, 0x0A, 0x0B, 0x0C,
-                                          0x60, 0xB9, 0xBA, 0xBB };
+                                          0x60, 0xBA, 0xBB };
     return std::find(std::begin(DENIED), std::end(DENIED), reg)
         == std::end(DENIED);
 }
@@ -314,7 +318,7 @@ static void cmdSymbols(const char *arg)
     } else if (strcmp(arg, "half 1") == 0) {
         chip->useOneSymbolHalf(true);
     } else if ((parse(arg, v, 2, false) == false) || (v[0] > 0xFF)
-               || (v[1] > 0xFF) || (symbolRegAllowed(v[0]) == false)
+               || (v[1] > 0xFF) || (symbolRegAllowed(v[0], v[1]) == false)
                || (chip->changeSymbolSetup(v[0], v[1]) == false)) {
         reply("ERR VALUE");
         return;

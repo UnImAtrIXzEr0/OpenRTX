@@ -38,7 +38,7 @@ public:
 
     /**
      * Start sending symbols in the physical layer mode, see
-     * HR_C6000::startSymbolTx(). Not verified on the HR_C5000 yet.
+     * HR_C6000::startSymbolTx().
      */
     void startSymbolTx();
 

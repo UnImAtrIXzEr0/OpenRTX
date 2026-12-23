@@ -18,8 +18,37 @@ static constexpr uint32_t CH_PC3 = 13;
 static constexpr uint32_t CH_PA2 = 2;
 static constexpr int32_t MID_SCALE = 2048;
 
-static float taps[2][RX_PAIR_TAPS];
-static volatile bool enabled = false;
+/*
+ * Filters found by least squares from recordings of M17 at -70, -90 and
+ * -110 dBm on one unmodified UHF MD-380, for a baseband as sent, before the
+ * receive RRC filter. Gave no errors down to -116 dBm and 0.66 % at -122 dBm
+ * on that radio. Newest sample first: PC3, then PA2.
+ */
+static float taps[2][RX_PAIR_TAPS] = {
+    { 0.602087f,  -0.721021f, -0.241528f, 0.302400f,  0.364282f,  0.096586f,
+      -0.164005f, -0.219406f, -0.087078f, 0.091464f,  0.184327f,  0.149714f,
+      0.035656f,  -0.072562f, -0.110254f, -0.064051f, 0.031011f,  0.116532f,
+      0.142084f,  0.090319f,  -0.012882f, -0.108868f, -0.136486f, -0.070134f,
+      0.056386f,  0.160562f,  0.158531f,  0.024660f,  -0.177206f, -0.320826f,
+      -0.296650f, -0.096319f, 0.158452f,  0.275615f,  0.116286f,  -0.293639f,
+      -0.744673f, -0.947281f, -0.707220f, -0.065660f, 0.693188f,  1.187218f,
+      1.155719f,  0.618846f,  -0.127408f, -0.684486f, -0.787550f, -0.455206f,
+      0.042899f,  0.376298f,  0.371105f,  0.105760f,  -0.177198f, -0.271624f,
+      -0.162738f, -0.009665f, 0.034170f,  0.000083f,  0.068510f,  0.216061f,
+      -0.327933f },
+    { 0.997878f,  0.815384f,  0.628313f,  0.472737f,  0.355679f,  0.263653f,
+      0.176636f,  0.080992f,  -0.024095f, -0.128453f, -0.218419f, -0.284870f,
+      -0.327133f, -0.351185f, -0.364173f, -0.369308f, -0.364491f, -0.345261f,
+      -0.309653f, -0.261344f, -0.208732f, -0.160449f, -0.120358f, -0.085501f,
+      -0.048585f, -0.003492f, 0.049818f,  0.104450f,  0.150628f,  0.182201f,
+      0.201297f,  0.217663f,  0.242440f,  0.279807f,  0.321677f,  0.349315f,
+      0.341886f,  0.287803f,  0.192670f,  0.079046f,  -0.022596f, -0.087565f,
+      -0.108495f, -0.098769f, -0.085874f, -0.097746f, -0.148786f, -0.232433f,
+      -0.324010f, -0.392526f, -0.415693f, -0.390679f, -0.334916f, -0.275847f,
+      -0.233739f, -0.205304f, -0.156095f, -0.026308f, 0.251042f,  0.726140f,
+      1.412087f }
+};
+static volatile bool enabled = true;
 
 // Delay lines, written twice so that the last samples are always in one piece
 static float delay[2][2 * RX_PAIR_TAPS];
