@@ -126,7 +126,7 @@ Everything without a mark was tested on one RT3S; builds, dates and measured val
 - **Battery display** from a measured discharge curve, as icon, percent or both.
 - **Menu sorted by use**: entries that do nothing in the current mode are hidden, the channel knob
   changes values directly, `*` starts the scan (long: save the channel).
-- **PTT works in menus**: it closes the menu and transmits at once. 🔧
+- **PTT works in menus**: it closes the menu and transmits at once.
 - **Frequency trim** of the reference oscillator for RX and TX, set over USB.
 - **Info > Test Page** with live values and test signals (FM tones, M17 patterns, BERT).
 
@@ -208,7 +208,7 @@ At a glance (rows of the tables below):
 | --- | :---: | :---: | :---: | :---: |
 | M17 | 11 | 4 | 0 | 4 |
 | FM | 6 | 1 | 2 | 3 |
-| Radio, display, battery | 8 | 4 | 1 | 2 |
+| Radio, display, battery | 9 | 4 | 1 | 1 |
 | Measuring and USB | 8 | 1 | 0 | 2 |
 
 Legend:
@@ -276,7 +276,7 @@ multimeter.
 | Standby LED heartbeat | 🔧 | Built (test35+) |
 | Scan, channel lists without DMR channels, banks | ✅ | test27, 14 Dec |
 | Device Memory: channels saved on the radio, editable | ✅ / 🔧 | test27, 14 Dec. Power-fail safe journal (PR #52): built |
-| PTT inside a menu leaves the menu and transmits | 🔧 | Built (test32+) |
+| PTT inside a menu leaves the menu and transmits | ✅ | Reported 23 Dec on the RT3S (owner's check, build not noted) |
 | Calm main screen, macro tiles, menus regrouped, knob changes values in settings | ✅ | Daily use, test24-test66 (14-20 Dec; owner's check, no single dated test) |
 | Boot splash and About screen of this fork | ✅ | Shown on every test build, test17-test71 |
 | Fork version from the release tag (`1.0.0-beta.N`) in Info > Build, About and the `ORTX?` ident | ✅ / 🔧 | `ORTX?` checked on the test bench (test72, 21 Dec). Display on the radio: emulator only |
