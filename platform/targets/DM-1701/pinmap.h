@@ -66,6 +66,7 @@
 #define AUDIO_AMP_EN GPIOB,9
 #define SPK_MUTE     GPIOB,8
 #define MIC_PWR      GPIOA,13
+#define RX_AUDIO_MUX GPIOD,9    /* As on the MD-UV3x0, unverified */
 
 /* RTX stage control */
 #define VHF_LNA_EN GPIOA,5
@@ -85,5 +86,7 @@
 #define DMR_CLK   GPIOE,3
 #define DMR_MOSI  GPIOE,4
 #define DMR_MISO  GPIOE,5
+#define DMR_TS_INT  GPIOC,0 /* Timeslot interrupt */
+#define DMR_SYS_INT GPIOC,1 /* System interrupt */
 
 #endif /* PINMAP_H */

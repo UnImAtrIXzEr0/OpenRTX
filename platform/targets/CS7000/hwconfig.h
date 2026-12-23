@@ -74,4 +74,10 @@ extern const struct gpsDevice gps;
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS
 
+/* Hardware version is not known: Info > Hw Version would always show 0 */
+#define CONFIG_NO_HW_VERSION
+
+/* No codeplug driver yet: no memory channels and banks */
+#define CONFIG_NO_CODEPLUG
+
 #endif /* HWCONFIG_H */

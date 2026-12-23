@@ -686,6 +686,7 @@ cs7000p_def += openrtx_def + stm32h743_def + miosix_cm7_def
 ## Baofeng DM-1701
 ##
 dm1701_src = ['openrtx/src/core/backup.c',
+              'openrtx/src/core/usb_test.c',
               'openrtx/src/core/usb_sms.c',
               'openrtx/src/core/xmodem.c',
               'platform/targets/DM-1701/platform.c',
@@ -697,6 +698,9 @@ dm1701_src = ['openrtx/src/core/backup.c',
               'platform/drivers/backlight/backlight_MDx.c',
               'platform/drivers/chSelector/chSelector_UV3x0.c',
               'platform/drivers/audio/Cx000_dac.cpp',
+              'platform/drivers/audio/C6000_symbols.cpp',
+              'platform/drivers/audio/C6000_fmcopy.cpp',
+              'platform/drivers/audio/C6000_modem.cpp',
               'platform/drivers/baseband/radio_UV3x0.cpp',
               'platform/drivers/baseband/AT1846S_UV3x0.cpp',
               'platform/drivers/baseband/HR_C6000_UV3x0.cpp']
@@ -1343,6 +1347,20 @@ ui_macro_keys_test = executable('ui_macro_keys_test',
                                 sources : unit_test_src + ['tests/unit/ui_macro_keys.cpp'],
                                 kwargs  : unit_test_opts)
 
+ui_menu_hidden_test = executable('ui_menu_hidden_test',
+                                 sources : unit_test_src + ['tests/unit/ui_menu_hidden.cpp'],
+                                 kwargs  : unit_test_opts)
+
+# The same for a radio that lacks everything the menus can hide
+ui_menu_none_defs = ['-DCONFIG_NO_HW_VERSION', '-DCONFIG_NO_LED',
+                     '-DCONFIG_NO_VOICE_OUTPUT', '-DCONFIG_NO_CTCSS_RX',
+                     '-DCONFIG_NO_CODEPLUG']
+ui_menu_hidden_none_test = executable('ui_menu_hidden_none_test',
+                                      sources : unit_test_src + ['tests/unit/ui_menu_hidden.cpp'],
+                                      kwargs  : unit_test_opts + {
+                                        'c_args'   : linux_c_args + ui_menu_none_defs,
+                                        'cpp_args' : linux_cpp_args + ui_menu_none_defs})
+
 m17_packet_test = executable('m17_packet_test',
                               sources : unit_test_src + ['tests/unit/M17_packet.cpp'],
                               kwargs  : unit_test_opts)
@@ -1503,6 +1521,16 @@ usb_test_test = executable('usb_test_test',
                              'c_args'   : linux_c_args + usb_test_defs,
                              'cpp_args' : linux_cpp_args + usb_test_defs})
 
+# The same where the analog M17 paths are the default, as on the DM-1701
+usb_test_analog_test = executable('usb_test_analog_test',
+                                  sources : ['openrtx/src/core/usb_test.c',
+                                             'tests/unit/usb_test.cpp'],
+                                  kwargs  : unit_test_opts + {
+                                    'c_args'   : linux_c_args + usb_test_defs
+                                                 + ['-DM17_CHIP_DEFAULT=0'],
+                                    'cpp_args' : linux_cpp_args + usb_test_defs
+                                                 + ['-DM17_CHIP_DEFAULT=0']})
+
 ctcss_tail_rx_test = executable('ctcss_tail_rx_test',
                                 sources : ['tests/unit/ctcss_tail_rx.cpp'],
                                 kwargs  : unit_test_opts)
@@ -1548,6 +1576,8 @@ test('Ring Buffer Test', ringbuf_test)
 test('RTX TX Disable Test', rtx_tx_disable_test)
 test('M17 Packet Disassembly Test', m17_packet_disassembly_test)
 test('M17 Packet Framing Test', m17_packet_framing_test)
+test('UI Hidden Menu Entries Test', ui_menu_hidden_test)
+test('UI Hidden Menu Entries Test, nothing fitted', ui_menu_hidden_none_test)
 test('M17 SMS Packet Test', m17_sms_packet_test)
 test('M17 Packet OpMode Test', m17_packet_opmode_test)
 test('Messages Test', messages_test)
@@ -1559,6 +1589,7 @@ test('DTMF Test', dtmf_test)
 test('Device Memory Power Loss Test', devmem_test)
 test('M17 Last Heard Log Test', lastheard_test)
 test('USB Test Mode Test', usb_test_test)
+test('USB Test Mode Test, M17 analog', usb_test_analog_test)
 test('USB SMS Test', usb_sms_test)
 test('CTCSS Tail RX Test', ctcss_tail_rx_test)
 test('Data Conversion Test', data_conversion_test)

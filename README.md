@@ -324,7 +324,12 @@ multimeter.
 - **Display dimming** cannot go below 9.1 %.
 - **Lowest volume step** is still fairly loud.
 - **DM-1701**: only a first test by one tester, who reports a frequency several 100 Hz too low while
-  the stock firmware is correct. The cause is open; the frequency trim corrects it by hand.
+  the stock firmware is correct. The cause is open; the frequency trim corrects it by hand. Built in
+  but never tested on this radio: power below 1 W (shown with "~", the steps were measured on an
+  RT3S), the chip modem for M17 (off, USB setting `m17_chip`), the M17 low shelf correction (off,
+  `m17_tx_eq`), the USB test mode and switching to the bootloader over USB. If the bootloader does
+  not start by itself after that switch, start it with the buttons. A settings backup must not be
+  moved between a DM-1701 and an RT3S: the stored M17 modem choice means the opposite there.
 - All other radios are untested.
 - Not implemented from the M17 spec: ECDSA signatures, packet types other than SMS, Voice+Data,
   hashed addresses. Encryption is deliberately not implemented.
