@@ -122,7 +122,7 @@ Everything without a mark was tested on one RT3S; builds, dates and measured val
 - **Scan** of channels, memory banks or the VFO band.
 - **Device Memory**: save up to 64 channels on the radio itself and edit them there.
 - **Signal meter in dBm**, calibrated for each band, with the squelch set in dBm on the same scale.
-- **Display dimming** and an adjustable standby brightness; green LED flash in standby 🔧.
+- **Display dimming** and an adjustable standby brightness; green LED flash in standby.
 - **Battery display** from a measured discharge curve, as icon, percent or both.
 - **Menu sorted by use**: entries that do nothing in the current mode are hidden, the channel knob
   changes values directly, `*` starts the scan (long: save the channel).
@@ -208,7 +208,7 @@ At a glance (rows of the tables below):
 | --- | :---: | :---: | :---: | :---: |
 | M17 | 11 | 4 | 0 | 4 |
 | FM | 6 | 1 | 2 | 3 |
-| Radio, display, battery | 9 | 4 | 1 | 1 |
+| Radio, display, battery | 10 | 4 | 1 | 0 |
 | Measuring and USB | 8 | 1 | 0 | 2 |
 
 Legend:
@@ -273,7 +273,7 @@ multimeter.
 | RSSI calibrated per band, linear dBm meter, squelch in dBm | ✅ / 🔧 | Calibration against tinySA, 16-17 Dec (one radio). Squelch in dBm partly tested (test47) |
 | Battery: measured Li-ion curve, voltage correction, icon / percent | ✅ | test55, 19 Dec: 8.31 V shown at 8.355 V (multimeter); ~45 mV pack-dependent offset |
 | Backlight dimming and standby brightness | ⚠️ | 11 steps, lowest step 9.1 % (a finer IrDA-based dimming was tried and reverted, test56) |
-| Standby LED heartbeat | 🔧 | Built (test35+) |
+| Standby LED heartbeat | ✅ | Reported 23 Dec on the RT3S (owner's check, build not noted) |
 | Scan, channel lists without DMR channels, banks | ✅ | test27, 14 Dec |
 | Device Memory: channels saved on the radio, editable | ✅ / 🔧 | test27, 14 Dec. Power-fail safe journal (PR #52): built |
 | PTT inside a menu leaves the menu and transmits | ✅ | Reported 23 Dec on the RT3S (owner's check, build not noted) |
