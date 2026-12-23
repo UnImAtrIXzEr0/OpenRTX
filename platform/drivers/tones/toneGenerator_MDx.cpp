@@ -34,6 +34,14 @@ static const uint8_t sineTable[] =
 
 static const uint32_t baseSineFreq = 35;
 
+/*
+ * Amplitude of the CTCSS tone, 255 is full scale. Set it per device in
+ * hwconfig.h, where the tone generator feeds the modulator directly.
+ */
+#ifndef CONFIG_CTCSS_PWM_LEVEL
+#define CONFIG_CTCSS_PWM_LEVEL 255
+#endif
+
 static uint32_t toneTableIndex = 0; // Current sine table index for CTCSS generator
 static uint32_t toneTableIncr  = 0; // CTCSS sine table index increment per tick
 
@@ -53,7 +61,9 @@ void __attribute__((used)) TIM8_TRG_COM_TIM14_IRQHandler()
     toneTableIndex += toneTableIncr;
     beepTableIndex += beepTableIncr;
 
-    TIM3->CCR2 = sineTable[(toneTableIndex >> 16) & 0xFF];
+    // Scaled around mid-scale: the DC level does not depend on the amplitude
+    int32_t tone = sineTable[(toneTableIndex >> 16) & 0xFF] - 128;
+    TIM3->CCR2   = 128 + ((tone * CONFIG_CTCSS_PWM_LEVEL) / 255);
 
     if(beepLockCount == 0)
     {

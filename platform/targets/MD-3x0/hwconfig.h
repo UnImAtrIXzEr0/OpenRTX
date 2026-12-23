@@ -74,4 +74,10 @@ extern const struct Adc adc1;
 /* Radio driver cannot detect a received CTCSS tone */
 #define CONFIG_NO_CTCSS_RX
 
+/*
+ * CTCSS tone level. Full scale gave 2.2kHz of deviation on a UHF MD-380 at
+ * 435MHz; this is meant to give about 650Hz, not measured yet.
+ */
+#define CONFIG_CTCSS_PWM_LEVEL 75
+
 #endif /* HWCONFIG_H */
