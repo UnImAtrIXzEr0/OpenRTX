@@ -492,12 +492,12 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
         case MENU_INFO:             // Items as in _ui_getInfoValueName
             switch(item)
             {
-                case 4:             // VHF range
+                case 5:             // VHF range
                     return platform_getHwInfo()->vhf_band == 0;
-                case 5:             // UHF range
+                case 6:             // UHF range
                     return platform_getHwInfo()->uhf_band == 0;
 #ifdef CONFIG_NO_HW_VERSION
-                case 6:             // Hw Version
+                case 7:             // Hw Version
                     return true;
 #endif
                 default:
