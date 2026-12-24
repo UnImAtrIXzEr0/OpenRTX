@@ -98,14 +98,15 @@ extern const struct Adc adc1;
 #define CONFIG_C5000_PROBE
 
 /*
- * Bench only: M17 transmission through the HR_C5000's own modem and microphone
- * codec ("ORTX-TEST m17chip 1", "m17mic 1"). Off after power-on. Reception
- * stays on the analog path.
+ * M17 transmission through the HR_C5000's own modem and microphone codec, which
+ * needs no hardware modification: settings "m17_chip" and "m17_chip_mic" over
+ * USB, default 1. Reception stays on the analog path. The microphone level is
+ * measured on one unmodified UHF MD-380, for peaks at -8 to -10 dBFS.
  */
 #define CONFIG_M17_CHIP_MODEM
 #define CONFIG_M17_CHIP_NO_RX
-#define M17_CHIP_DEFAULT 0
+#define M17_CHIP_DEFAULT 1
 #define CONFIG_M17_CHIP_MIC
-#define M17_CHIP_MIC_LEVEL_DB 32
+#define M17_CHIP_MIC_LEVEL_DB 14
 
 #endif /* HWCONFIG_H */
