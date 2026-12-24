@@ -30,18 +30,21 @@
 static constexpr uint32_t WS_POLLS = 200000;    // About 10 ms
 static constexpr uint32_t WS_EDGE_POLLS = 2500; // About 125 us, a frame
 static constexpr uint32_t SYNC_TIMEOUT_MS = 100;
+static constexpr uint32_t COMPARE_MIN_FRAMES = 3 * 8000;
 
 /*
  * Registers of the chip's DMR mode that differ from its FM mode, as the vendor
  * firmware has them while it plays received speech (DL4YHF,
  * https://qsl.net/dl4yhf/RT3/md380_fw.html): the codec is connected to I2S
  * instead of the FM modem, and 0x0E enables LINEOUT. Without 0x36 the chip gives
- * no I2S clock in FM mode (measured on an MD-380).
+ * no I2S clock in FM mode (measured on an MD-380). Bit 4 of 0x0D closes the
+ * switch K2 of the codec, without it LINEOUT stays silent: the vendor firmware
+ * sets it only while speech plays (registers read over USB, confirmed by ear).
  */
 static constexpr struct HR_C5000::RegValue SETUP_DEFAULT[] = {
     { 0xB9, 0x32 }, { 0x07, 0x0B }, { 0x08, 0xB8 }, { 0x10, 0x4F },
     { 0x40, 0x43 }, { 0x41, 0x40 }, { 0x06, 0x21 }, { 0x37, 0xC2 },
-    { 0x36, 0x00 }, { 0x0D, 0x8C }, { 0x0E, 0x4C }
+    { 0x36, 0x00 }, { 0x0D, 0x9C }, { 0x0E, 0x4C }
 };
 static constexpr size_t SETUP_LEN = sizeof(SETUP_DEFAULT)
                                   / sizeof(SETUP_DEFAULT[0]);
@@ -61,12 +64,14 @@ static size_t setupLen;
 static std::array<struct HR_C5000::RegValue, 20> saved;
 static size_t savedLen;
 
-static volatile bool enabled;
+static volatile bool enabled = true;
 static volatile bool active;
 static volatile bool stopping; // Stop requested, end of the stream pending
 static struct C5000speakerStats stats;
 static struct C5000speakerOptions opts;
-static bool usedDmrMode;
+static bool comparing;
+static uint8_t compareStep;
+static uint32_t startFrames; // stats.frames at the start of the stream
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
 /**
@@ -109,12 +114,6 @@ static bool wsWait(const uint8_t level, const uint32_t polls)
     return false;
 }
 
-static void writeSetup()
-{
-    for (size_t i = 0; i < setupLen; i++)
-        chip->writeCfgRegister(setup[i].reg, setup[i].value);
-}
-
 /**
  * Connect the chip's codec to I2S and to the speaker.
  */
@@ -124,18 +123,9 @@ static void chipStart()
     for (size_t i = 0; i < setupLen; i++)
         saved[i] = { setup[i].reg, chip->writtenCfgRegister(setup[i].reg) };
 
-    usedDmrMode = opts.dmrMode;
-    if (usedDmrMode)
-        chip->dmrMode();
-
     gpio_setPin(DMR_SW); // Also powers the amplifier at LINEOUT
-    writeSetup();
-
-    if (opts.restart) {
-        chip->writeCfgRegister(0x00, 0x28); // As dmrMode() and fmMode() do
-        delayMs(1);
-        writeSetup();
-    }
+    for (size_t i = 0; i < setupLen; i++)
+        chip->writeCfgRegister(setup[i].reg, setup[i].value);
 }
 
 /**
@@ -146,14 +136,15 @@ static void chipStop()
     pthread_mutex_lock(&mutex);
 
     if (active) {
-        if (usedDmrMode)
-            chip->fmMode();
-
         for (size_t i = savedLen; i > 0; i--)
             chip->writeCfgRegister(saved[i - 1].reg, saved[i - 1].value);
 
         gpio_clearPin(DMR_SW);
         active = false;
+
+        // Short streams, as from noise after a transmission, do not count
+        if ((stats.frames - startFrames) > COMPARE_MIN_FRAMES)
+            compareStep = (compareStep + 1) % 4;
     }
 
     pthread_mutex_unlock(&mutex);
@@ -167,8 +158,9 @@ static void copyToDma(const struct streamCtx *ctx, const stream_sample_t *in,
 {
     int16_t *out = stereo.get() + 2 * (in - ctx->buffer);
     for (size_t i = 0; i < len; i++) {
-        out[2 * i] = in[i];
-        out[2 * i + 1] = in[i];
+        const int16_t sample = in[i] / (1 << opts.shift);
+        out[2 * i] = sample;
+        out[2 * i + 1] = sample;
     }
 }
 
@@ -195,6 +187,12 @@ static int i2sStart(struct streamCtx *ctx)
     if (stereo == nullptr)
         return -ENOMEM;
 
+    if (comparing) {
+        opts.clockHigh = ((compareStep & 1) == 0);
+        opts.shift = ((compareStep & 2) != 0) ? 2 : 0;
+    }
+
+    startFrames = stats.frames;
     copyToDma(ctx, ctx->buffer, ctx->bufSize);
 
     pthread_mutex_lock(&mutex);
@@ -204,12 +202,12 @@ static int i2sStart(struct streamCtx *ctx)
 
     gpio_setMode(I2S3EXT_SD, ALTERNATE | ALTERNATE_FUNC(5));
 
-    // As I2S3: Philips standard, 16-bit data in a 32-bit channel, clock idle
-    // high. Slave transmit.
+    // Philips standard, 16-bit data in a 32-bit channel, slave transmit. Clock
+    // idle low as the vendor firmware has it, unlike I2S3 here.
     I2S3ext->I2SCFGR = 0;
     I2S3ext->I2SPR = 2;
     I2S3ext->I2SCFGR = SPI_I2SCFGR_I2SMOD | SPI_I2SCFGR_CHLEN
-                     | SPI_I2SCFGR_CKPOL;
+                     | (opts.clockHigh ? SPI_I2SCFGR_CKPOL : 0);
     I2S3ext->CR2 = SPI_CR2_TXDMAEN;
 
     ctx->running = 1;
@@ -269,22 +267,11 @@ void C5000speaker_setOptions(const struct C5000speakerOptions *options)
     opts = *options;
 }
 
-bool C5000speaker_connect(const bool on)
+void C5000speaker_compare(const bool on)
 {
-    if (on == false) {
-        chipStop();
-        return true;
-    }
-
-    if ((chipIsFree() == false) || active)
-        return false;
-
-    pthread_mutex_lock(&mutex);
-    chipStart();
-    streamCtx = NULL;
-    active = true;
-    pthread_mutex_unlock(&mutex);
-    return true;
+    comparing = on;
+    compareStep = 0;
+    opts = {};
 }
 
 void C5000speaker_init(HR_C5000 *device)
