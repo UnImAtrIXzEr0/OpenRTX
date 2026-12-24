@@ -160,8 +160,7 @@ static int i2sStart(struct streamCtx *ctx)
         return -EINVAL;
 
     // Still stopping, or the microphone uses the peripheral
-    if (active || stream.running()
-        || ((SPI3->I2SCFGR & SPI_I2SCFGR_I2SE) != 0))
+    if (active || stream.running() || ((SPI3->I2SCFGR & SPI_I2SCFGR_I2SE) != 0))
         return -EBUSY;
 
     // DMA can't reach the CCM, where .bss lives: the buffer is on the heap

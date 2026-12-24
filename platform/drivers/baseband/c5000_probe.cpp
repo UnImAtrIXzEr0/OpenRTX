@@ -349,7 +349,7 @@ static void replySpeaker(const char *what, const unsigned ms)
 static void cmdSpeakerTest(const char *arg)
 {
     static constexpr size_t LEN = 320;
-    static constexpr int16_t SINE[8] = { 0, 5793, 8192, 5793,
+    static constexpr int16_t SINE[8] = { 0, 5793,  8192,  5793,
                                          0, -5793, -8192, -5793 };
     char *end;
     const unsigned long ms = strtoul(arg, &end, 10);
