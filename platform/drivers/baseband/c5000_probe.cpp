@@ -343,45 +343,45 @@ static void replySpeaker(const char *what, const unsigned ms)
     reply(line);
 }
 
+static constexpr int16_t SINE[8] = {
+    0, 5793, 8192, 5793, 0, -5793, -8192, -5793
+};
+
+static bool m17Receive()
+{
+    const rtxStatus_t *status = rtx_getStatus();
+    return (status->opMode == OPMODE_M17) && (status->opStatus != TX);
+}
+
 /**
- * Play a tone to the speaker, through whichever output is selected. Blocks the
+ * Play 1 kHz to the speaker, through whichever output is selected. Blocks the
  * calling thread, which also serves USB.
+ *
+ * @param ms: duration.
+ * @param shift: attenuation in steps of 6 dB, 0 for -12 dBFS.
+ * @param took: time it took, in ms.
+ * @return false if the tone did not play or did not play to its end.
  */
-static void cmdSpeakerTest(const char *arg)
+static bool playTone(const unsigned long ms, const uint8_t shift,
+                     unsigned *took)
 {
     static constexpr size_t LEN = 320;
-    static constexpr int16_t SINE[8] = { 0, 5793,  8192,  5793,
-                                         0, -5793, -8192, -5793 };
-    char *end;
-    const unsigned long ms = strtoul(arg, &end, 10);
-    if ((end == arg) || (*end != '\0') || (ms < 40) || (ms > 10000)) {
-        reply("ERR VALUE");
-        return;
-    }
 
-    const rtxStatus_t *status = rtx_getStatus();
-    if ((status->opMode != OPMODE_M17) || (status->opStatus == TX)) {
-        reply("ERR MODE");
-        return;
-    }
-
+    *took = 0;
     std::unique_ptr<stream_sample_t[]> buf(new (std::nothrow)
                                                stream_sample_t[LEN]);
-    if (buf == nullptr) {
-        reply("ERR MEMORY");
-        return;
-    }
+    if (buf == nullptr)
+        return false;
 
     for (size_t i = 0; i < LEN; i++)
-        buf[i] = SINE[i % 8];
+        buf[i] = SINE[i % 8] / (1 << shift);
 
     const pathId path = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_PROMPT);
     const streamId id = audioStream_start(path, buf.get(), LEN, 8000,
                                           STREAM_OUTPUT | BUF_CIRC_DOUBLE);
     if (id < 0) {
         audioPath_release(path);
-        reply("ERR AUDIO");
-        return;
+        return false;
     }
 
     // The first half ends within its time, count from there
@@ -394,15 +394,227 @@ static void cmdSpeakerTest(const char *arg)
 
         // The PWM output converts its buffer in place: fill it each time
         for (size_t i = 0; i < (LEN / 2); i++)
-            half[i] = SINE[i % 8];
+            half[i] = SINE[i % 8] / (1 << shift);
 
         ok = outputStream_sync(id, true);
     }
 
-    const unsigned took = getTick() - start;
+    *took = getTick() - start;
     audioStream_stop(id);
     audioPath_release(path);
+    return ok;
+}
+
+static void cmdSpeakerTest(const char *arg)
+{
+    char *end;
+    const unsigned long ms = strtoul(arg, &end, 10);
+    if ((end == arg) || (*end != '\0') || (ms < 40) || (ms > 10000)) {
+        reply("ERR VALUE");
+        return;
+    }
+
+    if (m17Receive() == false) {
+        reply("ERR MODE");
+        return;
+    }
+
+    unsigned took;
+    const bool ok = playTone(ms, 0, &took);
     replySpeaker(ok ? "test" : "aborted", took);
+}
+
+/*
+ * Set-ups of the speaker path to try, as changes to the default one of the
+ * speaker driver. No I2S clock comes without 0x36 = 00.
+ */
+enum class ToneSource : uint8_t {
+    I2S,       // Samples over I2S
+    FIFO,      // 32 samples every 4 ms over SPI, as on the HR_C6000
+    WORDS,     // One sample at a time over SPI, as in the HR_C5000 datasheet
+    FM_RECEIVE // None: noise of the chip's own FM receiver
+};
+
+struct SpeakerTrial {
+    ToneSource source;
+    bool dmrMode;
+    bool restart;
+    uint8_t count;
+    struct HR_C5000::RegValue regs[7];
+};
+
+static constexpr struct SpeakerTrial TRIALS[] = {
+    // 1: does LINEOUT reach the speaker at all? FM mode, output enabled
+    { ToneSource::FM_RECEIVE,
+      false,
+      false,
+      7,
+      { { 0xB9, 0x33 },
+        { 0x07, 0x0E },
+        { 0x08, 0x10 },
+        { 0x10, 0x80 },
+        { 0x06, 0x00 },
+        { 0x36, 0xF0 },
+        { 0x41, 0x00 } } },
+    // 2 to 6: I2S, with the interface reset after the change of mode
+    { ToneSource::I2S, false, true, 0, {} },
+    { ToneSource::I2S, true, false, 0, {} },
+    { ToneSource::I2S, true, true, 1, { { 0x22, 0x26 } } },
+    { ToneSource::I2S, true, true, 1, { { 0x06, 0x22 } } },
+    { ToneSource::I2S, true, true, 1, { { 0x06, 0x20 } } },
+    // 7 to 10: "OpenMusic", samples over SPI
+    { ToneSource::FIFO, false, false, 1, { { 0x06, 0x22 } } },
+    { ToneSource::FIFO, true, true, 1, { { 0x06, 0x22 } } },
+    { ToneSource::WORDS, true, true, 1, { { 0x06, 0x22 } } },
+    { ToneSource::WORDS,
+      false,
+      false,
+      5,
+      { { 0xB9, 0x33 },
+        { 0x07, 0x0E },
+        { 0x08, 0x10 },
+        { 0x10, 0x80 },
+        { 0x06, 0x02 } } },
+};
+static constexpr size_t TRIAL_COUNT = sizeof(TRIALS) / sizeof(TRIALS[0]);
+
+/**
+ * Send samples to the chip's codec over SPI, big endian.
+ */
+static void sendWords(const int16_t *samples, const size_t count)
+{
+    const auto *spi = reinterpret_cast<const struct spiDevice *>(&c5000_spi);
+    uint8_t data[2 + 2 * 32] = { 0x03, 0x00 };
+    for (size_t i = 0; i < count; i++) {
+        data[2 + 2 * i] = static_cast<uint16_t>(samples[i]) >> 8;
+        data[3 + 2 * i] = static_cast<uint16_t>(samples[i]) & 0xFF;
+    }
+
+    ScopedChipSelect cs(spi, chipCs);
+    spi_send(spi, data, 2 + 2 * count);
+}
+
+/**
+ * Connect the codec and feed it over SPI, or not at all, for a while.
+ */
+static bool playDirect(const ToneSource source, const unsigned ms)
+{
+    const pathId path = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_PROMPT);
+    if (path < 0)
+        return false;
+
+    const bool ok = C5000speaker_connect(true);
+    if (ok) {
+        int16_t block[32];
+        for (size_t i = 0; i < 32; i++)
+            block[i] = SINE[i % 8];
+
+        const long long end = getTick() + ms;
+        for (long long next = getTick(); next < end;) {
+            if (source == ToneSource::FM_RECEIVE) {
+                next = end;
+            } else if (source == ToneSource::FIFO) {
+                sendWords(block, 32);
+                next += 4;
+            } else {
+                for (size_t i = 0; i < 8; i++) {
+                    sendWords(&block[i], 1);
+                    delayUs(60);
+                }
+                next += 1;
+            }
+
+            sleepUntil(next);
+        }
+
+        C5000speaker_connect(false);
+    }
+
+    audioPath_release(path);
+    return ok;
+}
+
+static bool playTrial(const size_t index, unsigned *took)
+{
+    static constexpr unsigned TRIAL_MS = 1500;
+    const struct SpeakerTrial &trial = TRIALS[index];
+    const struct C5000speakerOptions options = { true, trial.dmrMode,
+                                                 trial.restart };
+    const struct C5000speakerOptions none = { false, false, false };
+
+    C5000speaker_resetSetup();
+    for (size_t i = 0; i < trial.count; i++)
+        C5000speaker_changeSetup(trial.regs[i].reg, trial.regs[i].value);
+
+    C5000speaker_setOptions(&options);
+    C5000speaker_enable(true);
+
+    bool ok;
+    if (trial.source == ToneSource::I2S) {
+        ok = playTone(TRIAL_MS, 0, took);
+    } else {
+        ok = playDirect(trial.source, TRIAL_MS);
+        *took = TRIAL_MS;
+    }
+
+    // The end of a stream frees the chip some ms later
+    sleepFor(0, 100);
+    C5000speaker_enable(false);
+    C5000speaker_setOptions(&none);
+    C5000speaker_resetSetup();
+    return ok;
+}
+
+static void cmdSpeakerSweep(const char *arg)
+{
+    char *end;
+    const unsigned long delay = strtoul(arg, &end, 10);
+    if ((end == arg) || (*end != '\0') || (delay > 120)) {
+        reply("ERR VALUE");
+        return;
+    }
+
+    if ((txLocked == false) || (m17Receive() == false)) {
+        reply("ERR MODE");
+        return;
+    }
+
+    reply("OK spk sweep");
+    sleepFor(delay, 0);
+
+    unsigned took;
+    for (size_t i = 0; (i < TRIAL_COUNT) && m17Receive(); i++) {
+        // The PWM output bypasses the volume knob: 12 dB below the tone
+        C5000speaker_enable(false);
+        for (size_t beep = 0; beep <= i; beep++) {
+            playTone(60, 2, &took);
+            sleepFor(0, ((beep % 5) == 4) ? 500 : 180);
+        }
+
+        sleepFor(0, 500);
+        playTrial(i, &took);
+        sleepFor(1, 0);
+    }
+}
+
+static void cmdSpeakerOne(const char *arg)
+{
+    char *end;
+    const unsigned long number = strtoul(arg, &end, 10);
+    if ((end == arg) || (*end != '\0') || (number < 1)
+        || (number > TRIAL_COUNT)) {
+        reply("ERR VALUE");
+        return;
+    }
+
+    if ((txLocked == false) || (m17Receive() == false)) {
+        reply("ERR MODE");
+        return;
+    }
+
+    unsigned took;
+    const bool ok = playTrial(number - 1, &took);
+    replySpeaker(ok ? "one" : "failed", took);
 }
 
 static void cmdSpeaker(const char *arg)
@@ -415,6 +627,10 @@ static void cmdSpeaker(const char *arg)
         replySpeaker("stat", 0);
     } else if (strncmp(arg, "test ", 5) == 0) {
         cmdSpeakerTest(arg + 5);
+    } else if (strncmp(arg, "sweep ", 6) == 0) {
+        cmdSpeakerSweep(arg + 6);
+    } else if (strncmp(arg, "one ", 4) == 0) {
+        cmdSpeakerOne(arg + 4);
     } else if (parse(arg, v, 2, false) && (v[0] <= 0xFF) && (v[1] <= 0xFF)
                && symbolRegAllowed(v[0], v[1])
                && C5000speaker_changeSetup(v[0], v[1])) {

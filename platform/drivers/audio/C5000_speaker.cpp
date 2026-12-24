@@ -35,12 +35,13 @@ static constexpr uint32_t SYNC_TIMEOUT_MS = 100;
  * Registers of the chip's DMR mode that differ from its FM mode, as the vendor
  * firmware has them while it plays received speech (DL4YHF,
  * https://qsl.net/dl4yhf/RT3/md380_fw.html): the codec is connected to I2S
- * instead of the FM modem, and 0x0E enables LINEOUT.
+ * instead of the FM modem, and 0x0E enables LINEOUT. Without 0x36 the chip gives
+ * no I2S clock in FM mode (measured on an MD-380).
  */
 static constexpr struct HR_C5000::RegValue SETUP_DEFAULT[] = {
     { 0xB9, 0x32 }, { 0x07, 0x0B }, { 0x08, 0xB8 }, { 0x10, 0x4F },
     { 0x40, 0x43 }, { 0x41, 0x40 }, { 0x06, 0x21 }, { 0x37, 0xC2 },
-    { 0x0D, 0x8C }, { 0x0E, 0x4C }
+    { 0x36, 0x00 }, { 0x0D, 0x8C }, { 0x0E, 0x4C }
 };
 static constexpr size_t SETUP_LEN = sizeof(SETUP_DEFAULT)
                                   / sizeof(SETUP_DEFAULT[0]);
@@ -64,6 +65,8 @@ static volatile bool enabled;
 static volatile bool active;
 static volatile bool stopping; // Stop requested, end of the stream pending
 static struct C5000speakerStats stats;
+static struct C5000speakerOptions opts;
+static bool usedDmrMode;
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
 /**
@@ -106,6 +109,12 @@ static bool wsWait(const uint8_t level, const uint32_t polls)
     return false;
 }
 
+static void writeSetup()
+{
+    for (size_t i = 0; i < setupLen; i++)
+        chip->writeCfgRegister(setup[i].reg, setup[i].value);
+}
+
 /**
  * Connect the chip's codec to I2S and to the speaker.
  */
@@ -115,9 +124,18 @@ static void chipStart()
     for (size_t i = 0; i < setupLen; i++)
         saved[i] = { setup[i].reg, chip->writtenCfgRegister(setup[i].reg) };
 
+    usedDmrMode = opts.dmrMode;
+    if (usedDmrMode)
+        chip->dmrMode();
+
     gpio_setPin(DMR_SW); // Also powers the amplifier at LINEOUT
-    for (size_t i = 0; i < setupLen; i++)
-        chip->writeCfgRegister(setup[i].reg, setup[i].value);
+    writeSetup();
+
+    if (opts.restart) {
+        chip->writeCfgRegister(0x00, 0x28); // As dmrMode() and fmMode() do
+        delayMs(1);
+        writeSetup();
+    }
 }
 
 /**
@@ -128,6 +146,9 @@ static void chipStop()
     pthread_mutex_lock(&mutex);
 
     if (active) {
+        if (usedDmrMode)
+            chip->fmMode();
+
         for (size_t i = savedLen; i > 0; i--)
             chip->writeCfgRegister(saved[i - 1].reg, saved[i - 1].value);
 
@@ -234,11 +255,41 @@ static bool chipIsFree()
         && (rtx_getStatus()->opMode == OPMODE_M17);
 }
 
-void C5000speaker_init(HR_C5000 *device)
+void C5000speaker_resetSetup()
 {
+    pthread_mutex_lock(&mutex);
     std::copy(std::begin(SETUP_DEFAULT), std::end(SETUP_DEFAULT),
               setup.begin());
     setupLen = SETUP_LEN;
+    pthread_mutex_unlock(&mutex);
+}
+
+void C5000speaker_setOptions(const struct C5000speakerOptions *options)
+{
+    opts = *options;
+}
+
+bool C5000speaker_connect(const bool on)
+{
+    if (on == false) {
+        chipStop();
+        return true;
+    }
+
+    if ((chipIsFree() == false) || active)
+        return false;
+
+    pthread_mutex_lock(&mutex);
+    chipStart();
+    streamCtx = NULL;
+    active = true;
+    pthread_mutex_unlock(&mutex);
+    return true;
+}
+
+void C5000speaker_init(HR_C5000 *device)
+{
+    C5000speaker_resetSetup();
     stream.setEndTransferCallback(stopTransfer);
     chip = device;
 }
@@ -290,6 +341,9 @@ static int speaker_start(const uint8_t instance, const void *config,
 
     if (chipIsFree() && (i2sStart(ctx) == 0))
         return 0;
+
+    if (enabled && opts.strict)
+        return -EIO;
 
     return stm32_pwm_audio_driver.start(instance, config, ctx);
 }

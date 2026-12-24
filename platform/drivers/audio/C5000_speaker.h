@@ -54,6 +54,33 @@ bool C5000speaker_active();
 bool C5000speaker_changeSetup(const uint8_t reg, const uint8_t value);
 
 /**
+ * Go back to the default set-up.
+ */
+void C5000speaker_resetSetup();
+
+/**
+ * Extra steps at the connection of the codec. For measurements.
+ */
+struct C5000speakerOptions {
+    bool strict;  ///< Fail instead of falling back to the PWM output
+    bool dmrMode; ///< Whole DMR mode set-up of the driver first
+    bool restart; ///< Reset codec and vocoder interface at the end (0x00 = 28)
+};
+
+/**
+ * Set the extra steps for the streams started from now on.
+ */
+void C5000speaker_setOptions(const struct C5000speakerOptions *options);
+
+/**
+ * Connect the codec to the speaker without a stream, or disconnect it. For
+ * measurements.
+ *
+ * @return false if the codec is in use or not usable now.
+ */
+bool C5000speaker_connect(const bool on);
+
+/**
  * Counters since power-on.
  */
 struct C5000speakerStats {
