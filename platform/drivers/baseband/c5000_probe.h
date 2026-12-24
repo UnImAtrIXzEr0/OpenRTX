@@ -41,6 +41,10 @@ extern "C" {
  *   spk test <ms>              play 1 kHz at -12 dBFS, in M17 receive; replies
  *                              with the time it took and the counters
  *   spk stat                   counters since power-on
+ *   ref <steps>                shift the control voltage of the reference
+ *                              oscillator by DAC steps (0.8 mV), decimal, -1000
+ *                              to 1000, from the next start of reception or
+ *                              transmission on; replies with the DAC value now
  *   pins                       level changes within 100 ms of the interrupt and
  *                              I2S lines between chip and MCU, also while
  *                              transmitting
@@ -70,6 +74,11 @@ void c5000Probe_command(const char *arg);
  * @return true if the transmitter is locked until power-off.
  */
 bool c5000Probe_txLocked();
+
+/**
+ * @return shift of the reference oscillator's control voltage, in DAC steps.
+ */
+int c5000Probe_refOffset();
 
 #ifdef __cplusplus
 }

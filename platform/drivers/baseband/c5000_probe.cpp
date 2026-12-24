@@ -57,6 +57,7 @@ struct __attribute__((packed)) BlockHeader {
 static const struct gpioPin chipCs = { DMR_CS };
 static volatile bool txLocked = false;
 static HR_C5000 *chip = NULL;
+static volatile int refOffset = 0;
 
 static void reply(const char *msg)
 {
@@ -488,6 +489,21 @@ static void cmdEqualiser(const char *arg)
     reply("ERR VALUE");
 }
 
+static void cmdReference(const char *arg)
+{
+    char *end;
+    const long steps = strtol(arg, &end, 10);
+    if ((end == arg) || (*end != '\0') || (steps < -1000) || (steps > 1000)) {
+        reply("ERR VALUE");
+        return;
+    }
+
+    char line[48];
+    snprintf(line, sizeof(line), "OK ref %ld dac=%lu", steps, DAC->DOR2);
+    refOffset = steps;
+    reply(line);
+}
+
 void c5000Probe_command(const char *arg)
 {
     if (strncmp(arg, "rd ", 3) == 0) {
@@ -504,6 +520,8 @@ void c5000Probe_command(const char *arg)
         cmdSymbols(arg + 4);
     } else if (strncmp(arg, "spk ", 4) == 0) {
         cmdSpeaker(arg + 4);
+    } else if (strncmp(arg, "ref ", 4) == 0) {
+        cmdReference(arg + 4);
     } else if (strncmp(arg, "eq ", 3) == 0) {
         cmdEqualiser(arg + 3);
     } else if (strcmp(arg, "pins") == 0) {
@@ -525,6 +543,11 @@ void c5000Probe_command(const char *arg)
 bool c5000Probe_txLocked()
 {
     return txLocked;
+}
+
+int c5000Probe_refOffset()
+{
+    return refOffset;
 }
 
 void c5000Probe_init(HR_C5000 *device)

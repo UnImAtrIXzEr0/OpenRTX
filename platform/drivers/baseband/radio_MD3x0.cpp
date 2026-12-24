@@ -50,6 +50,20 @@ const float rssi_offset[] = {3277.618f, 3654.755f, 3808.191f,
                              3723.882f, 3621.373f, 3559.782f};
 
 
+/**
+ * Set the control voltage of the 16.8MHz reference oscillator, with the
+ * scaling of the TYT firmware.
+ */
+static void setReference()
+{
+    int32_t bias = (calData.freqAdjustMid * 4) + 0x600;
+    #ifdef CONFIG_C5000_PROBE
+    bias += c5000Probe_refOffset();
+    #endif
+
+    DAC->DHR12R2 = std::max< int32_t >(0, std::min< int32_t >(bias, 4095));
+}
+
 void _setBandwidth(const enum bandwidth bw)
 {
     switch(bw)
@@ -139,7 +153,7 @@ void radio_init(const rtxStatus_t *rtxState)
     /*
      * Modulation bias settings, as per TYT firmware.
      */
-    DAC->DHR12R2 = (calData.freqAdjustMid)*4 + 0x600;
+    setReference();
     C5000.setModOffset(calData.freqAdjustMid);
 }
 
@@ -209,6 +223,7 @@ void radio_disableAfOutput()
 
 void radio_enableRx()
 {
+    setReference();
     gpio_clearPin(TX_STG_EN);          // Disable TX PA
 
     gpio_clearPin(RF_APC_SW);          // APC/TV used for RX filter tuning
@@ -242,6 +257,7 @@ void radio_enableTx()
     if(c5000Probe_txLocked()) return;
     #endif
 
+    setReference();
     gpio_clearPin(RX_STG_EN);   // Disable RX LNA
 
     gpio_setPin(RF_APC_SW);     // APC/TV in power control mode
