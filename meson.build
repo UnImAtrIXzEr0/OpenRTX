@@ -1375,6 +1375,14 @@ ui_menu_hidden_none_test = executable('ui_menu_hidden_none_test',
                                         'c_args'   : linux_c_args + ui_menu_none_defs,
                                         'cpp_args' : linux_cpp_args + ui_menu_none_defs})
 
+ui_ref_trim_defs = ['-DCONFIG_REF_TRIM', '-DREF_TRIM_MAX=383',
+                    '-DREF_TRIM_PPB_PER_STEP=97']
+ui_ref_trim_test = executable('ui_ref_trim_test',
+                              sources : unit_test_src + ['tests/unit/ui_ref_trim.cpp'],
+                              kwargs  : unit_test_opts + {
+                                'c_args'   : linux_c_args + ui_ref_trim_defs,
+                                'cpp_args' : linux_cpp_args + ui_ref_trim_defs})
+
 m17_packet_test = executable('m17_packet_test',
                               sources : unit_test_src + ['tests/unit/M17_packet.cpp'],
                               kwargs  : unit_test_opts)
@@ -1592,6 +1600,7 @@ test('RTX TX Disable Test', rtx_tx_disable_test)
 test('M17 Packet Disassembly Test', m17_packet_disassembly_test)
 test('M17 Packet Framing Test', m17_packet_framing_test)
 test('UI Hidden Menu Entries Test', ui_menu_hidden_test)
+test('UI Frequency Trim Test', ui_ref_trim_test)
 test('UI Hidden Menu Entries Test, nothing fitted', ui_menu_hidden_none_test)
 test('M17 SMS Packet Test', m17_sms_packet_test)
 test('M17 Packet OpMode Test', m17_packet_opmode_test)

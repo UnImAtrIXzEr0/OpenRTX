@@ -353,10 +353,13 @@ const char *info_items[] =
     "About",          // Always the last entry
 };
 
-// Info > Test Page: live receiver status
+// Info > Test Page: test signal, frequency correction, live receiver status
 const char *test_page_items[] =
 {
     "Test Signal",
+#ifdef CONFIG_REF_TRIM
+    "Freq. Trim",
+#endif
     "RSSI",
 #ifdef CONFIG_RSSI_MEASURE
     "RSSI raw",
@@ -3995,6 +3998,28 @@ static void _ui_stepTestSignal(const int dir, bool *sync_rtx)
     *sync_rtx        = true;
 }
 
+#ifdef CONFIG_REF_TRIM
+/*
+ * Change the correction of the reference oscillator, on top of the factory
+ * calibration, which is not touched. The new configuration makes the radio
+ * driver apply it to the reception at once, a transmission takes it when it
+ * starts. Saved with the other settings.
+ */
+static void _ui_setRefTrim(int trim, bool *sync_rtx)
+{
+    if(trim > REF_TRIM_MAX)
+        trim = REF_TRIM_MAX;
+    if(trim < -REF_TRIM_MAX)
+        trim = -REF_TRIM_MAX;
+
+    if(trim == state.settings.refTrim)
+        return;
+
+    state.settings.refTrim = (int16_t) trim;
+    *sync_rtx              = true;
+}
+#endif
+
 static void _ui_testSignalTask(bool *sync_rtx)
 {
     static bool wasTx = false;
@@ -5032,18 +5057,33 @@ void ui_updateFSM(bool *sync_rtx)
             // Info > Test Page, back to its entry in Info
             case MENU_TEST_PAGE:
             {
-                // A settings list whose only value is the test signal
+                // A settings list whose only values are the test signal and
+                // the frequency correction
                 int8_t dir = _ui_menuValueStep(msg);
+#ifdef CONFIG_REF_TRIM
+                const bool trimSel = (ui_state.menu_selected == TP_REF_TRIM);
+#else
+                const bool trimSel = false;
+#endif
 #ifndef CONFIG_UI_KNOB_VALUE
-                // Green steps on without edit mode, as before
-                if((dir == 0) && (msg.keys & KEY_ENTER))
+                // Green steps the test signal on without edit mode, as before.
+                // The frequency correction needs both directions: edit mode.
+                if((dir == 0) && (msg.keys & KEY_ENTER) && (trimSel == false))
                     dir = 1;
 #endif
                 if(dir != 0)
                 {
                     if(ui_state.menu_selected == TP_TEST_SIGNAL)
                         _ui_stepTestSignal(dir, sync_rtx);
+#ifdef CONFIG_REF_TRIM
+                    else if(trimSel)
+                        _ui_setRefTrim(state.settings.refTrim + dir, sync_rtx);
+#endif
                 }
+#ifdef CONFIG_REF_TRIM
+                else if(trimSel && (msg.keys & KEY_0))
+                    _ui_setRefTrim(0, sync_rtx);
+#endif
                 else if(_ui_menuListKeys(msg, test_page_num))
                 {
                 }

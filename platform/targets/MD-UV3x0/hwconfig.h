@@ -139,13 +139,14 @@ extern const struct Adc adc1;
 #define CONFIG_M17_DC_TRIM
 
 /*
- * Reference oscillator correction (setting "ref_trim" over USB), on top of the
- * factory calibration, for RX and TX in all modes: one step moves the 26 MHz
+ * Reference oscillator correction (setting "ref_trim" over USB, "Freq. Trim" on
+ * Info > Test Page), on top of the factory calibration, for RX and TX in all modes: one step moves the 26 MHz
  * VCXO by about 0.0966 ppm (42 Hz at 435 MHz, measured on an MD-UV380). For
  * radios whose calibration no longer fits, e.g. after a hardware mod.
  */
 #define CONFIG_REF_TRIM
 #define REF_TRIM_MAX 383
+#define REF_TRIM_PPB_PER_STEP 97
 
 /*
  * Default M17 TX carrier correction, in 10 Hz units. Measured on a single

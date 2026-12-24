@@ -284,6 +284,10 @@ static bool _ui_knobChangesValue(uint8_t index)
             return (index == M17_SEND_LOCATOR) || (index == M17_CAN_RX);
 #endif
         case MENU_TEST_PAGE:
+#ifdef CONFIG_REF_TRIM
+            if(index == TP_REF_TRIM)
+                return true;
+#endif
             return index == TP_TEST_SIGNAL;
         default:
             return false;
@@ -1468,6 +1472,20 @@ int _ui_getTestPageValueName(char *buf, uint8_t max_len, uint8_t index)
                                                               : "?");
         }
             break;
+        #ifdef CONFIG_REF_TRIM
+        case TP_REF_TRIM:   // Steps, and what they are at the TX frequency
+        {
+            int     trim = last_state.settings.refTrim;
+            int64_t hz   = (int64_t) trim * REF_TRIM_PPB_PER_STEP
+                         * (int64_t) last_state.channel.tx_frequency;
+            hz = (hz + ((hz < 0) ? -500000000LL : 500000000LL)) / 1000000000LL;
+            if(trim == 0)
+                sniprintf(buf, max_len, "0");
+            else
+                sniprintf(buf, max_len, "%+d %+dHz", trim, (int) hz);
+        }
+            break;
+        #endif
         case TP_RSSI:
             sniprintf(buf, max_len, "%"PRIi32"dBm", rssi);
             break;
@@ -1563,8 +1581,14 @@ int _ui_getTestPageValueName(char *buf, uint8_t max_len, uint8_t index)
 void _ui_drawMenuTestPage(ui_state_t* ui_state)
 {
     gfx_clearScreen();
+    const char *title = "Test Page";
+#ifdef CONFIG_REF_TRIM
+    // Turned without a reference, the radio only gets worse
+    if(ui_state->menu_selected == TP_REF_TRIM)
+        title = "Use a meter! 0: reset";
+#endif
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-              color_white, "Test Page");
+              color_white, "%s", title);
     _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
                           _ui_getTestPageEntryName, _ui_getTestPageValueName);
 }

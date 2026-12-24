@@ -439,6 +439,9 @@ extern const char *test_page_items[];
 enum testPageItems
 {
     TP_TEST_SIGNAL = 0,
+#ifdef CONFIG_REF_TRIM
+    TP_REF_TRIM,
+#endif
     TP_RSSI,
 #ifdef CONFIG_RSSI_MEASURE
     TP_RSSI_RAW,        // Right under the RSSI: the values that jitter
