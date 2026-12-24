@@ -149,6 +149,10 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         if((rfSqlOpen == false) && (rssi > (squelch + 1))) rfSqlOpen = true;
         if((rfSqlOpen == true)  && (rssi < (squelch - 1))) rfSqlOpen = false;
 
+        // Off means open: without a signal the RSSI reads -132 to -134 dBm,
+        // below the threshold which the lowest setting stands for.
+        if(status->sqlLevel == 0) rfSqlOpen = true;
+
         // Local flags for current RF and tone squelch status
         bool rfSql   = ((status->rxToneEn == 0) && (rfSqlOpen == true));
         bool toneSql = ((status->rxToneEn == 1) && radio_checkRxDigitalSquelch());
