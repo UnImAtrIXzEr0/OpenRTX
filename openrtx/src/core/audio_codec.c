@@ -546,7 +546,13 @@ static void *decodeFunc(void *arg)
                 const float gain = (float)decodeGain * rxGain;
                 for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++) {
                     float smp = dsp_eqProcess(&eq, (float)audioBuf[i]);
+#ifdef CONFIG_SW_VOLUME
+                    // The weak output needs more gain than speech peaks allow
+                    bool limited;
+                    audioBuf[i] = dsp_softLimit(smp * gain, &limited);
+#else
                     audioBuf[i] = dsp_saturate(smp * gain);
+#endif
                 }
             } else if (decodeGain > 1) {
                 for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++)

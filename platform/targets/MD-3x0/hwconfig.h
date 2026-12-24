@@ -60,7 +60,7 @@ extern const struct Adc adc1;
 #define CONFIG_MIC_GAIN 32
 
 /* M17 decoded voice gain, as M17 audio is quite low on this radio */
-#define CONFIG_M17_DECODE_GAIN 2
+#define CONFIG_M17_DECODE_GAIN 4
 
 /*
  * Audio played by the MCU does not pass the volume knob: scale the samples
