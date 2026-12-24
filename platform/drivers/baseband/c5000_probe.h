@@ -42,18 +42,6 @@ extern "C" {
  *   spk test <ms>              play 1 kHz at -12 dBFS, in M17 receive; replies
  *                              with the time it took and the counters
  *   spk stat                   counters since power-on
- *   spk sweep <delay>          after a delay of 0 to 120 s, play 1 kHz through
- *                              the codec in four variants: I2S clock idle high,
- *                              idle low, then both 12 dB lower. Each is
- *                              announced by as many beeps as its number. Needs
- *                              the transmitter locked and M17 receive, for a
- *                              listener without the USB cable. Switch the
- *                              radio off afterwards
- *   spk one <number>           the same for one variant, without beeps; replies
- *                              with the result and the counters
- *   spk compare 0|1            use the next variant for each transmission
- *                              received that is longer than 3 s (1), or the
- *                              default one (0)
  *   ref <steps>                shift the control voltage of the reference
  *                              oscillator by DAC steps (0.8 mV), decimal, -1000
  *                              to 1000, from the next start of reception or

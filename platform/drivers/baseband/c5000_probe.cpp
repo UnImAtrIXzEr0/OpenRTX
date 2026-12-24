@@ -424,104 +424,16 @@ static void cmdSpeakerTest(const char *arg)
     replySpeaker(ok ? "test" : "aborted", took);
 }
 
-/*
- * Variants of the speaker path to compare: I2S clock and level.
- */
-static constexpr struct C5000speakerOptions TRIALS[] = {
-    { true, true, 0 },
-    { true, false, 0 },
-    { true, true, 2 },
-    { true, false, 2 },
-};
-static constexpr size_t TRIAL_COUNT = sizeof(TRIALS) / sizeof(TRIALS[0]);
-
-static bool playTrial(const size_t index, unsigned *took)
-{
-    static constexpr unsigned TRIAL_MS = 1500;
-    const struct C5000speakerOptions none = {};
-
-    C5000speaker_setOptions(&TRIALS[index]);
-    C5000speaker_enable(true);
-    const bool ok = playTone(TRIAL_MS, 0, took);
-
-    // The end of a stream frees the chip some ms later
-    sleepFor(0, 100);
-    C5000speaker_setOptions(&none);
-    return ok;
-}
-
-static void cmdSpeakerSweep(const char *arg)
-{
-    char *end;
-    const unsigned long delay = strtoul(arg, &end, 10);
-    if ((end == arg) || (*end != '\0') || (delay > 120)) {
-        reply("ERR VALUE");
-        return;
-    }
-
-    if ((txLocked == false) || (m17Receive() == false)) {
-        reply("ERR MODE");
-        return;
-    }
-
-    reply("OK spk sweep");
-    sleepFor(delay, 0);
-
-    unsigned took;
-    for (size_t i = 0; (i < TRIAL_COUNT) && m17Receive(); i++) {
-        // The PWM output bypasses the volume knob: 12 dB below the tone
-        C5000speaker_enable(false);
-        for (size_t beep = 0; beep <= i; beep++) {
-            playTone(60, 2, &took);
-            sleepFor(0, ((beep % 5) == 4) ? 500 : 180);
-        }
-
-        sleepFor(0, 500);
-        playTrial(i, &took);
-        sleepFor(1, 0);
-    }
-
-    C5000speaker_enable(true);
-}
-
-static void cmdSpeakerOne(const char *arg)
-{
-    char *end;
-    const unsigned long number = strtoul(arg, &end, 10);
-    if ((end == arg) || (*end != '\0') || (number < 1)
-        || (number > TRIAL_COUNT)) {
-        reply("ERR VALUE");
-        return;
-    }
-
-    if ((txLocked == false) || (m17Receive() == false)) {
-        reply("ERR MODE");
-        return;
-    }
-
-    unsigned took;
-    const bool ok = playTrial(number - 1, &took);
-    replySpeaker(ok ? "one" : "failed", took);
-}
-
 static void cmdSpeaker(const char *arg)
 {
     unsigned long v[2];
     if ((strcmp(arg, "0") == 0) || (strcmp(arg, "1") == 0)) {
         C5000speaker_enable(arg[0] == '1');
         replySpeaker((arg[0] == '1') ? "on" : "off", 0);
-    } else if ((strcmp(arg, "compare 0") == 0)
-               || (strcmp(arg, "compare 1") == 0)) {
-        C5000speaker_compare(arg[8] == '1');
-        replySpeaker("compare", 0);
     } else if (strcmp(arg, "stat") == 0) {
         replySpeaker("stat", 0);
     } else if (strncmp(arg, "test ", 5) == 0) {
         cmdSpeakerTest(arg + 5);
-    } else if (strncmp(arg, "sweep ", 6) == 0) {
-        cmdSpeakerSweep(arg + 6);
-    } else if (strncmp(arg, "one ", 4) == 0) {
-        cmdSpeakerOne(arg + 4);
     } else if (parse(arg, v, 2, false) && (v[0] <= 0xFF) && (v[1] <= 0xFF)
                && symbolRegAllowed(v[0], v[1])
                && C5000speaker_changeSetup(v[0], v[1])) {

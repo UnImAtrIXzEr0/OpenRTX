@@ -30,7 +30,6 @@
 static constexpr uint32_t WS_POLLS = 200000;    // About 10 ms
 static constexpr uint32_t WS_EDGE_POLLS = 2500; // About 125 us, a frame
 static constexpr uint32_t SYNC_TIMEOUT_MS = 100;
-static constexpr uint32_t COMPARE_MIN_FRAMES = 3 * 8000;
 
 /*
  * Registers of the chip's DMR mode that differ from its FM mode, as the vendor
@@ -68,10 +67,6 @@ static volatile bool enabled = true;
 static volatile bool active;
 static volatile bool stopping; // Stop requested, end of the stream pending
 static struct C5000speakerStats stats;
-static struct C5000speakerOptions opts;
-static bool comparing;
-static uint8_t compareStep;
-static uint32_t startFrames; // stats.frames at the start of the stream
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
 /**
@@ -141,10 +136,6 @@ static void chipStop()
 
         gpio_clearPin(DMR_SW);
         active = false;
-
-        // Short streams, as from noise after a transmission, do not count
-        if ((stats.frames - startFrames) > COMPARE_MIN_FRAMES)
-            compareStep = (compareStep + 1) % 4;
     }
 
     pthread_mutex_unlock(&mutex);
@@ -158,9 +149,8 @@ static void copyToDma(const struct streamCtx *ctx, const stream_sample_t *in,
 {
     int16_t *out = stereo.get() + 2 * (in - ctx->buffer);
     for (size_t i = 0; i < len; i++) {
-        const int16_t sample = in[i] / (1 << opts.shift);
-        out[2 * i] = sample;
-        out[2 * i + 1] = sample;
+        out[2 * i] = in[i];
+        out[2 * i + 1] = in[i];
     }
 }
 
@@ -187,12 +177,6 @@ static int i2sStart(struct streamCtx *ctx)
     if (stereo == nullptr)
         return -ENOMEM;
 
-    if (comparing) {
-        opts.clockHigh = ((compareStep & 1) == 0);
-        opts.shift = ((compareStep & 2) != 0) ? 2 : 0;
-    }
-
-    startFrames = stats.frames;
     copyToDma(ctx, ctx->buffer, ctx->bufSize);
 
     pthread_mutex_lock(&mutex);
@@ -203,11 +187,11 @@ static int i2sStart(struct streamCtx *ctx)
     gpio_setMode(I2S3EXT_SD, ALTERNATE | ALTERNATE_FUNC(5));
 
     // Philips standard, 16-bit data in a 32-bit channel, slave transmit. Clock
-    // idle low as the vendor firmware has it, unlike I2S3 here.
+    // idle low as the vendor firmware has it, unlike I2S3 here: speech sounds
+    // slightly worse with it idle high.
     I2S3ext->I2SCFGR = 0;
     I2S3ext->I2SPR = 2;
-    I2S3ext->I2SCFGR = SPI_I2SCFGR_I2SMOD | SPI_I2SCFGR_CHLEN
-                     | (opts.clockHigh ? SPI_I2SCFGR_CKPOL : 0);
+    I2S3ext->I2SCFGR = SPI_I2SCFGR_I2SMOD | SPI_I2SCFGR_CHLEN;
     I2S3ext->CR2 = SPI_CR2_TXDMAEN;
 
     ctx->running = 1;
@@ -260,18 +244,6 @@ void C5000speaker_resetSetup()
               setup.begin());
     setupLen = SETUP_LEN;
     pthread_mutex_unlock(&mutex);
-}
-
-void C5000speaker_setOptions(const struct C5000speakerOptions *options)
-{
-    opts = *options;
-}
-
-void C5000speaker_compare(const bool on)
-{
-    comparing = on;
-    compareStep = 0;
-    opts = {};
 }
 
 void C5000speaker_init(HR_C5000 *device)
@@ -328,9 +300,6 @@ static int speaker_start(const uint8_t instance, const void *config,
 
     if (chipIsFree() && (i2sStart(ctx) == 0))
         return 0;
-
-    if (enabled && opts.strict)
-        return -EIO;
 
     return stm32_pwm_audio_driver.start(instance, config, ctx);
 }

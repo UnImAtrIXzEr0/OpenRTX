@@ -59,28 +59,6 @@ bool C5000speaker_changeSetup(const uint8_t reg, const uint8_t value);
 void C5000speaker_resetSetup();
 
 /**
- * How samples go to the codec. For measurements.
- */
-struct C5000speakerOptions {
-    bool strict;    ///< Fail instead of falling back to the PWM output
-    bool clockHigh; ///< I2S clock idle high instead of low
-    uint8_t shift;  ///< Attenuation in steps of 6 dB
-};
-
-/**
- * Set the options for the streams started from now on.
- */
-void C5000speaker_setOptions(const struct C5000speakerOptions *options);
-
-/**
- * Give each stream longer than 3 s the next one of four variants: I2S clock
- * idle high and idle low, then both again 12 dB lower. For measurements.
- *
- * @param on: true to start with the first variant, false for the defaults.
- */
-void C5000speaker_compare(const bool on);
-
-/**
  * Counters since power-on.
  */
 struct C5000speakerStats {
