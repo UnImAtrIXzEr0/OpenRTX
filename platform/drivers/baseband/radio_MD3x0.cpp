@@ -40,14 +40,13 @@ static HR_C5000 C5000((const struct spiDevice *) &c5000_spi, { DMR_CS });
 
 /*
  * Parameters for RSSI voltage (mV) to input power (dBm) conversion.
- * Gain is constant, while offset values are aligned to calibration frequency
- * test points.
- * Thanks to Wojciech SP5WWP for the measurements!
+ * Gain is from the measurements of Wojciech SP5WWP. The offset is measured on a
+ * UHF MD-380 from 400 to 480MHz, where a single value fits within +/-1.2dB
+ * between -125dBm and -75dBm; above, the voltage no longer rises. The VHF model
+ * was not measured.
  */
-const float rssi_gain = 22.0f;
-const float rssi_offset[] = {3277.618f, 3654.755f, 3808.191f,
-                             3811.318f, 3804.936f, 3806.591f,
-                             3723.882f, 3621.373f, 3559.782f};
+static const float rssi_gain   = 22.0f;
+static const float rssi_offset = 3805.0f;
 
 
 /**
@@ -413,18 +412,11 @@ rssi_t radio_getRssi()
      * On MD3x0 devices, RSSI value is get by reading the analog RSSI output
      * from second IF stage (GT3136 IC).
      * The corresponding power value is obtained through the linear correlation
-     * existing between measured voltage in mV and power in dBm. While gain is
-     * constant, offset depends from the rx frequency.
+     * existing between measured voltage in mV and power in dBm.
      */
 
-    freq_t rxFreq = config->rxFrequency;
-    uint32_t offset_index = (rxFreq - 400035000)/10000000;
-
-    if(rxFreq < 401035000) offset_index = 0;
-    if(rxFreq > 479995000) offset_index = 8;
-
     float rssi_mv  = ((float) adc_getVoltage(&adc1, ADC_RSSI_CH)) / 1000.0f;
-    float rssi_dbm = (rssi_mv - rssi_offset[offset_index]) / rssi_gain;
+    float rssi_dbm = (rssi_mv - rssi_offset) / rssi_gain;
     return static_cast< rssi_t >(rssi_dbm);
 }
 
