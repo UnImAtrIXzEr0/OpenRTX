@@ -75,12 +75,13 @@ extern const struct Adc adc1;
 
 /*
  * Speech through the codec of the HR_C5000 instead, ahead of the knob. The
- * decoded voice gain is then divided by C5000_SPEAKER_GAIN_DIV: this output
- * takes the samples as they are, as the vendor firmware feeds it, and is
- * overdriven with 12 dB more (listening test).
+ * samples are divided by C5000_SPEAKER_LEVEL_DIV behind the limiter: peaks near
+ * full scale overdrive the analog part, 12 dB less sounds clean (listening
+ * test). Together with the decode gain, soft speech goes there at unity gain,
+ * as with the vendor firmware.
  */
 #define CONFIG_C5000_SPEAKER
-#define C5000_SPEAKER_GAIN_DIV 4.0f
+#define C5000_SPEAKER_LEVEL_DIV 4.0f
 
 /* Bytes of static memory for Codec2, see codec2_mem.c */
 #define CONFIG_CODEC2_ARENA 12288
