@@ -1201,6 +1201,22 @@ static void usbSendBattery()
     usbReply(line);
 }
 
+#if defined(BOOTLOADER_ENTRY)
+/*
+ * Reset flags of the MCU (top byte of RCC_CSR), read once at startup and
+ * cleared, so they tell what caused the last reset only: 0x10 a software
+ * reset, as after a kernel error or a fault, 0x08 power on, 0x02 brown-out,
+ * 0x04 the reset pin, which is set along with each of the others.
+ */
+static uint8_t resetFlags = 0;
+
+static void __attribute__((constructor)) readResetFlags()
+{
+    resetFlags = (uint8_t)(RCC->CSR >> 24);
+    RCC->CSR |= RCC_CSR_RMVF;
+}
+#endif
+
 /*
  * Live values for host tools ("ORTX-STAT"), the same as on the test page, in
  * one line of key=value pairs. Allowed while transmitting. Only values that
@@ -1233,7 +1249,7 @@ static void usbSendStatus()
     else if(opMode == OPMODE_DMR)
         mode = "dmr";
 
-    char   line[512];
+    char   line[640];
     size_t len = 0;
     #define STAT_ADD(...) \
         do { \
@@ -1310,6 +1326,9 @@ static void usbSendStatus()
     #endif
 
     STAT_ADD(" vol=%u", (unsigned) volume);
+    #if defined(BOOTLOADER_ENTRY)
+    STAT_ADD(" rst=0x%02x", (unsigned) resetFlags);
+    #endif
     #ifdef CONFIG_USB_TEST
     if(len < sizeof(line))
         len += usbTest_statFields(line + len, sizeof(line) - len);
