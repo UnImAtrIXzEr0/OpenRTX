@@ -29,6 +29,7 @@
 #include "C6000_modem.h"
 #ifdef PLATFORM_MD3x0
 #include "rx_pair_MD3x0.h"
+#include "C5000_speaker.h"
 #endif
 #endif
 
@@ -257,7 +258,7 @@ const struct audioDevice outputDevices[] =
     #if defined(PLATFORM_MDUV3x0) || defined (PLATFORM_DM1701)
     {&Cx000_dac_audio_driver, NULL,          0, SINK_SPK},
     #elif defined(PLATFORM_MD3x0)
-    {&stm32_pwm_audio_driver, &speakerPwm_cfg, 0, SINK_SPK},
+    {&C5000_speaker_audio_driver, &speakerPwm_cfg, 0, SINK_SPK},
     #else
     {&stm32_pwm_audio_driver, &stm32pwm_cfg, 0, SINK_SPK},
     #endif

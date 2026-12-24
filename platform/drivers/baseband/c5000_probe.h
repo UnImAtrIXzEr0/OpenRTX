@@ -34,6 +34,13 @@ extern "C" {
  *                              newest sample first
  *   eq 0|1                     M17 reception from PC3 alone (0) or from both
  *                              inputs through the filters (1, after power-on)
+ *   spk 0|1                    speech through the PWM output (0, after power-on)
+ *                              or, in M17, through the codec of the HR_C5000
+ *   spk <reg> <value>          change one register of the set-up written when a
+ *                              stream to that codec starts
+ *   spk test <ms>              play 1 kHz at -12 dBFS, in M17 receive; replies
+ *                              with the time it took and the counters
+ *   spk stat                   counters since power-on
  *   pins                       level changes within 100 ms of the interrupt and
  *                              I2S lines between chip and MCU, also while
  *                              transmitting

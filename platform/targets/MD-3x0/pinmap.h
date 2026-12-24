@@ -90,6 +90,7 @@
 #define I2S3_WS GPIOA,15
 #define I2S3_CK GPIOC,10
 #define I2S3_SD GPIOC,12    /* Microphone, codec to MCU */
+#define I2S3EXT_SD GPIOC,11 /* Speaker, MCU to codec    */
 
 /* RTX control */
 #define PLL_PWR   GPIOA,8

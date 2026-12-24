@@ -24,6 +24,9 @@
 #include "core/utils.h"
 #include "hwconfig.h"
 #include "core/usb_test.h"
+#ifdef CONFIG_C5000_SPEAKER
+#include "drivers/audio/C5000_speaker.h"
+#endif
 
 #define BUF_SIZE 4
 #define CODEC2_FRAME_SAMPLES 160 /* Samples per codec2 3200-mode frame */
@@ -543,7 +546,11 @@ static void *decodeFunc(void *arg)
                     dsp_eqInit(&eq, rxBass, rxTreble);
                 }
 
-                const float gain = (float)decodeGain * rxGain;
+                float gain = (float)decodeGain * rxGain;
+#ifdef CONFIG_C5000_SPEAKER
+                if (C5000speaker_active())
+                    gain /= C5000_SPEAKER_GAIN_DIV;
+#endif
                 for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++) {
                     float smp = dsp_eqProcess(&eq, (float)audioBuf[i]);
 #ifdef CONFIG_SW_VOLUME
@@ -560,7 +567,11 @@ static void *decodeFunc(void *arg)
             }
 
 #ifdef CONFIG_SW_VOLUME
-            applyVolume(audioBuf, &volume);
+#ifdef CONFIG_C5000_SPEAKER
+            // This output passes the volume knob itself
+            if (C5000speaker_active() == false)
+#endif
+                applyVolume(audioBuf, &volume);
 #endif
 
         } else {

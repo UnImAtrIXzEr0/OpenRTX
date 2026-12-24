@@ -16,6 +16,7 @@
 #ifdef CONFIG_M17_CHIP_MODEM
 #include "drivers/audio/C6000_symbols.h"
 #include "drivers/audio/C6000_modem.h"
+#include "drivers/audio/C5000_speaker.h"
 #include "core/usb_test.h"
 #endif
 #include <algorithm>
@@ -131,6 +132,7 @@ void radio_init(const rtxStatus_t *rtxState)
     C5000.init();
     #ifdef CONFIG_M17_CHIP_MODEM
     C6000symbols_init(&C5000);
+    C5000speaker_init(&C5000);
     c5000Probe_init(&C5000);
     #endif
 

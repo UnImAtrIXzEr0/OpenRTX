@@ -19,6 +19,9 @@
 #include "drivers/baseband/HR_C5000.h"
 #include "drivers/audio/stm32_adc.h"
 #include "drivers/audio/rx_pair_MD3x0.h"
+#include "drivers/audio/C5000_speaker.h"
+#include "core/audio_path.h"
+#include "core/audio_stream.h"
 #include "rtx/rtx.h"
 #include "core/memory_profiling.h"
 #include "hwconfig.h"
@@ -327,6 +330,99 @@ static void cmdSymbols(const char *arg)
     reply("OK sym");
 }
 
+static void replySpeaker(const char *what, const unsigned ms)
+{
+    struct C5000speakerStats st;
+    C5000speaker_getStats(&st);
+
+    char line[112];
+    snprintf(line, sizeof(line),
+             "OK spk %s ms=%u started=%lu noclock=%lu stalled=%lu frames=%lu",
+             what, ms, st.started, st.noClock, st.stalled, st.frames);
+    reply(line);
+}
+
+/**
+ * Play a tone to the speaker, through whichever output is selected. Blocks the
+ * calling thread, which also serves USB.
+ */
+static void cmdSpeakerTest(const char *arg)
+{
+    static constexpr size_t LEN = 320;
+    static constexpr int16_t SINE[8] = { 0, 5793, 8192, 5793,
+                                         0, -5793, -8192, -5793 };
+    char *end;
+    const unsigned long ms = strtoul(arg, &end, 10);
+    if ((end == arg) || (*end != '\0') || (ms < 40) || (ms > 10000)) {
+        reply("ERR VALUE");
+        return;
+    }
+
+    const rtxStatus_t *status = rtx_getStatus();
+    if ((status->opMode != OPMODE_M17) || (status->opStatus == TX)) {
+        reply("ERR MODE");
+        return;
+    }
+
+    std::unique_ptr<stream_sample_t[]> buf(new (std::nothrow)
+                                               stream_sample_t[LEN]);
+    if (buf == nullptr) {
+        reply("ERR MEMORY");
+        return;
+    }
+
+    for (size_t i = 0; i < LEN; i++)
+        buf[i] = SINE[i % 8];
+
+    const pathId path = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_PROMPT);
+    const streamId id = audioStream_start(path, buf.get(), LEN, 8000,
+                                          STREAM_OUTPUT | BUF_CIRC_DOUBLE);
+    if (id < 0) {
+        audioPath_release(path);
+        reply("ERR AUDIO");
+        return;
+    }
+
+    // The first half ends within its time, count from there
+    bool ok = outputStream_sync(id, false);
+    const long long start = getTick();
+    for (unsigned long t = 0; ok && (t < ms); t += 20) {
+        stream_sample_t *half = outputStream_getIdleBuffer(id);
+        if (half == NULL)
+            break;
+
+        // The PWM output converts its buffer in place: fill it each time
+        for (size_t i = 0; i < (LEN / 2); i++)
+            half[i] = SINE[i % 8];
+
+        ok = outputStream_sync(id, true);
+    }
+
+    const unsigned took = getTick() - start;
+    audioStream_stop(id);
+    audioPath_release(path);
+    replySpeaker(ok ? "test" : "aborted", took);
+}
+
+static void cmdSpeaker(const char *arg)
+{
+    unsigned long v[2];
+    if ((strcmp(arg, "0") == 0) || (strcmp(arg, "1") == 0)) {
+        C5000speaker_enable(arg[0] == '1');
+        replySpeaker((arg[0] == '1') ? "on" : "off", 0);
+    } else if (strcmp(arg, "stat") == 0) {
+        replySpeaker("stat", 0);
+    } else if (strncmp(arg, "test ", 5) == 0) {
+        cmdSpeakerTest(arg + 5);
+    } else if (parse(arg, v, 2, false) && (v[0] <= 0xFF) && (v[1] <= 0xFF)
+               && symbolRegAllowed(v[0], v[1])
+               && C5000speaker_changeSetup(v[0], v[1])) {
+        reply("OK spk set");
+    } else {
+        reply("ERR VALUE");
+    }
+}
+
 /**
  * Count the level changes of the lines between the chip and the MCU, by
  * polling them for 100 ms.
@@ -406,6 +502,8 @@ void c5000Probe_command(const char *arg)
         cmdRecord(arg + 4);
     } else if (strncmp(arg, "sym ", 4) == 0) {
         cmdSymbols(arg + 4);
+    } else if (strncmp(arg, "spk ", 4) == 0) {
+        cmdSpeaker(arg + 4);
     } else if (strncmp(arg, "eq ", 3) == 0) {
         cmdEqualiser(arg + 3);
     } else if (strcmp(arg, "pins") == 0) {

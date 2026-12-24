@@ -67,6 +67,14 @@ extern const struct Adc adc1;
  */
 #define CONFIG_SW_VOLUME
 
+/*
+ * Speech through the codec of the HR_C5000 instead, ahead of the knob. The
+ * decoded voice gain is then divided by C5000_SPEAKER_GAIN_DIV, as this output
+ * is not the weak one (inferred from the schematic, not measured).
+ */
+#define CONFIG_C5000_SPEAKER
+#define C5000_SPEAKER_GAIN_DIV 2.0f
+
 /* Bytes of static memory for Codec2, see codec2_mem.c */
 #define CONFIG_CODEC2_ARENA 12288
 
