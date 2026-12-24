@@ -559,8 +559,8 @@ static void *decodeFunc(void *arg)
 #ifdef CONFIG_SW_VOLUME
                     // The weak output needs more gain than speech peaks allow
                     bool limited;
-                    audioBuf[i] = (stream_sample_t)(
-                        outGain * dsp_softLimit(smp * gain, &limited));
+                    smp = dsp_softLimit(smp * gain, &limited);
+                    audioBuf[i] = (stream_sample_t)(smp * outGain);
 #else
                     audioBuf[i] = dsp_saturate(smp * gain);
 #endif
