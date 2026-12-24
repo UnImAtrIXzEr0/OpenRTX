@@ -71,8 +71,46 @@ static const struct PwmChannelCfg stm32pwm_cfg =
 {
     &(TIM3->CCR3),
     stm32pwm_startCbk,
-    stm32pwm_stopCbk
+    stm32pwm_stopCbk,
+    false
 };
+
+#ifdef PLATFORM_MD3x0
+/*
+ * Speaker: 10 bits at 82kHz instead of 8 at 109kHz. The volume is set by scaling
+ * the samples, see CONFIG_SW_VOLUME, which costs resolution when it is low.
+ */
+static void setPwmPeriod(const uint32_t prescaler, const uint32_t reload)
+{
+    TIM3->PSC = prescaler;
+    TIM3->ARR = reload;
+    TIM3->EGR = TIM_EGR_UG;     // Both are preloaded: take them over now
+}
+
+static void speakerPwm_startCbk()
+{
+    toneGen_lockBeep();
+    TIM3->CR1 &= ~TIM_CR1_CEN;
+    setPwmPeriod(0, 1023);
+    TIM3->CCER |= TIM_CCER_CC3E;
+    TIM3->CR1  |= TIM_CR1_CEN;
+}
+
+static void speakerPwm_stopCbk()
+{
+    TIM3->CCER &= ~TIM_CCER_CC3E;
+    setPwmPeriod(2, 255);       // As toneGen_init() left it
+    toneGen_unlockBeep();
+}
+
+static const struct PwmChannelCfg speakerPwm_cfg =
+{
+    &(TIM3->CCR3),
+    speakerPwm_startCbk,
+    speakerPwm_stopCbk,
+    true
+};
+#endif
 
 #ifdef CONFIG_M17_CHIP_MODEM
 // Analog baseband paths, when M17 does not go through the HR_C6000's modem
@@ -218,6 +256,8 @@ const struct audioDevice outputDevices[] =
     {NULL,                    NULL,          0, SINK_MCU},
     #if defined(PLATFORM_MDUV3x0) || defined (PLATFORM_DM1701)
     {&Cx000_dac_audio_driver, NULL,          0, SINK_SPK},
+    #elif defined(PLATFORM_MD3x0)
+    {&stm32_pwm_audio_driver, &speakerPwm_cfg, 0, SINK_SPK},
     #else
     {&stm32_pwm_audio_driver, &stm32pwm_cfg, 0, SINK_SPK},
     #endif

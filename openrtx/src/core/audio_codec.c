@@ -8,6 +8,7 @@
 #include "core/audio_codec.h"
 #include <pthread.h>
 #include "core/threads.h"
+#include "core/state.h"
 // codec2 system library has a weird include prefix
 #if defined(PLATFORM_LINUX)
 #include <codec2/codec2.h>
@@ -428,6 +429,24 @@ exit:
     return NULL;
 }
 
+#ifdef CONFIG_SW_VOLUME
+/**
+ * Apply the volume knob to a block of decoded audio. The gain follows the square
+ * of the position, half way being -12dB, and slides to a new value over the
+ * block, so that turning the knob makes no steps.
+ */
+static void applyVolume(stream_sample_t *audio, float *gain)
+{
+    const float pos = (float)state.volume / 255.0f;
+    const float step = ((pos * pos) - *gain) / CODEC2_FRAME_SAMPLES;
+
+    for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++) {
+        *gain += step;
+        audio[i] = (stream_sample_t)lrintf((float)audio[i] * *gain);
+    }
+}
+#endif
+
 static void *decodeFunc(void *arg)
 {
     streamId oStream;
@@ -471,6 +490,9 @@ static void *decodeFunc(void *arg)
 
     bool gap = false;
     bool hadData = false;
+#ifdef CONFIG_SW_VOLUME
+    float volume = 0.0f;
+#endif
 
     while (reqStop == false) {
         // Invalid path, quit
@@ -530,6 +552,10 @@ static void *decodeFunc(void *arg)
                 for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++)
                     audioBuf[i] = s16_mulSat(audioBuf[i], decodeGain);
             }
+
+#ifdef CONFIG_SW_VOLUME
+            applyVolume(audioBuf, &volume);
+#endif
 
         } else {
             memset(audioBuf, 0x00, CODEC2_FRAME_SAMPLES * sizeof(int16_t));
