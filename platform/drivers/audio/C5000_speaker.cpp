@@ -62,6 +62,7 @@ static size_t savedLen;
 
 static volatile bool enabled;
 static volatile bool active;
+static volatile bool stopping; // Stop requested, end of the stream pending
 static struct C5000speakerStats stats;
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
@@ -192,6 +193,7 @@ static int i2sStart(struct streamCtx *ctx)
 
     ctx->running = 1;
     streamCtx = ctx;
+    stopping = false;
     filling = NULL;
     stream.start(&I2S3ext->DR, stereo.get(), size, true);
     lastIdle = stream.idleBuf();
@@ -334,8 +336,9 @@ static int speaker_sync(struct streamCtx *ctx, uint8_t dirty)
             return 0;
         }
 
+        // The last sync of a stream has to see its end, to free the chip
         void *idle = stream.idleBuf();
-        if (idle != lastIdle) {
+        if ((stopping == false) && (idle != lastIdle)) {
             lastIdle = idle;
             stats.frames += ctx->bufSize / 2;
             return 0;
@@ -357,8 +360,10 @@ static void speaker_stop(struct streamCtx *ctx)
         return;
     }
 
-    if (ctx->running != 0)
+    if (ctx->running != 0) {
+        stopping = true;
         stream.stop();
+    }
 }
 
 static void speaker_halt(struct streamCtx *ctx)
