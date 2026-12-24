@@ -316,7 +316,6 @@ stm32f405_src = ['platform/mcu/STM32F4xx/boot/startup.cpp',
                  'platform/drivers/SPI/spi_stm32f4.c',
                  'platform/drivers/GPIO/gpio_stm32.c',
                  'platform/drivers/NVM/flash_stm32f4.c',
-                 'platform/drivers/audio/stm32_dac.cpp',
                  'platform/drivers/audio/stm32_adc.cpp',
                  'platform/drivers/audio/stm32_pwm.cpp',
                  'platform/drivers/keyboard/cap1206.c',
@@ -611,7 +610,8 @@ dm1801_def += openrtx_def + mk22fn512_def
 ##
 ## Module 17
 ##
-mod17_src = ['platform/targets/Module17/platform.c',
+mod17_src = ['platform/drivers/audio/stm32_dac.cpp',
+             'platform/targets/Module17/platform.c',
              'platform/drivers/display/display_Mod17.c',
              'platform/drivers/display/SH110x_Mod17.c',
              'platform/drivers/display/SSD1309_Mod17.c',
@@ -634,7 +634,8 @@ mod17_def += openrtx_def + stm32f405_def
 ##
 ## Connect Systems CS70000
 ##
-cs7000_src = ['platform/drivers/NVM/nvmem_CS7000.c',
+cs7000_src = ['platform/drivers/audio/stm32_dac.cpp',
+              'platform/drivers/NVM/nvmem_CS7000.c',
              'platform/drivers/NVM/W25Qx.c',
              'platform/drivers/NVM/eeep.c',
              'platform/drivers/stubs/cps_io_stub.c',
