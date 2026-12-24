@@ -48,6 +48,13 @@ keyboard_t kbd_getKeys()
     if (old_pos != new_pos)
     {
         int8_t diff = new_pos - old_pos;
+#ifdef CONFIG_KNOB_ABSOLUTE
+        // 16 positions: from the last one to the first is a step to the right
+        if (diff > 8)
+            diff -= 16;
+        else if (diff < -8)
+            diff += 16;
+#endif
         if (diff < 0)
             keys |= KNOB_LEFT;
         else if (diff > 0)
