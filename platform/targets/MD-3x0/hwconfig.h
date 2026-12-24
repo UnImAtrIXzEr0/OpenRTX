@@ -39,6 +39,12 @@ extern const struct Adc adc1;
 /* Device has a channel selection knob */
 #define CONFIG_KNOB_ABSOLUTE
 
+/*
+ * Channel knob but no left/right keys: in settings lists the knob changes
+ * the value of the selected entry, up/down move the cursor.
+ */
+#define CONFIG_UI_KNOB_VALUE
+
 /* Screen dimensions */
 #define CONFIG_SCREEN_WIDTH 160
 #define CONFIG_SCREEN_HEIGHT 128
