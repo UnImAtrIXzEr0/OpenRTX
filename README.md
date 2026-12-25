@@ -45,7 +45,7 @@ repository **[UnImAtrIXzEr0/openrtx-releases](https://github.com/UnImAtrIXzEr0/o
 This README does not repeat them:
 
 - [Releases](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases): the current beta is
-  [1.0.0-beta.3](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.3);
+  [1.0.0-beta.4](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.4);
   automatic test builds are named `test-<date>-<commit>`. There is no stable release yet
 - [Quick reference](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/quick-reference.md):
   all keys, shortcuts and settings on the radio
@@ -75,14 +75,14 @@ too, but nobody has tested them in this fork. The per-radio table is in the
 | --- | --- |
 | Retevis RT3S (MD-UV3x0, with M17 hardware mod; MD-UV380 type with GPS) | **Tested** on one radio, see the tables below |
 | TYT MD-UV380 / MD-UV390 | Same firmware image as the RT3S; not tested on these radios by us |
-| TYT MD-380, UHF (MD-3x0, without hardware mod) | **Tested** on one radio, since 1.0.0-beta.3, see [MD-380](#md-380--md-390--rt3-1). Not supported by qRTX yet |
+| TYT MD-380, UHF (MD-3x0, without hardware mod) | **Tested** on one radio, since 1.0.0-beta.3, see [MD-380](#md-380--md-390--rt3-1). With qRTX since 1.0.0-beta.4 |
 | TYT MD-390 / Retevis RT3, VHF versions of the MD-380 | Same firmware image as the MD-380; not tested |
 | Baofeng DM-1701 / Retevis RT84 | **Experimental**: shares the MD-UV3x0 radio and audio drivers and most features that use them. Only a first test by one tester, who reports a frequency several 100 Hz too low (see [Known limitations](#known-limitations)) |
 | All other OpenRTX targets | Built by CI only, untested. Prefer the [official OpenRTX releases](https://github.com/OpenRTX/OpenRTX/releases) |
 
 ## Features of this fork
 
-What this fork adds to OpenRTX v0.5.0 on the **MD-UV380 / MD-UV390 / RT3S**, as of 1.0.0-beta.3.
+What this fork adds to OpenRTX v0.5.0 on the **MD-UV380 / MD-UV390 / RT3S**, as of 1.0.0-beta.4.
 The [MD-380 / MD-390 / RT3](#md-380--md-390--rt3) has its own section below.
 Entries marked 🔧 are built in but not tested on a radio yet, ✅ / 🔧 means partly tested.
 Everything without a mark was tested on one RT3S; builds, dates and measured values are in
@@ -144,8 +144,8 @@ Everything without a mark was tested on one RT3S; builds, dates and measured val
 
 ### With a PC (USB)
 
-- Codeplug, device settings, full backup including calibration data, restore, firmware backup and
-  firmware update with [qRTX](#qrtx), started from the PC without a menu on the radio.
+- Codeplug, device settings, full backup including calibration data (qRTX cannot write it back
+  yet), firmware backup and firmware update with [qRTX](#qrtx), started from the PC without a menu on the radio.
 - **Bootloader without key combination**: qRTX asks, you confirm on the radio.
 - Live values, M17 messages and the Last Heard log can be read by qRTX. ✅ / 🔧 (the commands are
   tested on the test bench, the current message page of qRTX not with a radio)
@@ -163,7 +163,10 @@ modification**. Tested on one UHF MD-380.
 - TX power 0.1 / 0.2 / 0.5 / 1 / 2.5 / 5 W, signal meter in dBm, frequency trim.
 - Device Memory, M17 stations, message inbox and Last Heard log. 🔧 (no test of their own on this
   radio)
-- Control over USB and switching to the bootloader over USB. qRTX does not support this radio yet.
+- Since 1.0.0-beta.4 it reads the OpenRTX codeplug (RTXC) that [qRTX](#qrtx) writes. Without one, the
+  TYT codeplug on the radio is used as before.
+- Settings, codeplug and backup over USB with qRTX, switching to the bootloader over USB. ✅ / 🔧
+  (reading the settings and writing a channel tested, the rest not)
 
 ## What was fixed
 
@@ -212,7 +215,7 @@ the tests it was caused by bit errors of the modem firmware, not by the radio.
 | Holding the green key counted twice: it could clear the callsign or confirm *Default Settings* | A long press counts once | ✅ |
 | A key in the macro menu (macro key + number) could act twice | Acts once | 🔧 |
 | Channel selection stopped at DMR channels, which OpenRTX cannot use | Only FM and M17 channels are listed | ✅ |
-| *Backup & Restore* did nothing on this radio | Works over USB with qRTX | ✅ |
+| *Backup & Restore* did nothing on this radio | Backup over USB with qRTX; writing a full backup back is not in qRTX yet | ✅ |
 
 Fixes for bugs that only existed in test builds of this fork are not listed.
 
@@ -223,11 +226,12 @@ Fixes for bugs that only existed in test builds of this fork are not listed.
   Keep one row per feature, and always name the build and date of a test.
 -->
 
-**Status as of 1.0.0-beta.3 (`95f53fd`, 25 Dec 2026).** The bench tests and the test of both radios
-against each other were made on 25 Dec with the test builds `d117b70` and `8b2f756`. The beta adds
+**Status as of 1.0.0-beta.4 (`33d745a`, 25 Dec 2026).** Its firmware differs from 1.0.0-beta.3
+(`95f53fd`) only in the codeplug format on the MD-3x0. The bench tests and the test of both radios
+against each other were made on 25 Dec with the test builds `d117b70` and `8b2f756`. Beta.3 added
 two level changes to `8b2f756` (M17 microphone gain default 30 dB on the MD-UV3x0, quieter received
-M17 speech on the MD-380), checked by ear. The published files were checked on both radios: version
-shown, M17 voice in both directions and a message. Older rows keep the build and date of their test.
+M17 speech on the MD-380), checked by ear. The published files of both betas were checked on both
+radios: version shown, M17 voice in both directions and a message. Older rows keep the build and date of their test.
 
 At a glance (rows of the tables below):
 
@@ -236,7 +240,7 @@ At a glance (rows of the tables below):
 | M17 | 11 | 6 | 0 | 4 |
 | FM | 8 | 1 | 2 | 3 |
 | Radio, display, battery | 13 | 3 | 0 | 1 |
-| MD-380 / MD-390 / RT3 | 8 | 1 | 0 | 1 |
+| MD-380 / MD-390 / RT3 | 9 | 1 | 0 | 1 |
 | Measuring and USB | 8 | 1 | 0 | 2 |
 
 Legend:
@@ -313,7 +317,7 @@ tinySA Ultra and a multimeter.
 | PTT inside a menu leaves the menu and transmits | ✅ | Reported 23 Dec on the RT3S (owner's check, build not noted) |
 | Calm main screen, macro tiles, menus regrouped, knob changes values in settings | ✅ | Daily use, test24-test66 (14-20 Dec; owner's check, no single dated test) |
 | Boot splash and About screen of this fork | ✅ | Shown on every test build, test17-test71 |
-| Fork version from the release tag (`1.0.0-beta.N`) in Info > Build, About and the `ORTX?` ident | ✅ | `ORTX?` checked on the test bench (test72, 21 Dec). Info > Build on both radios with 1.0.0-beta.3, 25 Dec |
+| Fork version from the release tag (`1.0.0-beta.N`) in Info > Build, About and the `ORTX?` ident | ✅ | `ORTX?` checked on the test bench (test72, 21 Dec). Info > Build on both radios with 1.0.0-beta.3 and beta.4, 25 Dec |
 | Main menu sorted by use, entries of the other mode hidden, `*` shortcuts (short: scan, long: Save Channel) | ✅ | test71, 21 Dec: owner's check, regression run passed |
 
 ### MD-380 / MD-390 / RT3
@@ -330,6 +334,7 @@ One UHF MD-380 without hardware modification, 24 and 25 Dec, at 435 MHz unless n
 | CTCSS receive, DTMF receive, tail elimination | ✅ | Opens with 88.5 Hz only, digits 0-9 shown, tail elimination at 180° (4d10f25) |
 | Signal meter in dBm | ✅ | Within 2 dB from 400.5 to 479.5 MHz against the B210 |
 | Frequency trim (`ref_trim`) | ✅ | 13.8 Hz per step at 435 MHz, linear (b48ce4f) |
+| OpenRTX codeplug (RTXC) and device settings over USB with qRTX | ✅ | Settings read, a channel written with qRTX on Linux and seen on the radio (`33d745a`, 25 Dec) |
 | Memory use | ✅ | No restart in the tests, free memory stable over two rounds (8b2f756) |
 | Device Memory, M17 stations, message store, Last Heard log, bootloader over USB | 🔧 | Same code as on the RT3S, no recorded test on this radio |
 
@@ -369,7 +374,9 @@ One UHF MD-380 without hardware modification, 24 and 25 Dec, at 435 MHz unless n
 - **MD-380 / MD-390 / RT3**: plugging or unplugging the USB cable keys the radio for about 0.4 s,
   so keep an antenna or dummy load connected. VHF units, the MD-390 and the RT3 are not tested. A
   long DMR contact list of the vendor firmware could reach the flash area used for the Last Heard
-  log (not seen on the tested radio). There is no qRTX support yet: program it on the radio.
+  log (not seen on the tested radio). Writing a codeplug with qRTX replaces the flash area from
+  0x110000 up to 0x1A0000, where some radios with md380tools keep a DMR user list: make a full
+  device backup first.
 - **CTCSS hold**: without tail elimination up to 200 ms of noise can follow the end of a
   transmission.
 - **Going back to 1.0.0-beta.1 or older** resets all settings to defaults. Make a backup with qRTX first.
@@ -516,7 +523,7 @@ Release-Repository
 hier nicht wiederholt. Die Anleitungen sind auf Englisch:
 
 - [Releases](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases): Die aktuelle Beta ist
-  [1.0.0-beta.3](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.3),
+  [1.0.0-beta.4](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.4),
   automatische Test-Builds heißen `test-<Datum>-<Commit>`. Eine stabile Version gibt es noch nicht
 - [Kurzreferenz](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/quick-reference.md):
   alle Tasten, Kurzbefehle und Einstellungen am Funkgerät
@@ -548,7 +555,7 @@ hat das aber niemand getestet. Die Tabelle je Gerät steht im
 | --- | --- |
 | Retevis RT3S (MD-UV3x0, mit M17-Umbau; Typ MD-UV380 mit GPS) | **Getestet** an einem Gerät |
 | TYT MD-UV380 / MD-UV390 | Gleiche Firmware-Datei wie das RT3S, von uns auf diesen Geräten nicht getestet |
-| TYT MD-380, UHF (MD-3x0, ohne Umbau) | **Getestet** an einem Gerät, seit 1.0.0-beta.3, siehe [MD-380](#md-380-md-390-und-rt3). Von qRTX noch nicht unterstützt |
+| TYT MD-380, UHF (MD-3x0, ohne Umbau) | **Getestet** an einem Gerät, seit 1.0.0-beta.3, siehe [MD-380](#md-380-md-390-und-rt3). Mit qRTX seit 1.0.0-beta.4 |
 | TYT MD-390 / Retevis RT3, VHF-Ausführungen des MD-380 | Gleiche Firmware-Datei wie das MD-380, nicht getestet |
 | Baofeng DM-1701 / Retevis RT84 | **Experimentell**: nutzt dieselben Funk- und Audiotreiber wie das MD-UV3x0 und die meisten Funktionen, die darauf aufbauen. Bisher nur ein erster Test durch einen Tester, der eine um einige 100 Hz zu tiefe Frequenz meldet (siehe [Bekannte Einschränkungen](#bekannte-einschränkungen)) |
 | Alle anderen OpenRTX-Geräte | Nur automatisch gebaut, nicht getestet. Nimm dafür besser die [offiziellen OpenRTX-Versionen](https://github.com/OpenRTX/OpenRTX/releases) |
@@ -556,7 +563,7 @@ hat das aber niemand getestet. Die Tabelle je Gerät steht im
 ## Funktionen dieses Forks
 
 Was dieser Fork gegenüber OpenRTX v0.5.0 auf **MD-UV380 / MD-UV390 / RT3S** ergänzt, Stand
-1.0.0-beta.3. [MD-380, MD-390 und RT3](#md-380-md-390-und-rt3) haben weiter unten einen eigenen
+1.0.0-beta.4. [MD-380, MD-390 und RT3](#md-380-md-390-und-rt3) haben weiter unten einen eigenen
 Abschnitt. 🔧 heißt: eingebaut, aber noch nicht am Funkgerät getestet. ✅ / 🔧 heißt: teilweise
 getestet. Alles ohne Zeichen wurde an einem RT3S getestet. Builds, Daten und Messwerte stehen in den
 englischen Tabellen unter [Test status in detail](#test-status-in-detail).
@@ -622,8 +629,8 @@ englischen Tabellen unter [Test status in detail](#test-status-in-detail).
 
 ### Am PC (USB)
 
-- Codeplug, Geräteeinstellungen, Vollsicherung mit Kalibrierdaten, Wiederherstellung,
-  Firmware-Sicherung und Firmware-Update mit [qRTX](#qrtx-die-programmiersoftware), vom PC aus
+- Codeplug, Geräteeinstellungen, Vollsicherung mit Kalibrierdaten (qRTX kann sie noch nicht
+  zurückspielen), Firmware-Sicherung und Firmware-Update mit [qRTX](#qrtx-die-programmiersoftware), vom PC aus
   gestartet und ohne Menü am Funkgerät.
 - **Bootloader ohne Tastenkombination**: qRTX fragt an, du bestätigst am Funkgerät.
 - qRTX kann aktuelle Messwerte, M17-Nachrichten und die Last-Heard-Liste auslesen. ✅ / 🔧 (die
@@ -641,7 +648,11 @@ Getestet an einem UHF-MD-380.
 - Sendeleistung 0,1 / 0,2 / 0,5 / 1 / 2,5 / 5 W, Signalanzeige in dBm, Frequenzabgleich.
 - Device Memory, M17-Stationen, Nachrichteneingang und Last-Heard-Liste. 🔧 (auf diesem Gerät nicht
   eigens getestet)
-- Steuerung über USB und Wechsel in den Bootloader über USB. qRTX unterstützt dieses Gerät noch nicht.
+- Seit 1.0.0-beta.4 liest es den OpenRTX-Codeplug (RTXC), den
+  [qRTX](#qrtx-die-programmiersoftware) schreibt. Ohne einen solchen wird wie bisher der TYT-Codeplug
+  im Gerät benutzt.
+- Einstellungen, Codeplug und Sicherung über USB mit qRTX, Wechsel in den Bootloader über USB. ✅ / 🔧
+  (Lesen der Einstellungen und Schreiben eines Kanals getestet, der Rest nicht)
 
 ## Was behoben wurde
 
@@ -690,24 +701,25 @@ den Tests lag es an Bitfehlern der Modem-Firmware, nicht am Funkgerät.
 | Langes Halten der grünen Taste zählte doppelt: Es konnte das Rufzeichen löschen oder *Default Settings* bestätigen | Ein langer Druck zählt einmal | ✅ |
 | Eine Taste im Makromenü (Makrotaste + Ziffer) konnte doppelt wirken | Wirkt einmal | 🔧 |
 | Die Kanalwahl blieb an DMR-Kanälen hängen, die OpenRTX nicht nutzen kann | Nur FM- und M17-Kanäle werden angezeigt | ✅ |
-| *Backup & Restore* tat auf diesem Gerät nichts | Funktioniert über USB mit qRTX | ✅ |
+| *Backup & Restore* tat auf diesem Gerät nichts | Sicherung über USB mit qRTX; Zurückspielen einer Vollsicherung kann qRTX noch nicht | ✅ |
 
 Fehler, die es nur in Test-Builds dieses Forks gab, sind nicht aufgeführt.
 
 ## Teststand
 
-**Stand 1.0.0-beta.3 (`95f53fd`, 25.12.2026).** Die Messungen und der Test der beiden Funkgeräte
-gegeneinander liefen am 25.12. mit den Test-Builds `d117b70` und `8b2f756`. Die Beta ändert gegenüber
+**Stand 1.0.0-beta.4 (`33d745a`, 25.12.2026).** Die Firmware unterscheidet sich von 1.0.0-beta.3
+(`95f53fd`) nur beim Codeplug-Format auf dem MD-3x0. Die Messungen und der Test der beiden Funkgeräte
+gegeneinander liefen am 25.12. mit den Test-Builds `d117b70` und `8b2f756`. Beta 3 änderte gegenüber
 `8b2f756` zwei Pegel (M17-Mikrofonverstärkung am MD-UV3x0 ab Werk 30 dB, leisere empfangene
-M17-Sprache am MD-380), beides nach Gehör geprüft. Die veröffentlichten Dateien wurden auf beiden
-Geräten geprüft: angezeigte Version, M17-Sprache in beide Richtungen und eine Nachricht.
+M17-Sprache am MD-380), beides nach Gehör geprüft. Die veröffentlichten Dateien beider Betas wurden auf
+beiden Geräten geprüft: angezeigte Version, M17-Sprache in beide Richtungen und eine Nachricht.
 
 | Bereich | ✅ Getestet | ✅ / 🔧 Teilweise getestet | ⚠️ Eingeschränkt | 🔧 Nur gebaut |
 | --- | :---: | :---: | :---: | :---: |
 | M17 | 11 | 6 | 0 | 4 |
 | FM | 8 | 1 | 2 | 3 |
 | Funkgerät, Display, Batterie | 13 | 3 | 0 | 1 |
-| MD-380 / MD-390 / RT3 | 8 | 1 | 0 | 1 |
+| MD-380 / MD-390 / RT3 | 9 | 1 | 0 | 1 |
 | Messen und USB | 8 | 1 | 0 | 2 |
 
 Die einzelnen Nachweise mit Build, Datum und Messwerten stehen nur im englischen Teil unter
@@ -733,8 +745,9 @@ Die einzelnen Nachweise mit Build, Datum und Messwerten stehen nur im englischen
 - **MD-380 / MD-390 / RT3**: Beim Ein- und Ausstecken des USB-Kabels sendet das Gerät etwa 0,4 s
   lang. Lass deshalb eine Antenne oder einen Abschlusswiderstand angeschlossen. VHF-Geräte, MD-390
   und RT3 sind nicht getestet. Eine lange DMR-Kontaktliste der Hersteller-Firmware könnte bis in den
-  Speicherbereich der Last-Heard-Liste reichen (am getesteten Gerät nicht der Fall). qRTX unterstützt
-  das Gerät noch nicht: Programmiere es am Funkgerät.
+  Speicherbereich der Last-Heard-Liste reichen (am getesteten Gerät nicht der Fall). Schreibst du
+  mit qRTX einen Codeplug, ersetzt das den Flash-Bereich von 0x110000 bis 0x1A0000. Dort liegt bei
+  manchen Geräten mit md380tools eine DMR-Benutzerliste: Mach vorher eine Vollsicherung.
 - **CTCSS-Haltezeit**: Ohne Unterdrückung des Rauschens am Ende können nach einer Aussendung bis zu
   200 ms Rauschen folgen.
 - **Der Wechsel zurück auf 1.0.0-beta.1 oder älter** setzt alle Einstellungen zurück. Mach vorher
