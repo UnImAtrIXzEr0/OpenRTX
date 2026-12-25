@@ -41,7 +41,7 @@ scale = 4
 first = build(metas[SCENES[0][0]], scale, 96)
 size = first[0][0].size
 seq_all.append([card(size, 'OpenRTX DB2OE Edition',
-                     'TYT MD-UV380 / Retevis RT3S\nM17 and FM, a tour of the user interface\n'
+                     'Retevis RT3S, TYT MD-UV380 and MD-380\nM17 and FM, a tour of the user interface\n'
                      'Simulated on-air traffic in the emulator', scale), 4.0])
 for i, (n, t, _) in enumerate(SCENES):
     seq_all.append([card(size, t, f'{i + 1} / {len(SCENES)}', scale), 1.6])
@@ -55,7 +55,7 @@ print('mp4', os.path.getsize(f'{OUT}/openrtx-db2oe-demo.mp4') // 1024, 'kB',
 # overview GIF at 2x
 seq_g = []
 s2 = build(metas[SCENES[0][0]], 2, 62)[0][0].size
-seq_g.append([card(s2, 'OpenRTX DB2OE Edition', 'MD-UV380 / RT3S\nM17 and FM at a glance', 2), 3.0])
+seq_g.append([card(s2, 'OpenRTX DB2OE Edition', 'RT3S, MD-UV380 and MD-380\nM17 and FM at a glance', 2), 3.0])
 for i, (n, t, _) in enumerate(SCENES):
     seq_g.append([card(s2, t, f'{i + 1} / {len(SCENES)}', 2), 1.4])
     seq_g += build(metas[n], 2, 62)
