@@ -1,7 +1,8 @@
 # OpenRTX, DB2OE Edition (unofficial fork)
 
 This is a **fork of [OpenRTX](https://github.com/OpenRTX/OpenRTX)** with its own extensions for
-**M17 and FM on the TYT MD-UV380 / MD-UV390 and Retevis RT3S** (target `MD-UV3x0`).
+**M17 and FM on the TYT MD-UV380 / MD-UV390 and Retevis RT3S** (target `MD-UV3x0`) and, since
+1.0.0-beta.3, on the **TYT MD-380 / MD-390 and Retevis RT3** (target `MD-3x0`).
 
 > [!IMPORTANT]
 > **This is not an official OpenRTX release.** The changes in this fork were designed and tested
@@ -13,8 +14,9 @@ This is a **fork of [OpenRTX](https://github.com/OpenRTX/OpenRTX)** with its own
 > [!WARNING]
 > **Experimental firmware, amateur radio use only.** You need an amateur radio licence to
 > transmit. The firmware comes **without any warranty**; you flash it at your own risk. Keep the
-> vendor firmware of your radio. M17 on the MD-UV3x0 needs a
-> [hardware modification](https://openrtx.org/#/M17/m17?id=hardware-modifications).
+> vendor firmware of your radio. M17 no longer needs the
+> [hardware modification](https://openrtx.org/#/M17/m17?id=hardware-modifications) of these radios:
+> tested on an unmodified MD-380, on the MD-UV3x0 so far only with a modified radio.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/UnImAtrIXzEr0/openrtx-releases/main/assets/openrtx-db2oe-demo.gif" alt="Demo of the firmware: start, menu, channels, M17 receive, destinations, transmit, SMS, echo, settings, info" width="328"><br>
@@ -43,8 +45,10 @@ repository **[UnImAtrIXzEr0/openrtx-releases](https://github.com/UnImAtrIXzEr0/o
 This README does not repeat them:
 
 - [Releases](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases): the current beta is
-  [1.0.0-beta.2](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.2);
+  [1.0.0-beta.3](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.3);
   automatic test builds are named `test-<date>-<commit>`. There is no stable release yet
+- [Quick reference](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/quick-reference.md):
+  all keys, shortcuts and settings on the radio
 - [First installation](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/first-installation.md)
 - [Bootloader mode](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/bootloader-mode.md)
 - [Flashing with radio_tool](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/flash-with-radio_tool.md)
@@ -62,21 +66,24 @@ The easiest way to flash and back up the radio is [qRTX](#qrtx).
 
 ## Supported radios
 
-The fork is developed and tested **only on the MD-UV3x0** (Retevis RT3S). The automatic build
-also produces images for the other OpenRTX radios, and some of the shared code changes reach them
+The fork is developed and tested on the **MD-UV3x0** (Retevis RT3S) and the **MD-3x0** (TYT
+MD-380), one radio of each. The automatic build also produces images for the other OpenRTX radios, and some of the shared code changes reach them
 too, but nobody has tested them in this fork. The per-radio table is in the
 [release repository](https://github.com/UnImAtrIXzEr0/openrtx-releases#supported-radios).
 
 | Radio | Status in this fork |
 | --- | --- |
-| Retevis RT3S (MD-UV3x0, with M17 hardware mod; MD-UV380 type with GPS) | **Tested** on one radio, see the table below |
+| Retevis RT3S (MD-UV3x0, with M17 hardware mod; MD-UV380 type with GPS) | **Tested** on one radio, see the tables below |
 | TYT MD-UV380 / MD-UV390 | Same firmware image as the RT3S; not tested on these radios by us |
+| TYT MD-380, UHF (MD-3x0, without hardware mod) | **Tested** on one radio, since 1.0.0-beta.3, see [MD-380](#md-380--md-390--rt3-1). Not supported by qRTX yet |
+| TYT MD-390 / Retevis RT3, VHF versions of the MD-380 | Same firmware image as the MD-380; not tested |
 | Baofeng DM-1701 / Retevis RT84 | **Experimental**: shares the MD-UV3x0 radio and audio drivers and most features that use them. Only a first test by one tester, who reports a frequency several 100 Hz too low (see [Known limitations](#known-limitations)) |
 | All other OpenRTX targets | Built by CI only, untested. Prefer the [official OpenRTX releases](https://github.com/OpenRTX/OpenRTX/releases) |
 
 ## Features of this fork
 
-What this fork adds to OpenRTX v0.5.0 on the **MD-UV380 / MD-UV390 / RT3S**, as of 1.0.0-beta.2.
+What this fork adds to OpenRTX v0.5.0 on the **MD-UV380 / MD-UV390 / RT3S**, as of 1.0.0-beta.3.
+The [MD-380 / MD-390 / RT3](#md-380--md-390--rt3) has its own section below.
 Entries marked 🔧 are built in but not tested on a radio yet, ✅ / 🔧 means partly tested.
 Everything without a mark was tested on one RT3S; builds, dates and measured values are in
 [Test status in detail](#test-status-in-detail).
@@ -86,8 +93,10 @@ Everything without a mark was tested on one RT3S; builds, dates and measured val
 - **M17 through the radio's own baseband chip** (HR_C6000 modem) instead of the analog audio
   paths, on by default. The symbol error (EVM) drops from about 6 % to about 4 % at the same
   receive sensitivity. Port of upstream draft PR 596 by Ryan Turner. ✅ / 🔧 (measured on a test
-  bench, no longer voice test over a hotspot or repeater yet; the microphone modification is
-  still needed)
+  bench and used for voice between two radios, no longer voice test over a hotspot or repeater yet)
+- **M17 without the hardware modification**: the microphone also goes through the baseband chip, on
+  by default, with less noise than through the modified path. Also from PR 596. ✅ / 🔧 (tested on a
+  modified RT3S only)
 - **Destinations** on the radio: reflectors and stations in two lists, link, unlink, ECHO and INFO
   without a PC, saving a station from *Last Heard*, function key + channel knob as a shortcut.
   ✅ / 🔧 (choosing a destination tested, the shortcut and the two lists not)
@@ -112,6 +121,8 @@ Everything without a mark was tested on one RT3S; builds, dates and measured val
 - **CTCSS tail elimination** when transmitting and receiving. ✅ / 🔧 (no repeater with phase
   reversal tested yet)
 - **CTCSS hold**: a tone loss of up to 200 ms no longer interrupts the audio. 🔧
+- **Squelch**: off really opens it, and with a tone squelch the audio mutes as soon as the carrier
+  ends.
 - **Microphone gain** set separately for 12.5 and 25 kHz, selectable pre-emphasis and
   de-emphasis, compressor and microphone AGC (the last two for experiments).
 
@@ -122,11 +133,12 @@ Everything without a mark was tested on one RT3S; builds, dates and measured val
 - **Scan** of channels, memory banks or the VFO band.
 - **Device Memory**: save up to 64 channels on the radio itself and edit them there.
 - **Signal meter in dBm**, calibrated for each band, with the squelch set in dBm on the same scale.
-- **Display dimming** and an adjustable standby brightness; green LED flash in standby.
+- **Display dimming** down to a very dark level and an adjustable standby brightness; green LED flash in standby.
 - **Battery display** from a measured discharge curve, as icon, percent or both.
 - **Menu sorted by use**: entries that do nothing in the current mode are hidden, the channel knob
   changes values directly, `*` starts the scan (long: save the channel).
 - **PTT works in menus**: it closes the menu and transmits at once.
+- **Transmit timeout** of 3 minutes on fresh settings, against a stuck PTT.
 - **Frequency trim** of the reference oscillator for RX and TX, set over USB.
 - **Info > Test Page** with live values and test signals (FM tones, M17 patterns, BERT).
 
@@ -139,6 +151,19 @@ Everything without a mark was tested on one RT3S; builds, dates and measured val
   tested on the test bench, the current message page of qRTX not with a radio)
 - Test mode for a measuring setup: transmits only after confirmation on the radio, at most 1 W
   and 30 s.
+
+### MD-380 / MD-390 / RT3
+
+New in 1.0.0-beta.3: the same functions as on the RT3S except GPS, **without any hardware
+modification**. Tested on one UHF MD-380.
+
+- M17 voice and messages in both directions. Transmitting uses the modem of the HR_C5000 baseband
+  chip, received speech comes from the speaker with the volume knob working.
+- CTCSS and DTMF in both directions, CTCSS tail elimination.
+- TX power 0.1 / 0.2 / 0.5 / 1 / 2.5 / 5 W, signal meter in dBm, frequency trim.
+- Device Memory, M17 stations, message inbox and Last Heard log. 🔧 (no test of their own on this
+  radio)
+- Control over USB and switching to the bootloader over USB. qRTX does not support this radio yet.
 
 ## What was fixed
 
@@ -198,28 +223,30 @@ Fixes for bugs that only existed in test builds of this fork are not listed.
   Keep one row per feature, and always name the build and date of a test.
 -->
 
-**Status as of 1.0.0-beta.2 (`a200e89`, 23 Dec 2026).** The published build itself was not flashed
-and tested. The test build with the same firmware changes, test75 (`1504e68`), passed the test
-bench on 23 Dec, including the regression run.
+**Status as of 1.0.0-beta.3 (`95f53fd`, 25 Dec 2026).** The bench tests and the test of both radios
+against each other were made on 25 Dec with the test builds `d117b70` and `8b2f756`. The beta adds
+two level changes to `8b2f756` (M17 microphone gain default 30 dB on the MD-UV3x0, quieter received
+M17 speech on the MD-380), checked by ear. Older rows keep the build and date of their test.
 
 At a glance (rows of the tables below):
 
 | Area | ✅ Tested | ✅ / 🔧 Partly tested | ⚠️ Limited | 🔧 Built only |
 | --- | :---: | :---: | :---: | :---: |
-| M17 | 11 | 5 | 0 | 4 |
-| FM | 6 | 1 | 2 | 3 |
-| Radio, display, battery | 10 | 4 | 1 | 0 |
+| M17 | 11 | 6 | 0 | 4 |
+| FM | 8 | 1 | 2 | 3 |
+| Radio, display, battery | 12 | 4 | 0 | 1 |
+| MD-380 / MD-390 / RT3 | 8 | 1 | 0 | 1 |
 | Measuring and USB | 8 | 1 | 0 | 2 |
 
 Legend:
 
-- ✅ **Tested**: tested on hardware (Retevis RT3S, one unit), with build and date.
+- ✅ **Tested**: tested on hardware (one Retevis RT3S; in the MD-380 table one MD-380), with build and date.
 - 🔧 **Built**: builds and passes CI (and unit tests where they exist), not tested on a radio yet.
 - ⚠️ **Limited**: works, but with a known limitation (see [Known limitations](#known-limitations)).
 
 Measurements were made with an RTL-SDR (IQ recordings, not level- or frequency-calibrated, so
-only deviations, tones and frequency *differences* are meaningful), a tinySA Ultra and a
-multimeter.
+only deviations, tones and frequency *differences* are meaningful), a USRP B210, a LibreSDR, a
+tinySA Ultra and a multimeter.
 
 ### M17
 
@@ -230,8 +257,9 @@ multimeter.
 | Transmit equalizer for the analog path (`m17_tx_eq`, on by default) | ✅ | 21 Dec, by cable into a USRP B210: symbol EVM 9.0-9.8 % without, 5.2-6.3 % with. Values measured on **one** radio |
 | TX LED: red, yellow only on strong microphone overdrive | 🔧 | test75. Yellow not triggered on the test bench |
 | M17 carrier correction (`m17_dc`, default -33) | ✅ | test61, 20 Dec, M17 carrier vs FM carrier: +4/+5/+7 Hz at 435 MHz, 0/+5/-14 Hz at 145.5 MHz (before: about +330..+380 Hz). Default measured on **one** radio only |
-| M17 through the HR_C6000's own modem (USB setting `m17_chip`, on by default; port of upstream draft PR 596 by Ryan Turner) | ✅ / 🔧 | test73/74, 22 Dec, one RT3S by cable into a USRP B210, analog / chip: symbol EVM 5.6-6.1 / 3.6-3.8 % at 435 MHz, 6.1-6.5 / 3.9-4.3 % at 145.5 MHz; 5 % bit error point equal within 0.3 dB; carrier within 16 Hz of the FM carrier; voice decoded without gaps. Test75, 23 Dec: also as the default, with SMS in both directions and BERT; carrier within 23 Hz. Voice over a hotspot or repeater, longer listening and other radios not tested |
+| M17 through the HR_C6000's own modem (USB setting `m17_chip`, on by default; port of upstream draft PR 596 by Ryan Turner) | ✅ / 🔧 | test73/74, 22 Dec, one RT3S by cable into a USRP B210, analog / chip: symbol EVM 5.6-6.1 / 3.6-3.8 % at 435 MHz, 6.1-6.5 / 3.9-4.3 % at 145.5 MHz; 5 % bit error point equal within 0.3 dB; carrier within 16 Hz of the FM carrier; voice decoded without gaps. Test75, 23 Dec: also as the default, with SMS in both directions and BERT; carrier within 23 Hz. 25 Dec (8b2f756): voice five times in each direction to and from an MD-380, SMS both ways. Voice over a hotspot or repeater, longer listening and other radios not tested |
 | M17 microphone through the HR_C6000's codec (USB setting `m17_chip_mic`, or code 17642 typed on Info > About; on by default, with the chip's modem only; from upstream draft PR 596 by Ryan Turner) | ✅ / 🔧 | 23 Dec, one RT3S **with** the microphone modification, test builds a474ff60 and c1e5ec7b: speech over pauses 41.6 dB against 34.4 dB through the ADC (one take each), preferred in a blind test by its speaker; symbol EVM as before; no lost voice frames; normal speech 2-3 cm from the microphone 14 dB below the codec's full scale (one second evaluated). Setting and code checked on the radio. Very loud speech and a radio without the modification not tested. In one of the takes a gap and a spike in the last samples, cause unknown |
+| No restart from used-up memory: Codec 2 in its own fixed memory, one voice thread kept from power-on | ✅ / 🔧 | 25 Dec: 28 transmissions with SMS without restart (4d10f25); free memory stable over two rounds of voice, SMS and FM/M17 changes (8b2f756). One earlier restart while transmitting on the analog path fits this cause, but that it is cured is not proven |
 | HR_C6000 M17 input kept on in RX (TX start offset roughly halved) | ✅ | test25, 14 Dec: no RX noise, start offset roughly halved |
 | Remote callsign hold, FROM label, meta text | ✅ | Daily use with the test builds, 14-20 Dec (owner's check, no single dated test) |
 | Position: locator, distance, sending own locator | ✅ | Dec 14 (PR #19), via ECHO |
@@ -242,7 +270,7 @@ multimeter.
 | RX: stream end per spec (EOS, lock lost after 6 missed syncs) | 🔧 | test62+ |
 | BERT receive (Test Page counts bit errors) | ✅ | test61, 20 Dec: USRP B210 as source over ~1 m of air, receiver locked from about -93 dBm (435 MHz) / -86 dBm (145.5 MHz), 0 errors in 39 373 bits after FEC. Lock only on an LSF at the start, so this is an acquisition threshold, not a sensitivity figure |
 | BERT as in the spec (no LSF, preamble + BERT frames) | ✅ | test68/69, 20 Dec, USRP B210 as source at -84 dBm: entry in the middle of a BERT stream with 0 errors. Radio-to-radio not tested |
-| Only Codec 2 3200 voice streams are played as voice | 🔧 | test62+ |
+| Only Codec 2 3200 voice streams are played as voice; reserved TYPE bits are ignored (1.0.0-beta.2 muted some gateway announcements because of them) | 🔧 | Unit tests and a simulation on the PC, 25 Dec. Not checked with a real announcement |
 | RX fade handling: damaged sync decoded while locked, lost voice frames concealed (max 80 ms), BERT resync per spec | ✅ / 🔧 | test68/69, 20 Dec, B210 at -84 dBm: lock held through dropouts up to 200 ms (exactly 25 bit errors per dropout), 100 ms dip of 20 dB without errors. Sound of the voice concealment not yet listened to; radio-to-radio not tested |
 | BERT totals since power-on in `ORTX-STAT` | ✅ | test69, 20 Dec, test bench |
 
@@ -261,6 +289,8 @@ multimeter.
 | 1750 Hz tone burst and monitor on the function key | 🔧 | Built |
 | CTCSS tail elimination, TX (phase shift in the last 200 ms) | ✅ | test63, 20 Dec, bench: tone present for the whole transmission, shift 200 ms before the end at all settings (120/180/240) |
 | CTCSS tail elimination, RX (mute on the shift of the received tone, max 400 ms) | ✅ / ⚠️ | test66, 20 Dec, B210 as station: squelch closes 170-290 ms before the carrier ends at 180° and 120°, following transmissions normal, 435 and 145.5 MHz. On a real repeater (438.450 MHz, which sends no phase shift but drops CTCSS ~0.4 s before the carrier) no noise tail with Off/180/240. A repeater that really sends a phase shift is not tested |
+| Squelch off opens the squelch | ✅ | 25 Dec (4d10f25), by ear |
+| Tone squelch mutes when the carrier ends | ✅ | 25 Dec (8b2f756), CTCSS 88.5 Hz between RT3S and MD-380, tail elimination off, by ear |
 | Mic level bar while transmitting | 🔧 | FM bar fix not confirmed on hardware |
 
 ### Radio, display, battery
@@ -270,10 +300,12 @@ multimeter.
 | TX power 0.1 / 0.2 / 0.5 / 1 / 2.5 / 5 W | ✅ | 14 Dec, 435 MHz, full battery: 0.11 / 0.18 / 0.49 / 1.00 / 2.50 / 4.80 W. 2 m with its own table (test75, 23 Dec): 0.1 / 0.5 / 1 W give 91 / 459 / 877 mW; 2.5 and 5 W not measured on 2 m |
 | Frequency trim of the reference oscillator (`ref_trim`, RX and TX) | ✅ | test72, 21 Dec: 5 steps move FM and M17 by about 210 Hz at 435 MHz, back to 0 is exact |
 | Receive trim per band (`rx_trim_vhf`, `rx_trim_uhf`, default 0) | ✅ / 🔧 | 21 Dec, test bench: the receive filter follows 1:1 at 435 MHz. The stored setting itself has no dated test |
+| FM volume extended downwards | ✅ | 25 Dec (4d10f25), by ear |
+| Transmit timeout 3 minutes on fresh settings (was off) | 🔧 | Built. Stored settings are kept |
 | Volume knob range, channel knob, FM gains after M17 | ✅ | Daily use, 14-20 Dec (owner's check, no single dated test) |
 | RSSI calibrated per band, linear dBm meter, squelch in dBm | ✅ / 🔧 | Calibration against tinySA, 16-17 Dec (one radio). Squelch in dBm partly tested (test47) |
 | Battery: measured Li-ion curve, voltage correction, icon / percent | ✅ | test55, 19 Dec: 8.31 V shown at 8.355 V (multimeter); ~45 mV pack-dependent offset |
-| Backlight dimming and standby brightness | ⚠️ | 11 steps, lowest step 9.1 % (a finer IrDA-based dimming was tried and reverted, test56) |
+| Backlight dimming (1 kHz PWM, lowest level about 5 %) and standby brightness | ✅ | 25 Dec (4d10f25), by eye. A very faint whine at low levels can be heard |
 | Standby LED heartbeat | ✅ | Reported 23 Dec on the RT3S (owner's check, build not noted) |
 | Scan, channel lists without DMR channels, banks | ✅ | test27, 14 Dec |
 | Device Memory: channels saved on the radio, editable | ✅ / 🔧 | test27, 14 Dec. Power-fail safe journal (PR #52): built |
@@ -282,6 +314,23 @@ multimeter.
 | Boot splash and About screen of this fork | ✅ | Shown on every test build, test17-test71 |
 | Fork version from the release tag (`1.0.0-beta.N`) in Info > Build, About and the `ORTX?` ident | ✅ / 🔧 | `ORTX?` checked on the test bench (test72, 21 Dec). Display on the radio: emulator only |
 | Main menu sorted by use, entries of the other mode hidden, `*` shortcuts (short: scan, long: Save Channel) | ✅ | test71, 21 Dec: owner's check, regression run passed |
+
+### MD-380 / MD-390 / RT3
+
+One UHF MD-380 without hardware modification, 24 and 25 Dec, at 435 MHz unless noted.
+
+| Feature | Status | Evidence |
+| --- | --- | --- |
+| M17 transmit through the HR_C5000's own modem and codec | ✅ | Symbol EVM 6.1-6.2 %; 30 s without bit errors in 146 757 bits; voice received by the RT3S five times |
+| M17 receive, speech on the speaker with the volume knob | ✅ | Voice from the RT3S five times (8b2f756). Level lowered afterwards, clean by ear (c15c604) |
+| M17 SMS in both directions | ✅ | With the RT3S (8b2f756) |
+| TX power 0.1 / 0.2 / 0.5 / 1 / 2.5 / 5 W | ✅ / 🔧 | 1 / 2.5 / 5 W give 0.99 / 2.26 / 4.58 W (f7e53da). Steps below 1 W measured and set at 431, 435 and 439 MHz. Harmonics at 0.1 W not measured |
+| FM deviation including CTCSS | ✅ | 2.45 / 4.58 kHz at 12.5 / 25 kHz (d117b70) |
+| CTCSS receive, DTMF receive, tail elimination | ✅ | Opens with 88.5 Hz only, digits 0-9 shown, tail elimination at 180° (4d10f25) |
+| Signal meter in dBm | ✅ | Within 2 dB from 400.5 to 479.5 MHz against the B210 |
+| Frequency trim (`ref_trim`) | ✅ | 13.8 Hz per step at 435 MHz, linear (b48ce4f) |
+| Memory use | ✅ | No restart in the tests, free memory stable over two rounds (8b2f756) |
+| Device Memory, M17 stations, message store, Last Heard log, bootloader over USB | 🔧 | Same code as on the RT3S, no recorded test on this radio |
 
 ### Measuring and USB
 
@@ -301,29 +350,34 @@ multimeter.
 
 ## Known limitations
 
-- **One radio.** All tests and calibrations (RSSI, battery, M17 carrier correction) were made on
-  one Retevis RT3S. Other units of the same model may differ.
+- **One radio of each type.** All tests and calibrations (RSSI, battery, M17 carrier correction)
+  were made on one Retevis RT3S and one MD-380. Other units of the same model may differ.
 - **Absolute frequency** is not verified against a calibrated reference. The RTL-SDR measurements
   only give differences; the settled carrier was ~75 Hz (0.17 ppm) below a Hytera DP4801e
   reference on 14 Dec.
 - **FM 25 kHz** reaches only about **3.5 kHz deviation**, not 5 kHz, even at 0 dB mic gain
   (measured test61, 20 Dec).
-- **M17 receive fixes** were measured only with a USRP B210 as the source, not radio to radio; the
+- **M17 receive fixes** for fading signals were measured only with a USRP B210 as the source; the
   voice concealment has not been listened to, and the stream-end fix has no hardware test of its
   own yet.
 - **M17 chip modem**: measured on one radio only. It uses the DMR calibration of each radio for the
   deviation; a radio with a stored value of 204 or more transmits with too little deviation. The
   analog path can be selected in qRTX (*Device Settings*, Ctrl+Shift+M, *M17 Modem*).
+- **M17 without the hardware modification** on the MD-UV3x0 was measured on a modified radio only.
+  The analog M17 path still needs the modification.
+- **MD-380 / MD-390 / RT3**: plugging or unplugging the USB cable keys the radio for about 0.4 s,
+  so keep an antenna or dummy load connected. VHF units, the MD-390 and the RT3 are not tested. A
+  long DMR contact list of the vendor firmware could reach the flash area used for the Last Heard
+  log (not seen on the tested radio). There is no qRTX support yet: program it on the radio.
 - **CTCSS hold**: without tail elimination up to 200 ms of noise can follow the end of a
   transmission.
-- **Going back to an older version** resets all settings to defaults. Make a backup with qRTX first.
+- **Going back to 1.0.0-beta.1 or older** resets all settings to defaults. Make a backup with qRTX first.
 - **CTCSS tail elimination on receive** is not tested with a repeater that really sends a phase shift.
 - **BERT** since test62 follows the spec and cannot be received by older builds of this fork.
 - **Mic and USB share a jack**: the microphone does not work while the USB cable is plugged in.
 - **SMS via hotspot** needs modem firmware that knows the M17 packet sync (for example
   `juribeparada/MMDVM_HS`); stock `g4klx/MMDVM_HS` does not pass M17 packets.
-- **Display dimming** cannot go below 9.1 %.
-- **Lowest volume step** is still fairly loud.
+- **Lowest volume step** is still fairly loud in M17; in FM it is quieter since 1.0.0-beta.3.
 - **DM-1701**: only a first test by one tester, who reports a frequency several 100 Hz too low while
   the stock firmware is correct. The cause is open; the frequency trim corrects it by hand. Built in
   but never tested on this radio: power below 1 W (shown with "~", the steps were measured on an
