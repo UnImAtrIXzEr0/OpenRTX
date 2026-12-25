@@ -1557,6 +1557,12 @@ ctcss_rx_test = executable('ctcss_rx_test',
                                                       'tests/unit/ctcss_rx.cpp'],
                            kwargs  : unit_test_opts)
 
+# DTMF decoder for the same receivers
+dtmf_rx_test = executable('dtmf_rx_test',
+                          sources : ['openrtx/src/rtx/dtmf_rx.cpp',
+                                     'tests/unit/dtmf_rx.cpp'],
+                          kwargs  : unit_test_opts)
+
 usb_sms_test = executable('usb_sms_test',
                           sources : ['openrtx/src/core/usb_sms.c',
                                      'tests/unit/usb_sms.cpp'],
@@ -1616,3 +1622,4 @@ test('USB SMS Test', usb_sms_test)
 test('CTCSS Tail RX Test', ctcss_tail_rx_test)
 test('Data Conversion Test', data_conversion_test)
 test('CTCSS RX Test', ctcss_rx_test, timeout : 600) # ~2 min without optimisation
+test('DTMF RX Test', dtmf_rx_test, timeout : 120)
