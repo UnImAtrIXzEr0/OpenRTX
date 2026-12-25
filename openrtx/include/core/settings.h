@@ -272,7 +272,7 @@ static const struct settings default_settings =
 #endif
     "",                           // No locator
     0,                            // Default VFO frequency step
-    TX_TIMEOUT_OFF,               // No transmit time limit
+    TX_TIMEOUT_3M,                // Transmit time limit: 3 minutes
     0,                            // not used
     9,                            // FM mic gain 12.5 kHz: -9 dB
     6,                            // FM mic gain 25 kHz: -6 dB
