@@ -21,6 +21,7 @@
 #include "drivers/audio/fm_tones_MD3x0.h"
 #include "core/usb_test.h"
 #include <algorithm>
+#include <cmath>
 #include "core/state.h"
 #include "core/test_signal.h"
 #include "core/utils.h"
@@ -105,6 +106,42 @@ static void setModFactor(const uint8_t factor)
 {
     C5000.setModFactor(factor);
     C5000.writeCfgRegister(0x3F, FM_LIMIT);
+}
+
+/**
+ * Set point of the transmit power control. The factory calibration has two
+ * points for each frequency, 1W and 5W.
+ *
+ * Below 1W the voltage goes with the square root of the power: measured on a
+ * UHF MD-380 at 435MHz, from 0.03W up to 1W, without steps or hysteresis and
+ * within 0.03dB from one transmission to the next. The set point is a number of
+ * DAC steps (12 bit) below the 1W point: 458 for 0.1W, 370 for 0.2W and 196 for
+ * 0.5W.
+ *
+ * @param mW: requested power.
+ * @return value for the left aligned DAC register.
+ */
+static uint16_t apcValue(const uint32_t mW)
+{
+    static constexpr float STEPS_PER_SQRT_W = 670.0f;
+
+    float power = static_cast< float >(mW) / 1000.0f;
+    if(power < 1.0f)
+    {
+        power = std::max(power, 0.1f);
+        float below = STEPS_PER_SQRT_W * (1.0f - sqrtf(power));
+        float value = (static_cast< float >(txpwr_lo) * 255.0f)
+                    - (below * 16.0f);
+
+        return static_cast< uint16_t >(std::max(value, 0.0f));
+    }
+
+    power = std::min(power, 5.0f);
+    float pwrHi = static_cast< float >(txpwr_hi);
+    float pwrLo = static_cast< float >(txpwr_lo);
+    float apc   = pwrLo + (pwrHi - pwrLo)/4.0f*(power - 1.0f);
+
+    return static_cast< uint8_t >(apc) * 0xFF;
 }
 
 void _setBandwidth(const enum bandwidth bw)
@@ -491,13 +528,7 @@ void radio_enableTx()
     if(isVhfBand) pllFreq *= 2.0f;
     SKY73210_setFrequency(&pll, pllFreq, 5);
 
-    // Set TX output power, constrain between 1W and 5W.
-    float power  = static_cast < float >(config->txPower) / 1000.0f;
-          power  = std::max(std::min(power, 5.0f), 1.0f);
-    float pwrHi  = static_cast< float >(txpwr_hi);
-    float pwrLo  = static_cast< float >(txpwr_lo);
-    float apc    = pwrLo + (pwrHi - pwrLo)/4.0f*(power - 1.0f);
-    uint16_t dacVal = static_cast< uint8_t >(apc) * 0xFF;
+    uint16_t dacVal = apcValue(config->txPower);
 
     #ifdef CONFIG_USB_TEST
     // Test bench: raw 12 bit DAC value, never above the 1W point
