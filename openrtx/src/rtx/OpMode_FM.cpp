@@ -82,6 +82,7 @@ int8_t rtx_fmRxToneDetected()
 OpMode_FM::OpMode_FM() : rfSqlOpen(false), sqlOpen(false), enterRx(true),
                          toneSeen(0)
 {
+    carrierDrop_reset(&rxDrop);
     #ifdef CONFIG_CTCSS_TAIL
     txTailEnd   = 0;
     ctcssTailRx_reset(&rxTail);
@@ -106,6 +107,7 @@ void OpMode_FM::enable()
     sqlOpen   = false;
     enterRx   = true;
     toneSeen  = 0;
+    carrierDrop_reset(&rxDrop);
     #ifdef CONFIG_CTCSS_TAIL
     txTailEnd   = 0;
     ctcssTailRx_reset(&rxTail);
@@ -189,6 +191,15 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
             #endif
                 toneSql = true;
         }
+
+        // The carrier is gone: mute now, not when the tone detector has
+        // noticed. After a tail elimination mute the audio stays closed.
+        toneSql = carrierDrop_update(&rxDrop, toneSql, rssi, now)
+               && (status->rxToneEn == 1);
+        #ifdef CONFIG_CTCSS_TAIL
+        if(rxTail.muted)
+            toneSql = false;
+        #endif
 
         // Audio control
         if((sqlOpen == false) && (rfSql || toneSql))
@@ -285,6 +296,7 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         status->opStatus = OFF;
         enterRx = true;
         sqlOpen = false;  // Force squelch to be redetected.
+        carrierDrop_reset(&rxDrop);
     }
 
     #ifdef CONFIG_FM_MIC_LEVEL
