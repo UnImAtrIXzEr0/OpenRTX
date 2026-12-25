@@ -99,6 +99,16 @@ void radio_rearmRxTail();
 uint16_t radio_rxTailFlags();
 
 /**
+ * FM RX volume, only on targets defining CONFIG_FM_RX_VOLUME: extend the
+ * volume range downwards by lowering the receiver audio gain of the baseband
+ * chip in the low part of the volume knob travel. Called by the FM mode while
+ * receiving, writes to the chip only when the value changes.
+ *
+ * @param volume: volume level, 0 - 255 as in state.volume.
+ */
+void radio_setFmRxVolume(const uint8_t volume);
+
+/**
  * FM TX mic level, only on targets defining CONFIG_FM_MIC_LEVEL: the level
  * of the audio entering the modulator, in dB below full scale (0 = maximum),
  * down to -90. Returns -90 when not transmitting.

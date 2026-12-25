@@ -112,8 +112,18 @@ void radio_terminate()
     RCC->APB1ENR &= ~RCC_APB1ENR_DACEN;
 }
 
+#ifdef CONFIG_FM_RX_VOLUME
+// AT1846S RX analog DAC gain last written by radio_setFmRxVolume(), 0xFF when
+// the chip holds its default (setOpMode() rewrites register 0x44)
+static uint8_t fmRxDacGain = 0xFF;
+#endif
+
 void radio_setOpmode(const enum opmode mode)
 {
+    #ifdef CONFIG_FM_RX_VOLUME
+    fmRxDacGain = 0xFF;
+    #endif
+
     switch(mode)
     {
         case OPMODE_FM:
@@ -144,6 +154,36 @@ void radio_setOpmode(const enum opmode mode)
             break;
     }
 }
+
+#ifdef CONFIG_FM_RX_VOLUME
+void radio_setFmRxVolume(const uint8_t volume)
+{
+    // The volume knob sets the HR_C6000 DAC gain, -30dB to -1dB above "off"
+    // (audio_MDx.cpp). FM audio comes from the AT1846S at full gain, so the
+    // lowest knob position was still loud. Below FM_RX_VOL_KNEE the AT1846S
+    // analog DAC gain (register 0x44 bits 7:4, default 15) is lowered too,
+    // one step every few knob counts, down to FM_RX_DAC_MIN at the lowest
+    // position. Step size in dB is not documented.
+    static constexpr uint8_t FM_RX_VOL_KNEE = 64;
+    static constexpr uint8_t FM_RX_VOL_LOW  = 11;   // Lowest position, 20mV
+    static constexpr uint8_t FM_RX_DAC_MIN  = 1;
+
+    uint8_t dacGain = 15;
+    if(volume < FM_RX_VOL_KNEE)
+    {
+        uint8_t pos = (volume > FM_RX_VOL_LOW) ? volume : FM_RX_VOL_LOW;
+        uint32_t span  = FM_RX_VOL_KNEE - FM_RX_VOL_LOW;
+        uint32_t steps = ((FM_RX_VOL_KNEE - pos) * (15 - FM_RX_DAC_MIN)) / span;
+        dacGain = 15 - steps;
+    }
+
+    if(dacGain == fmRxDacGain)
+        return;
+
+    at1846s.setRxAudioGain(dacGain, 0x0F);
+    fmRxDacGain = dacGain;
+}
+#endif
 
 bool radio_checkRxDigitalSquelch()
 {

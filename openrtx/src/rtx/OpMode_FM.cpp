@@ -139,6 +139,10 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
     // RX logic
     if(status->opStatus == RX)
     {
+        #ifdef CONFIG_FM_RX_VOLUME
+        radio_setFmRxVolume(state.volume);
+        #endif
+
         // RF squelch mechanism: threshold of the squelch setting, in dBm
         // (older versions: S-level)
         rssi_t squelch = sqlToRssi(status->sqlLevel);
