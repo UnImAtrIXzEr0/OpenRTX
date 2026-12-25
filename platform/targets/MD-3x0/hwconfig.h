@@ -114,6 +114,9 @@ extern const struct Adc adc1;
 #define CONFIG_NO_FM_MIC_AGC
 #define CONFIG_NO_FM_DEEMPH_SWITCH
 
+/* TX power can be set below 1W, see apcValue() in radio_MD3x0.cpp */
+#define CONFIG_TX_PWR_SUB_1W
+
 /* Temperature sensor of the MCU, for the test page */
 #define CONFIG_MCU_TEMP
 
