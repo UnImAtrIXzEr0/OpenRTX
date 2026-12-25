@@ -206,7 +206,7 @@ At a glance (rows of the tables below):
 
 | Area | ✅ Tested | ✅ / 🔧 Partly tested | ⚠️ Limited | 🔧 Built only |
 | --- | :---: | :---: | :---: | :---: |
-| M17 | 11 | 4 | 0 | 4 |
+| M17 | 11 | 5 | 0 | 4 |
 | FM | 6 | 1 | 2 | 3 |
 | Radio, display, battery | 10 | 4 | 1 | 0 |
 | Measuring and USB | 8 | 1 | 0 | 2 |
