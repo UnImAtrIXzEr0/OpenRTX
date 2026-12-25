@@ -24,16 +24,19 @@
  * CPU time once started. Fully off and fully on are done by driving the pin as
  * a plain GPIO with the timer stopped.
  *
- * TIM1 is clocked at 168MHz: ARR = 6999 gives a PWM frequency of 24.0kHz,
- * above the audio band and three times the 8kHz audio sample rate, so any
- * ripple reaching the microphone ADC is not heard as a tone.
+ * TIM1 is clocked at 168MHz: PSC = 655 and ARR = 255 give a PWM frequency of
+ * 1.0kHz with 256 steps, the same as TIM8 on the MD-3x0. A first version ran
+ * at 24kHz: there the shortest pulse was about 2us, and the backlight driver
+ * stage stretches short pulses, so the lowest levels stayed far too bright.
+ * At 1kHz the lowest level is a 47us pulse, like on the MD-3x0.
  *
  * The level is mapped to the duty cycle in the same way as on the MD-3x0
  * (TIM8, 0 - 255), so both radios get the same brightness for the same
  * setting: the lowest menu level (5) gives about 4.7%.
  */
 
-#define BKLIGHT_TIM_ARR     6999U
+#define BKLIGHT_TIM_PSC     655U
+#define BKLIGHT_TIM_ARR     255U
 #define BKLIGHT_PIN_NUM     8U
 
 /*
@@ -90,7 +93,7 @@ static void pwm_start(uint32_t ccr)
     dma_setup(DMA2_Stream3, &bsrrReset);    /* TIM1_CH1 */
 
     TIM1->CR1   = TIM_CR1_ARPE;
-    TIM1->PSC   = 0;
+    TIM1->PSC   = BKLIGHT_TIM_PSC;
     TIM1->ARR   = BKLIGHT_TIM_ARR;
     TIM1->CCMR1 = TIM_CCMR1_OC1PE;          /* Frozen mode, only the event */
     TIM1->CCER  = 0;                        /* No timer output pin         */
@@ -156,11 +159,10 @@ void display_setBacklightLevel(uint8_t level)
 
     /* Same curve as the MD-3x0: level 0 - 100 to 0 - 255 */
     uint32_t pwmLevel = (2 * level) + (level * 55) / 100;
-    uint32_t ccr = (pwmLevel * (BKLIGHT_TIM_ARR + 1)) / 256;
-    if(ccr < 1)
-        ccr = 1;
+    if(pwmLevel < 1)
+        pwmLevel = 1;
 
-    pwm_start(ccr);
+    pwm_start(pwmLevel);
 }
 
 #else /* PLATFORM_MDUV3x0 && CONFIG_SCREEN_BRIGHTNESS */
