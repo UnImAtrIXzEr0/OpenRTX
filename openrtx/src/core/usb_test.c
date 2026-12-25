@@ -10,6 +10,7 @@
 #include "core/utils.h"
 #include "rtx/rtx.h"
 #include "core/audio_codec.h"
+#include "core/memory_profiling.h"
 #include "interfaces/platform.h"
 #include "interfaces/delays.h"
 #ifdef CONFIG_USB_BUS_EVENTS
@@ -134,14 +135,16 @@ static volatile int8_t m17ChipMic = -1;
 
 /*
  * Microphone recording, one second. The codec thread writes while it is armed.
- * Not on the heap: the 16 kB would be missing when Codec2 starts, on the
- * MD-UV3x0 a static buffer goes to the CCM RAM, which has the room.
+ * The buffer is allocated by the first recording and then kept until power-off,
+ * so that only the test bench pays for its 16 kB. A failed allocation restarts
+ * a radio with Miosix: refuse beforehand if a transmission needs the memory.
  */
 #define MIC_REC_SAMPLES 8000
 #define MIC_REC_SKIP 4000
 #define MIC_REC_LINE 32
+#define MIC_REC_MIN_HEAP (48 * 1024)
 
-static int16_t micRec[MIC_REC_SAMPLES];
+static int16_t *micRec = NULL;
 static volatile bool micRecArmed = false;
 static volatile size_t micRecCount = 0; ///< Samples seen, also the skipped
 static volatile size_t micRecSkip = MIC_REC_SKIP;
@@ -661,6 +664,17 @@ static void cmdMicRec(const char *arg, char *reply, size_t len)
     if ((txState != TX_IDLE) || codec_running()) {
         snprintf(reply, len, "ERR BUSY");
         return;
+    }
+
+    if ((arg[0] != '0') && (micRec == NULL)) {
+        // The heap size is zero on the targets that can't tell it
+        if ((getHeapSize() == 0) || (getCurrentFreeHeap() >= MIC_REC_MIN_HEAP))
+            micRec = malloc(MIC_REC_SAMPLES * sizeof(int16_t));
+
+        if (micRec == NULL) {
+            snprintf(reply, len, "ERR MEMORY");
+            return;
+        }
     }
 
     micRecArmed = false;

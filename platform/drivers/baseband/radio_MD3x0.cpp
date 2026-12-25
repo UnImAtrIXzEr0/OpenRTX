@@ -84,6 +84,29 @@ static void setReference()
     DAC->DHR12R2 = std::max< int32_t >(0, std::min< int32_t >(bias, 4095));
 }
 
+/*
+ * FM limiter of the HR_C5000, register 0x3F. Peak deviation on a UHF MD-380
+ * with a two-tone signal at full scale, before the CTCSS tone, which is added
+ * behind the limiter with 0.3kHz and 0.6kHz:
+ *
+ *   value    12.5kHz    25kHz
+ *     7      3.7kHz    6.6kHz
+ *     5      2.7kHz    4.9kHz
+ *     4      2.1kHz    4.0kHz
+ *
+ * Four keeps both bandwidths within 2.5kHz and 5kHz with a CTCSS tone.
+ */
+static constexpr uint8_t FM_LIMIT = 0x04;
+
+/**
+ * Set the FM modulation factor together with the limiter.
+ */
+static void setModFactor(const uint8_t factor)
+{
+    C5000.setModFactor(factor);
+    C5000.writeCfgRegister(0x3F, FM_LIMIT);
+}
+
 void _setBandwidth(const enum bandwidth bw)
 {
     switch(bw)
@@ -92,14 +115,14 @@ void _setBandwidth(const enum bandwidth bw)
             #ifndef MDx_ENABLE_SWD
             gpio_clearPin(WN_SW);
             #endif
-            C5000.setModFactor(0x1E);
+            setModFactor(0x1E);
             break;
 
         case BW_25:
             #ifndef MDx_ENABLE_SWD
             gpio_setPin(WN_SW);
             #endif
-            C5000.setModFactor(0x3C);
+            setModFactor(0x3C);
             break;
 
         default:
@@ -403,7 +426,7 @@ static TxAudioSource setupTxAudio()
         lineIn = false;
     }
 
-    C5000.setModFactor(factor);
+    setModFactor(factor);
 
     #ifdef CONFIG_USB_TEST
     // Test bench: another value for the FM limiter

@@ -84,10 +84,7 @@ extern const struct Adc adc1;
 #define C5000_SPEAKER_LEVEL_DIV 4.0f
 
 /* Bytes of static memory for Codec2, see codec2_mem.c */
-#define CONFIG_CODEC2_ARENA 12288
-
-/* Bytes of static memory for Codec2, see codec2_mem.c */
-#define CONFIG_CODEC2_ARENA 12288
+#define CONFIG_CODEC2_ARENA 28672
 
 #ifdef __cplusplus
 }
