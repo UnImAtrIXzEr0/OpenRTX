@@ -465,3 +465,355 @@ their [Liberapay page](https://liberapay.com/OpenRTX/donate) and
 The upstream disclaimer applies to this fork as well: this project was created for research and
 amateur radio use only; the authors are not responsible for improper use of this code which
 might lead to unauthorized transmission, reception or any patent infringements.
+
+---
+
+<!-- German version of the text above. Change both together. The evidence tables exist only in English. -->
+
+# Deutsch: OpenRTX, DB2OE Edition (inoffizieller Fork)
+
+Dies ist ein **Fork von [OpenRTX](https://github.com/OpenRTX/OpenRTX)** mit eigenen Erweiterungen für
+**M17 und FM auf TYT MD-UV380 / MD-UV390 und Retevis RT3S** (Target `MD-UV3x0`) und seit
+1.0.0-beta.3 auch auf **TYT MD-380 / MD-390 und Retevis RT3** (Target `MD-3x0`).
+
+> [!IMPORTANT]
+> **Das ist keine offizielle OpenRTX-Version.** Die Änderungen in diesem Fork hat Dennis, DB2OE,
+> entworfen und auf dem Band getestet. Geschrieben wurden sie zusammen mit Claude (einem
+> KI-Programmierassistenten von Anthropic). Sie sind nicht Teil des ursprünglichen OpenRTX, und das
+> OpenRTX-Team leistet dafür keine Unterstützung. Bitte melde Probleme mit diesem Fork nicht beim
+> OpenRTX-Projekt, sondern als
+> [Issue im Release-Repository](https://github.com/UnImAtrIXzEr0/openrtx-releases/issues).
+
+> [!WARNING]
+> **Experimentelle Firmware, nur für den Amateurfunk.** Zum Senden brauchst du eine
+> Amateurfunkzulassung. Die Firmware kommt **ohne jede Gewährleistung**, du flashst auf eigene
+> Gefahr. Hebe die Hersteller-Firmware deines Funkgeräts auf. M17 braucht den
+> [Hardware-Umbau](https://openrtx.org/#/M17/m17?id=hardware-modifications) dieser Geräte nicht mehr:
+> getestet an einem nicht umgebauten MD-380, am MD-UV3x0 bisher nur mit einem umgebauten Gerät.
+
+Die Demo oben wurde im Linux-Emulator von OpenRTX mit simuliertem M17-Verkehr aufgenommen
+(Rufzeichen außer DB2OE sind erfunden).
+
+## Inhalt
+
+- [Wo du die Firmware bekommst](#wo-du-die-firmware-bekommst)
+- [Unterstützte Funkgeräte](#unterstützte-funkgeräte)
+- [Funktionen dieses Forks](#funktionen-dieses-forks)
+- [Was behoben wurde](#was-behoben-wurde)
+- [Teststand](#teststand)
+- [Bekannte Einschränkungen](#bekannte-einschränkungen)
+- [qRTX, die Programmiersoftware](#qrtx-die-programmiersoftware)
+- [Aus dem Quellcode bauen](#aus-dem-quellcode-bauen)
+- [Danksagung](#danksagung)
+- [Lizenz](#lizenz)
+- [Über das ursprüngliche OpenRTX](#über-das-ursprüngliche-openrtx)
+
+## Wo du die Firmware bekommst
+
+Fertige Firmware, Anleitungen zum Flashen und die Liste der unterstützten Funkgeräte stehen im
+Release-Repository
+**[UnImAtrIXzEr0/openrtx-releases](https://github.com/UnImAtrIXzEr0/openrtx-releases)** und werden
+hier nicht wiederholt. Die Anleitungen sind auf Englisch:
+
+- [Releases](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases): Die aktuelle Beta ist
+  [1.0.0-beta.3](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.3),
+  automatische Test-Builds heißen `test-<Datum>-<Commit>`. Eine stabile Version gibt es noch nicht
+- [Kurzreferenz](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/quick-reference.md):
+  alle Tasten, Kurzbefehle und Einstellungen am Funkgerät
+- [Erstinstallation](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/first-installation.md)
+- [Bootloader-Modus](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/bootloader-mode.md)
+- [Flashen mit radio_tool](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/flash-with-radio_tool.md)
+- [Fehlersuche](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/troubleshooting.md)
+
+Am einfachsten flashst und sicherst du das Funkgerät mit
+[qRTX](#qrtx-die-programmiersoftware).
+
+### Zweige im Repository
+
+| Zweig | Inhalt |
+| --- | --- |
+| `master` | Stand des Forks nach den Hardware-Tests: OpenRTX v0.5.0 (+2 weitere Commits von dort) und die Arbeit dieses Forks. |
+| `claude/test-build-all` | Integrationszweig. Jeder erfolgreiche Build wird als Test-Vorabversion veröffentlicht. |
+| `claude/*` | Arbeitszweige einzelner Funktionen (Pull Requests). |
+
+## Unterstützte Funkgeräte
+
+Entwickelt und getestet wird der Fork auf dem **MD-UV3x0** (Retevis RT3S) und dem **MD-3x0** (TYT
+MD-380), jeweils mit einem Gerät. Der automatische Build erzeugt auch Dateien für die übrigen
+OpenRTX-Geräte. Ein Teil der Änderungen am gemeinsamen Code kommt dort ebenfalls an, in diesem Fork
+hat das aber niemand getestet. Die Tabelle je Gerät steht im
+[Release-Repository](https://github.com/UnImAtrIXzEr0/openrtx-releases#unterstützte-funkgeräte).
+
+| Funkgerät | Stand in diesem Fork |
+| --- | --- |
+| Retevis RT3S (MD-UV3x0, mit M17-Umbau; Typ MD-UV380 mit GPS) | **Getestet** an einem Gerät |
+| TYT MD-UV380 / MD-UV390 | Gleiche Firmware-Datei wie das RT3S, von uns auf diesen Geräten nicht getestet |
+| TYT MD-380, UHF (MD-3x0, ohne Umbau) | **Getestet** an einem Gerät, seit 1.0.0-beta.3, siehe [MD-380](#md-380-md-390-und-rt3). Von qRTX noch nicht unterstützt |
+| TYT MD-390 / Retevis RT3, VHF-Ausführungen des MD-380 | Gleiche Firmware-Datei wie das MD-380, nicht getestet |
+| Baofeng DM-1701 / Retevis RT84 | **Experimentell**: nutzt dieselben Funk- und Audiotreiber wie das MD-UV3x0 und die meisten Funktionen, die darauf aufbauen. Bisher nur ein erster Test durch einen Tester, der eine um einige 100 Hz zu tiefe Frequenz meldet (siehe [Bekannte Einschränkungen](#bekannte-einschränkungen)) |
+| Alle anderen OpenRTX-Geräte | Nur automatisch gebaut, nicht getestet. Nimm dafür besser die [offiziellen OpenRTX-Versionen](https://github.com/OpenRTX/OpenRTX/releases) |
+
+## Funktionen dieses Forks
+
+Was dieser Fork gegenüber OpenRTX v0.5.0 auf **MD-UV380 / MD-UV390 / RT3S** ergänzt, Stand
+1.0.0-beta.3. [MD-380, MD-390 und RT3](#md-380-md-390-und-rt3) haben weiter unten einen eigenen
+Abschnitt. 🔧 heißt: eingebaut, aber noch nicht am Funkgerät getestet. ✅ / 🔧 heißt: teilweise
+getestet. Alles ohne Zeichen wurde an einem RT3S getestet. Builds, Daten und Messwerte stehen in den
+englischen Tabellen unter [Test status in detail](#test-status-in-detail).
+
+### M17-Funktionen
+
+- **M17 über den eigenen Basisbandchip des Funkgeräts** (Modem im HR_C6000) statt über die analogen
+  Audiowege, ab Werk eingeschaltet. Der Symbolfehler (EVM) sinkt von etwa 6 % auf etwa 4 % bei
+  gleicher Empfangsempfindlichkeit. Übernommen aus dem Entwurf PR 596 von Ryan Turner für OpenRTX.
+  ✅ / 🔧 (am Messplatz gemessen und für Sprache zwischen zwei Geräten benutzt, noch kein längerer
+  Sprachtest über Hotspot oder Relais)
+- **M17 ohne Hardware-Umbau**: Auch das Mikrofon läuft über den Basisbandchip, ab Werk
+  eingeschaltet und mit weniger Rauschen als über den umgebauten Weg. Ebenfalls aus PR 596. ✅ / 🔧
+  (nur an einem umgebauten RT3S getestet)
+- **Ziele** am Funkgerät: Reflektoren und Stationen in zwei Listen, Verbinden, Trennen, ECHO und
+  INFO ohne PC, Station aus *Last Heard* speichern, Funktionstaste + Kanalknopf als Abkürzung.
+  ✅ / 🔧 (Auswahl eines Ziels getestet, Abkürzung und die zwei Listen nicht)
+- **Nachrichten (SMS)**, aufbauend auf den Nachrichten von OpenRTX: warten auf einen freien Kanal,
+  Vorlagen, Empfängerliste, Antworten und Weiterleiten, Hinweis auf neue Nachrichten und ein
+  Eingang, der das Ausschalten übersteht. ✅ / 🔧 (Senden und Empfangen getestet, Schutz bei
+  Stromausfall nicht)
+- **Wer spricht**: Das Rufzeichen bleibt nach dem Durchgang 10 s stehen, bei MMDVM-Hotspots, die es
+  mitsenden, auch das des echten Absenders, dazu Relais, Reflektor und Meta-Text.
+- **Entfernung und Richtung** zu Stationen, die ihre Position senden. Der eigene Locator lässt sich
+  auch ohne GPS senden.
+- **Last-Heard-Liste** im Flash-Speicher: Zeit, Dauer, Pegel, Ziel. 🔧
+- **Einstellungen für Mikrofon und Lautsprecher**: Verstärkung bis 42 dB mit weichem Begrenzer,
+  Sprachfilter, Bässe und Höhen für beide Richtungen. ✅ / 🔧 (Mikrofonseite getestet,
+  Lautsprecherseite nicht)
+- **BERT** (Bitfehlertest) für Senden und Empfang nach der M17-Spezifikation.
+
+### FM-Funktionen
+
+- **Relaisablage im VFO**, von Hand oder automatisch nach Bandplan (IARU-Regionen 1 bis 3).
+- **DTMF**: Senden über die Tastatur bei gedrückter PTT, vier gespeicherte Folgen; empfangene Ziffern
+  werden angezeigt. ✅ / 🔧 (Senden getestet, Empfang nicht)
+- **1750-Hz-Rufton** und Monitor auf der Funktionstaste. 🔧
+- **Unterdrückung des Rauschens am Ende (CTCSS)** beim Senden und Empfangen. ✅ / 🔧 (noch an keinem
+  Relais mit Phasendrehung getestet)
+- **CTCSS-Haltezeit**: Ein Tonausfall bis 200 ms unterbricht den Empfang nicht mehr. 🔧
+- **Rauschsperre**: „Aus“ öffnet sie wirklich, und mit Tonsperre wird stummgeschaltet, sobald der
+  Träger endet.
+- **Mikrofonverstärkung** getrennt für 12,5 und 25 kHz, wählbare Pre- und De-Emphasis, Kompressor
+  und Mikrofon-AGC (die letzten beiden für Versuche).
+
+### Funkgerät, Anzeige und Bedienung
+
+- **Sendeleistung 0,1 / 0,2 / 0,5 / 1 / 2,5 / 5 W**, nach gemessener Ausgangsleistung, zum Beispiel
+  100 mW neben einem Hotspot. 2 m hat für die Stufen bis 1 W eine eigene Tabelle.
+- **Suchlauf** über Kanäle, Speicherbänke oder das VFO-Band.
+- **Device Memory**: bis zu 64 Kanäle direkt am Funkgerät speichern und dort bearbeiten.
+- **Signalanzeige in dBm**, je Band abgeglichen, die Rauschsperre wird auf derselben Skala in dBm
+  eingestellt.
+- **Display-Dimmung** bis auf eine sehr dunkle Stufe, einstellbare Helligkeit im Standby, grünes
+  LED-Blinken im Standby.
+- **Batterieanzeige** nach einer gemessenen Entladekurve, als Symbol, in Prozent oder beides.
+- **Menü nach Häufigkeit sortiert**: Einträge ohne Wirkung in der aktuellen Betriebsart sind
+  ausgeblendet, der Kanalknopf ändert Werte direkt, `*` startet den Suchlauf (lang: Kanal speichern).
+- **PTT funktioniert im Menü**: Sie schließt das Menü und sendet sofort.
+- **Sendezeitbegrenzung** von 3 Minuten bei frischen Einstellungen, gegen eine klemmende PTT.
+- **Frequenzabgleich** des Referenzoszillators für Empfang und Senden, einstellbar über USB.
+- **Info > Test Page** mit aktuellen Messwerten und Testsignalen (FM-Töne, M17-Muster, BERT).
+
+### Am PC (USB)
+
+- Codeplug, Geräteeinstellungen, Vollsicherung mit Kalibrierdaten, Wiederherstellung,
+  Firmware-Sicherung und Firmware-Update mit [qRTX](#qrtx-die-programmiersoftware), vom PC aus
+  gestartet und ohne Menü am Funkgerät.
+- **Bootloader ohne Tastenkombination**: qRTX fragt an, du bestätigst am Funkgerät.
+- qRTX kann aktuelle Messwerte, M17-Nachrichten und die Last-Heard-Liste auslesen. ✅ / 🔧 (die
+  Befehle sind am Messplatz getestet, die heutige Nachrichtenseite von qRTX nicht mit einem Gerät)
+- Testmodus für einen Messaufbau: sendet nur nach Bestätigung am Funkgerät, höchstens 1 W und 30 s.
+
+### MD-380, MD-390 und RT3
+
+Neu in 1.0.0-beta.3: dieselben Funktionen wie am RT3S außer GPS, **ganz ohne Hardware-Umbau**.
+Getestet an einem UHF-MD-380.
+
+- M17-Sprache und -Nachrichten in beide Richtungen. Gesendet wird über das Modem im Basisbandchip
+  HR_C5000, empfangene Sprache kommt aus dem Lautsprecher, der Lautstärkeknopf wirkt.
+- CTCSS und DTMF in beide Richtungen, Unterdrückung des Rauschens am Ende (CTCSS).
+- Sendeleistung 0,1 / 0,2 / 0,5 / 1 / 2,5 / 5 W, Signalanzeige in dBm, Frequenzabgleich.
+- Device Memory, M17-Stationen, Nachrichteneingang und Last-Heard-Liste. 🔧 (auf diesem Gerät nicht
+  eigens getestet)
+- Steuerung über USB und Wechsel in den Bootloader über USB. qRTX unterstützt dieses Gerät noch nicht.
+
+## Was behoben wurde
+
+Probleme von OpenRTX v0.5.0 auf diesen Funkgeräten, die dieser Fork behebt. Die Werte wurden an einem
+RT3S gemessen.
+
+### M17 behoben
+
+| Problem | Jetzt | Stand |
+| --- | --- | :---: |
+| Knackser beim Senden: Das Mikrofon wurde etwas zu schnell abgetastet, dadurch fehlte etwa alle 52 s ein Sprachrahmen von 20 ms | Genau 48 kHz Abtastrate, keine fehlenden Rahmen in den Aufnahmen | ✅ |
+| Störgeräusche, wenn ein Audioblock zu spät kam (die falsche Hälfte des Puffers wurde umgesetzt) | Die richtige Hälfte wird umgesetzt | ✅ |
+| Zischlaute über 4 kHz landeten teilweise als Pfeiftöne in der Sprache | Richtiges Dezimationsfilter für das Mikrofon | ✅ |
+| Träger lag beim Sendebeginn etwa 3 kHz daneben | Etwa 1 kHz und schneller eingeschwungen (analoger Weg) | ✅ |
+| M17-Träger 330 bis 380 Hz über dem FM-Träger | Innerhalb von etwa 25 Hz | ✅ |
+| Sendesignal bei sehr tiefen Tonfrequenzen zu stark, Symbolfehler 9 bis 10 % | 5 bis 6 % auf dem analogen Weg, etwa 4 % mit dem Modem im Chip | ✅ |
+| Das Rufzeichen der Gegenstation verschwand am Ende des Durchgangs und bei kurzen Einbrüchen | Bleibt 10 s stehen | ✅ |
+| Kein Ton beim Einstieg in eine laufende Aussendung, wenn sich deren Meta-Daten ändern (auch OpenRTX vorgeschlagen, [PR 627](https://github.com/OpenRTX/OpenRTX/pull/627)) | Die Verbindungsdaten werden richtig gesammelt | ✅ |
+| Der Hotspot konnte eine Nachricht (SMS) oft nicht dekodieren, weil der Sender noch einschwang | Längere Präambel (480 ms) vor einer Nachricht | ✅ |
+| Bei einem Einbruch wurde eine Silbe die ganze Lücke lang wiederholt | Höchstens 80 ms, dann Stille; kurze Aussetzer verlieren das Signal nicht mehr | ✅ / 🔧 |
+| Der M17-Empfang blieb stumm, wenn die PTT bei gesperrtem Senden gedrückt wurde | Der Empfang läuft weiter | 🔧 |
+| Bei eingeschaltetem GPS wurde der Meta-Text als falsche Position gesendet | Position und Text sind richtig gekennzeichnet | 🔧 |
+| Datenströme wurden als Rauschen wiedergegeben | Nur Sprache wird wiedergegeben | 🔧 |
+
+Zwitschern, das über einen MMDVM-Hotspot noch zu hören ist, kann vom Hotspot kommen: Beim Hotspot aus
+den Tests lag es an Bitfehlern der Modem-Firmware, nicht am Funkgerät.
+
+### FM behoben
+
+| Problem | Jetzt | Stand |
+| --- | --- | :---: |
+| Nach M17-Betrieb behielt FM bis zum Neustart falsche Empfangs- und Sendepegel | Die FM-Pegel werden wiederhergestellt | ✅ |
+| Sprache weit über der Grenze eines 12,5-kHz-Kanals (Spitzen bis etwa 12 kHz Hub) | Verstärkung ab Werk gesenkt, Spitzen bei etwa 2,5 kHz | ✅ |
+| Die Pre-Emphasis wirkte doppelt | Ab Werk einfach (gespeicherte Einstellungen bleiben) | ✅ / 🔧 |
+| Die Relaisablage ging mit der nächsten im VFO eingetippten Frequenz verloren | Die Ablage bleibt innerhalb des Bands erhalten | ✅ |
+| Die grüne LED leuchtete bei einem Träger ohne passenden CTCSS-Ton, obwohl der Lautsprecher stumm war | Grün nur bei offener Rauschsperre, grün und rot bei Signal ohne den Ton | 🔧 |
+
+### Funkgerät und Bedienung behoben
+
+| Problem | Jetzt | Stand |
+| --- | --- | :---: |
+| Obere Hälfte des Lautstärkeknopfs verzerrt, mit einem Sprung in der Mitte | Der Knopf nutzt nur den sauberen Bereich | ✅ |
+| Rasten des Kanalknopfs gingen verloren oder kamen bis 3 s nach der letzten Änderung zu spät | Jede Raste zählt, ohne Verzögerung | ✅ |
+| Signalanzeige bis 11 dB falsch und S-Stufen nach der Kurzwellen-Skala (auf 2 m und 70 cm etwa 20 dB zu niedrig) | Je Band abgeglichen, Skala für VHF/UHF | ✅ |
+| Batterie zeigte etwa 50 % bei nur noch 15 bis 20 % und fiel bei jedem Druck auf die PTT | Gemessene Kurve, Wert bleibt beim Senden stehen | ✅ |
+| Langes Halten der grünen Taste zählte doppelt: Es konnte das Rufzeichen löschen oder *Default Settings* bestätigen | Ein langer Druck zählt einmal | ✅ |
+| Eine Taste im Makromenü (Makrotaste + Ziffer) konnte doppelt wirken | Wirkt einmal | 🔧 |
+| Die Kanalwahl blieb an DMR-Kanälen hängen, die OpenRTX nicht nutzen kann | Nur FM- und M17-Kanäle werden angezeigt | ✅ |
+| *Backup & Restore* tat auf diesem Gerät nichts | Funktioniert über USB mit qRTX | ✅ |
+
+Fehler, die es nur in Test-Builds dieses Forks gab, sind nicht aufgeführt.
+
+## Teststand
+
+**Stand 1.0.0-beta.3 (`95f53fd`, 25.12.2026).** Die Messungen und der Test der beiden Funkgeräte
+gegeneinander liefen am 25.12. mit den Test-Builds `d117b70` und `8b2f756`. Die Beta ändert gegenüber
+`8b2f756` zwei Pegel (M17-Mikrofonverstärkung am MD-UV3x0 ab Werk 30 dB, leisere empfangene
+M17-Sprache am MD-380), beides nach Gehör geprüft. Die veröffentlichten Dateien wurden auf beiden
+Geräten geprüft: angezeigte Version, M17-Sprache in beide Richtungen und eine Nachricht.
+
+| Bereich | ✅ Getestet | ✅ / 🔧 Teilweise getestet | ⚠️ Eingeschränkt | 🔧 Nur gebaut |
+| --- | :---: | :---: | :---: | :---: |
+| M17 | 11 | 6 | 0 | 4 |
+| FM | 8 | 1 | 2 | 3 |
+| Funkgerät, Display, Batterie | 13 | 3 | 0 | 1 |
+| MD-380 / MD-390 / RT3 | 8 | 1 | 0 | 1 |
+| Messen und USB | 8 | 1 | 0 | 2 |
+
+Die einzelnen Nachweise mit Build, Datum und Messwerten stehen nur im englischen Teil unter
+[Test status in detail](#test-status-in-detail).
+
+## Bekannte Einschränkungen
+
+- **Je Typ nur ein Gerät.** Alle Tests und Abgleiche (RSSI, Batterie, Korrektur des M17-Trägers)
+  stammen von einem Retevis RT3S und einem MD-380. Andere Geräte desselben Modells können abweichen.
+- **Die absolute Frequenz** ist nicht gegen eine kalibrierte Referenz geprüft. Die Messungen mit dem
+  RTL-SDR liefern nur Unterschiede. Der eingeschwungene Träger lag am 14.12. etwa 75 Hz (0,17 ppm)
+  unter einem Hytera DP4801e als Vergleich.
+- **FM 25 kHz** erreicht nur etwa **3,5 kHz Hub** statt 5 kHz, auch bei 0 dB Mikrofonverstärkung
+  (gemessen mit test61, 20.12.).
+- **Die M17-Verbesserungen bei schwankendem Signal** wurden nur mit einem USRP B210 als Quelle
+  gemessen. Die Überbrückung fehlender Sprache hat noch niemand angehört, und die Korrektur am Ende
+  der Aussendung hat noch keinen eigenen Hardware-Test.
+- **M17-Modem im Chip**: nur an einem Gerät gemessen. Der Hub richtet sich nach der DMR-Kalibrierung
+  des jeweiligen Geräts; ist dort ein Wert von 204 oder mehr gespeichert, ist der Hub zu klein. Der
+  analoge Weg lässt sich in qRTX wählen (*Device Settings*, Strg+Umschalt+M, *M17 Modem*).
+- **M17 ohne Umbau** wurde am MD-UV3x0 nur an einem umgebauten Gerät gemessen. Der analoge M17-Weg
+  braucht den Umbau weiterhin.
+- **MD-380 / MD-390 / RT3**: Beim Ein- und Ausstecken des USB-Kabels sendet das Gerät etwa 0,4 s
+  lang. Lass deshalb eine Antenne oder einen Abschlusswiderstand angeschlossen. VHF-Geräte, MD-390
+  und RT3 sind nicht getestet. Eine lange DMR-Kontaktliste der Hersteller-Firmware könnte bis in den
+  Speicherbereich der Last-Heard-Liste reichen (am getesteten Gerät nicht der Fall). qRTX unterstützt
+  das Gerät noch nicht: Programmiere es am Funkgerät.
+- **CTCSS-Haltezeit**: Ohne Unterdrückung des Rauschens am Ende können nach einer Aussendung bis zu
+  200 ms Rauschen folgen.
+- **Der Wechsel zurück auf 1.0.0-beta.1 oder älter** setzt alle Einstellungen zurück. Mach vorher
+  eine Sicherung mit qRTX.
+- **Die Rauschunterdrückung am Ende (CTCSS) beim Empfang** ist nicht mit einem Relais getestet, das
+  wirklich eine Phasendrehung sendet.
+- **BERT** folgt seit test62 der Spezifikation und ist mit älteren Builds dieses Forks nicht zu
+  empfangen.
+- **Mikrofon und USB teilen sich eine Buchse**: Bei gestecktem USB-Kabel geht das Mikrofon nicht.
+- **SMS über den Hotspot** braucht eine Modem-Firmware, die die Kennung der M17-Pakete kennt (zum
+  Beispiel `juribeparada/MMDVM_HS`). Das normale `g4klx/MMDVM_HS` gibt M17-Pakete nicht weiter.
+- **Die kleinste Lautstärke** ist in M17 noch recht laut, in FM seit 1.0.0-beta.3 leiser.
+- **DM-1701**: Bisher nur ein erster Test durch einen Tester. Er meldet eine um einige 100 Hz zu tiefe
+  Frequenz, mit der Hersteller-Firmware stimmt sie. Die Ursache ist offen, der Frequenzabgleich
+  korrigiert es von Hand. Eingebaut, aber auf diesem Gerät nie getestet: Leistung unter 1 W (mit „~“
+  angezeigt, die Stufen wurden an einem RT3S gemessen), das Modem im Chip für M17 (aus,
+  USB-Einstellung `m17_chip`), die Tiefenkorrektur für M17 (aus, `m17_tx_eq`), der USB-Testmodus und
+  der Wechsel in den Bootloader über USB. Startet der Bootloader danach nicht von selbst, starte ihn
+  mit den Tasten. Eine Sicherung der Einstellungen darf nicht zwischen DM-1701 und RT3S getauscht
+  werden: Die gespeicherte Wahl des M17-Modems bedeutet dort das Gegenteil.
+- Alle anderen Funkgeräte sind ungetestet.
+- Aus der M17-Spezifikation nicht umgesetzt: ECDSA-Signaturen, andere Pakettypen als SMS, Sprache mit
+  Daten, gehashte Adressen. Verschlüsselung ist absichtlich nicht eingebaut.
+
+## qRTX, die Programmiersoftware
+
+[**qRTX**](https://github.com/UnImAtrIXzEr0/qRTX) ist die passende Programmiersoftware für Linux und
+Windows, auf Basis von [qdmr](https://github.com/hmatuschek/qdmr): Codeplug, M17-Reflektoren und
+Stationen, Geräteeinstellungen, Sicherungen und Firmware-Updates über USB. Sie spricht nur mit
+Funkgeräten, auf denen dieser Fork läuft. Die fertigen Pakete stehen ebenfalls im
+[Release-Repository](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases).
+
+## Aus dem Quellcode bauen
+
+Gebaut wird wie beim ursprünglichen OpenRTX, siehe die
+[Anleitung zum Kompilieren](https://openrtx.org/#/compiling) (Englisch). Der CI-Ablauf in
+`.github/workflows/main.yml` baut alle Geräte und führt die Unit-Tests aus.
+
+## Danksagung
+
+Diesen Fork gibt es nur dank der Arbeit anderer:
+
+- **Das OpenRTX-Team** (Niccolò Izzo IU2KIN, Silvano Seva IU2KWO, Federico Amedeo Izzo IU2NUO,
+  Frederik Saraci IU2NRO) und alle
+  [Mitwirkenden an OpenRTX](https://github.com/OpenRTX/OpenRTX/graphs/contributors), zum Beispiel
+  Joseph Stephen VK7JS (Sprachansagen) und Ryan Turner (M17-SMS, auf der die SMS-Funktionen dieses
+  Forks aufbauen).
+- **Wojciech Kaczmarski SP5WWP** und das [M17 Project](https://m17project.org) für das offene
+  M17-Protokoll. Das M17-Logo im Startbild stammt aus dem Wiki der M17 Foundation (Creative Commons
+  Attribution, siehe `openrtx/include/ui/m17_logo.h`).
+- **David Rowe VK5DGR** und Mitwirkende für [Codec 2](https://github.com/drowe67/codec2).
+- **Travis Goodspeed** und die Mitwirkenden an
+  [md380tools](https://github.com/travisgoodspeed/md380tools) für das Reverse Engineering dieser
+  Funkgeräte.
+- **Roger Clark** und OpenGD77, das OpenRTX inspiriert hat.
+- **[radio_tool](https://github.com/v0l/radio_tool)** (v0l und Mitwirkende) für das Firmware-Format
+  von TYT und das Flashen.
+- **Hannes Matuschek DM3MAT** für [qdmr](https://github.com/hmatuschek/qdmr), die Grundlage von qRTX.
+
+## Lizenz
+
+Die Firmware ist freie Software unter der **GNU General Public License, Version 3 oder später**
+(`LICENSES/GPL-3.0-or-later.txt`), © OpenRTX Contributors, dazu die Änderungen dieses Forks unter
+derselben Lizenz. Sie kommt **ohne jede Gewährleistung**. Einige Teile stehen unter anderen Lizenzen:
+Die Übersicht steht oben unter [License](#license), maßgeblich sind `REUSE.toml` und der Ordner
+`LICENSES/`.
+
+„OpenRTX“, „M17“, „TYT“, „Retevis“ und andere Namen dienen nur dazu, die Kompatibilität zu
+beschreiben. Dieser Fork ist nicht mit den Inhabern verbunden und wird nicht von ihnen unterstützt.
+
+## Über das ursprüngliche OpenRTX
+
+OpenRTX ist eine freie, quelloffene Firmware für digitale Amateurfunkgeräte, von Grund auf modular,
+flexibel und schnell angelegt. Die offizielle Firmware, die Dokumentation und die unterstützten Geräte
+findest du auf [openrtx.org](https://openrtx.org) und im
+[ursprünglichen Repository](https://github.com/OpenRTX/OpenRTX). Unterstützen kannst du das
+OpenRTX-Projekt über [Liberapay](https://liberapay.com/OpenRTX/donate) und die
+[Übersetzung auf Weblate](https://hosted.weblate.org/projects/openrtx/).
+
+Der Haftungsausschluss von OpenRTX gilt auch für diesen Fork: Das Projekt dient nur der Forschung und
+dem Amateurfunk. Die Autoren sind nicht verantwortlich für eine missbräuchliche Nutzung des Codes, die
+zu unerlaubtem Senden oder Empfangen oder zu Patentverletzungen führen könnte.
