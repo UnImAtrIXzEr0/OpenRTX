@@ -799,7 +799,12 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         modulator.outputSymbols(status->m17Chip);
         modulator.invertPhase(invertTxPhase && (status->m17Chip == false));
         modulator.setTxEq(txEqEnabled());
-        modulator.start();
+        if (modulator.start() == false) {
+            // Nothing to send: do not key the transmitter
+            startRx = true;
+            status->opStatus = OFF;
+            return;
+        }
 
         // The baseband chip's codec clocks its samples out by itself: start
         // on it only after the chip was set up to send, which writes its I2S
@@ -831,6 +836,16 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         txOverdrivenFrames = codec_overdrivenFrames();
         txClipTicks = 0;
     }
+
+    // The output has died: without this the loop would no longer wait for
+    // anything, with the transmitter on. A PTT still pressed starts again.
+    if (modulator.stalled()) {
+        modulator.stop();
+        startRx = true;
+        status->opStatus = OFF;
+        return;
+    }
+
     payload_t dataFrame;
     bool lastFrame = false;
 
@@ -1010,7 +1025,13 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
         modulator.outputSymbols(status->m17Chip);
         modulator.invertPhase(invertTxPhase && (status->m17Chip == false));
         modulator.setTxEq(txEqEnabled());
-        modulator.start();
+        if (modulator.start() == false) {
+            setPktError(pkt, -EIO);
+            currTxPkt.store(nullptr, std::memory_order_release);
+            startRx = true;
+            status->opStatus = OFF;
+            return;
+        }
         radio_enableTx();
         // A packet is short, often a single frame right after the LSF:
         // a longer preamble lets the transmitter frequency and the power
@@ -1022,6 +1043,18 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
 
         pktTxStarted = true;
         pktTxLastSent = false;
+        return;
+    }
+
+    // The output has died: the packet did not go out
+    if (modulator.stalled()) {
+        modulator.stop();
+        setPktError(pkt, -EIO);
+        currTxPkt.store(nullptr, std::memory_order_release);
+        pktTxStarted = false;
+        pktTxLastSent = false;
+        startRx = true;
+        status->opStatus = OFF;
         return;
     }
 
