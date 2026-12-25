@@ -86,6 +86,9 @@ extern const struct Adc adc1;
 /* Bytes of static memory for Codec2, see codec2_mem.c */
 #define CONFIG_CODEC2_ARENA 28672
 
+/* Keep one codec thread instead of one per voice stream, see audio_codec.c */
+#define CONFIG_CODEC_KEEP_THREAD
+
 #ifdef __cplusplus
 }
 #endif

@@ -86,11 +86,91 @@ static void *decodeFunc(void *arg);
 static bool startThread(const pathId path, void *(*func)(void *),
                         const uint8_t gain);
 static void stopThread();
+static void detachThread();
+
+#ifdef CONFIG_CODEC_KEEP_THREAD
+/*
+ * One codec thread, created by the first codec_init() and never ended, runs
+ * the encode and decode functions one after the other. A new thread for every
+ * voice stream means a new stack of 16kB from the heap: small blocks allocated
+ * in between land in the gap left by the previous one, the stack does not fit
+ * there anymore and the heap grows by another 16kB.
+ */
+static pthread_mutex_t jobMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t jobCond = PTHREAD_COND_INITIALIZER;
+static void *(*job)(void *) = NULL; // Function to run, NULL once it returned
+static bool threadUp = false;
+
+static void *codecLoop(void *arg)
+{
+    (void)arg;
+
+    pthread_mutex_lock(&jobMutex);
+    while (true) {
+        while (job == NULL)
+            pthread_cond_wait(&jobCond, &jobMutex);
+
+        void *(*func)(void *) = job;
+        pthread_mutex_unlock(&jobMutex);
+        func(&audioPath);
+        pthread_mutex_lock(&jobMutex);
+
+        job = NULL;
+        pthread_cond_broadcast(&jobCond);
+    }
+
+    return NULL;
+}
+
+/**
+ * \internal
+ * Wait until the codec thread has nothing to do. The caller either asked the
+ * current function to stop or knows that it is about to return.
+ */
+static void waitJobDone()
+{
+    pthread_mutex_lock(&jobMutex);
+    while (job != NULL)
+        pthread_cond_wait(&jobCond, &jobMutex);
+    pthread_mutex_unlock(&jobMutex);
+}
+
+/**
+ * \internal
+ * Create the codec thread, if not done already. To be called with init_mutex
+ * locked.
+ *
+ * @return true if the thread is there.
+ */
+static bool createThread()
+{
+    if (threadUp)
+        return true;
+
+    pthread_attr_init(&codecAttr);
+    pthread_attr_setdetachstate(&codecAttr, PTHREAD_CREATE_DETACHED);
+#if defined(_MIOSIX)
+    pthread_attr_setstacksize(&codecAttr, CODEC2_THREAD_STKSIZE);
+
+    // Maximum priority, the same as the RTX thread
+    struct sched_param param;
+    param.sched_priority = THREAD_PRIO_HIGH;
+    pthread_attr_setschedparam(&codecAttr, &param);
+#endif
+
+    threadUp = (pthread_create(&codecThread, &codecAttr, codecLoop, NULL) == 0);
+    return threadUp;
+}
+#endif
 
 void codec_init()
 {
     pthread_mutex_lock(&init_mutex);
     initCnt += 1;
+#ifdef CONFIG_CODEC_KEEP_THREAD
+    // At power-on, before anything else can split the heap
+    createThread();
+#endif
     pthread_mutex_unlock(&init_mutex);
 
     if (initCnt > 0)
@@ -420,7 +500,7 @@ exit:
     // In case thread terminates due to invalid path or stream error, detach it
     // to ensure that its memory gets freed by the OS.
     if (reqStop == false)
-        pthread_detach(pthread_self());
+        detachThread();
 
     micLevelDb = -90;
 
@@ -467,7 +547,7 @@ static void *decodeFunc(void *arg)
     oStream = audioStream_start(oPath, audioBuf, DMA_BUF_SAMPLES, 8000,
                                 STREAM_OUTPUT | BUF_CIRC_DOUBLE);
     if (oStream < 0) {
-        pthread_detach(pthread_self());
+        detachThread();
         running = false;
         return NULL;
     }
@@ -592,7 +672,7 @@ static void *decodeFunc(void *arg)
     // In case thread terminates due to invalid path or stream error, detach it
     // to ensure that its memory gets freed by the OS.
     if (reqStop == false)
-        pthread_detach(pthread_self());
+        detachThread();
 
     running = false;
     return NULL;
@@ -627,6 +707,16 @@ static bool startThread(const pathId path, void *(*func)(void *),
         }
     }
 
+#ifdef CONFIG_CODEC_KEEP_THREAD
+    if (createThread() == false) {
+        pthread_mutex_unlock(&init_mutex);
+        return false;
+    }
+
+    // A function that ended by itself clears the flag shortly before it returns
+    waitJobDone();
+#endif
+
     running = true;
     audioPath = path;
     decodeGain = gain;
@@ -642,6 +732,14 @@ static bool startThread(const pathId path, void *(*func)(void *),
     underruns = 0;
     reqStop = false;
 
+#ifdef CONFIG_CODEC_KEEP_THREAD
+    pthread_mutex_lock(&jobMutex);
+    job = func;
+    pthread_cond_broadcast(&jobCond);
+    pthread_mutex_unlock(&jobMutex);
+
+    return true;
+#else
     pthread_attr_init(&codecAttr);
 
 #if defined(_MIOSIX)
@@ -665,12 +763,29 @@ static bool startThread(const pathId path, void *(*func)(void *),
         running = false;
 
     return running;
+#endif
+}
+
+/**
+ * \internal
+ * To be called by the codec thread when it ends without a request to stop:
+ * nobody is going to join it.
+ */
+static void detachThread()
+{
+#ifndef CONFIG_CODEC_KEEP_THREAD
+    pthread_detach(pthread_self());
+#endif
 }
 
 static void stopThread()
 {
     reqStop = true;
+#ifdef CONFIG_CODEC_KEEP_THREAD
+    waitJobDone();
+#else
     pthread_join(codecThread, NULL);
+#endif
     running = false;
 
 #ifdef __ZEPHYR__
