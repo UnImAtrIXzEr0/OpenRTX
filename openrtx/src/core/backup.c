@@ -594,59 +594,34 @@ static const struct usbSetting usbSettings[] =
     { "fm_comp_point", US_INT,  0,   15  },
     { "fm_mic_agc",    US_INT,  0,   1   },
     { "fm_agc_level",  US_INT,  0,   7   },
+// The entries below have fixed indices, used in the functions that follow:
+// those a radio does not have leave a gap without a key
 #ifdef CONFIG_DTMF
-    { "fm_preemph",    US_INT,  0,   FM_PREEMPH_OFF },
-    { "fm_deemph",     US_INT,  0,   1   },
+    [33] = { "fm_preemph",   US_INT, 0,   FM_PREEMPH_OFF },
+    [34] = { "fm_deemph",    US_INT, 0,   1   },
 #endif
 #ifdef CONFIG_CTCSS_TAIL
-// Index 35 follows the two CONFIG_DTMF entries above
-#ifndef CONFIG_DTMF
-#error "CONFIG_CTCSS_TAIL needs CONFIG_DTMF for the USB setting indices"
-#endif
-    { "ctcss_tail",    US_INT,  0,   CTCSS_TAIL_240 },
+    [35] = { "ctcss_tail",   US_INT, 0,   CTCSS_TAIL_240 },
 #endif
 #ifdef CONFIG_M17_DC_TRIM
-// Index 36 follows "ctcss_tail"
-#ifndef CONFIG_CTCSS_TAIL
-#error "CONFIG_M17_DC_TRIM needs CONFIG_CTCSS_TAIL for the USB setting indices"
-#endif
-    { "m17_dc",        US_INT,  -64, 63  },
+    [36] = { "m17_dc",       US_INT, -64, 63  },
 #endif
 #ifdef CONFIG_REF_TRIM
-// Index 37 follows "m17_dc"
-#ifndef CONFIG_M17_DC_TRIM
-#error "CONFIG_REF_TRIM needs CONFIG_M17_DC_TRIM for the USB setting indices"
-#endif
-    { "ref_trim",      US_INT,  -REF_TRIM_MAX, REF_TRIM_MAX },
+    [37] = { "ref_trim",     US_INT, -REF_TRIM_MAX, REF_TRIM_MAX },
 #endif
 #ifdef CONFIG_M17_TX_EQ
-// Index 38 follows "ref_trim"
-#ifndef CONFIG_REF_TRIM
-#error "CONFIG_M17_TX_EQ needs CONFIG_REF_TRIM for the USB setting indices"
-#endif
-    { "m17_tx_eq",     US_INT,  0,   1   },
+    [38] = { "m17_tx_eq",    US_INT, 0,   1   },
 #endif
 #ifdef CONFIG_RX_TRIM
-// Indices 39-41 follow "m17_tx_eq"
-#ifndef CONFIG_M17_TX_EQ
-#error "CONFIG_RX_TRIM needs CONFIG_M17_TX_EQ for the USB setting indices"
+    [39] = { "ctcss_hold",   US_INT, 0,   CTCSS_HOLD_MAX_MS },
+    [40] = { "rx_trim_vhf",  US_INT, -RX_TRIM_MAX_HZ, RX_TRIM_MAX_HZ },
+    [41] = { "rx_trim_uhf",  US_INT, -RX_TRIM_MAX_HZ, RX_TRIM_MAX_HZ },
 #endif
-    { "ctcss_hold",    US_INT,  0,   CTCSS_HOLD_MAX_MS },
-    { "rx_trim_vhf",   US_INT,  -RX_TRIM_MAX_HZ, RX_TRIM_MAX_HZ },
-    { "rx_trim_uhf",   US_INT,  -RX_TRIM_MAX_HZ, RX_TRIM_MAX_HZ },
-#endif
-#ifndef CONFIG_C5000_PROBE // Bench build: no stored settings of the modem
 #ifdef CONFIG_M17_CHIP_MODEM
-// Index 42 follows "rx_trim_uhf"
-#ifndef CONFIG_RX_TRIM
-#error "CONFIG_M17_CHIP_MODEM needs CONFIG_RX_TRIM for the USB setting indices"
-#endif
-    { "m17_chip",      US_INT,  0,   1 },
+    [42] = { "m17_chip",     US_INT, 0,   1   },
 #endif
 #ifdef CONFIG_M17_CHIP_MIC
-// Index 43 follows "m17_chip"
-    { "m17_chip_mic",  US_INT,  0,   1 },
-#endif
+    [43] = { "m17_chip_mic", US_INT, 0,   1   },
 #endif
 };
 
@@ -661,6 +636,9 @@ static const struct usbSetting usbSettings[] =
  */
 static bool usbSettingAvailable(size_t idx)
 {
+    if(usbSettings[idx].key == NULL)
+        return false;
+
     switch(idx)
     {
 #ifndef CONFIG_SCREEN_BRIGHTNESS
@@ -897,7 +875,8 @@ static void usbSetSetting(const char *arg)
     size_t idx;
     for(idx = 0; idx < USB_SETTINGS_NUM; idx++)
     {
-        if((strlen(usbSettings[idx].key) == keyLen)
+        if((usbSettings[idx].key != NULL)
+           && (strlen(usbSettings[idx].key) == keyLen)
            && (strncmp(usbSettings[idx].key, arg, keyLen) == 0))
             break;
     }
