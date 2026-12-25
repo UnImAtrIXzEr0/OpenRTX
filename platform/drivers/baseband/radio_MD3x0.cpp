@@ -20,6 +20,8 @@
 #include "core/usb_test.h"
 #endif
 #include <algorithm>
+#include "core/state.h"
+#include "core/test_signal.h"
 #include "core/utils.h"
 #include "drivers/baseband/HR_C5000.h"
 #include "drivers/baseband/SKY72310.h"
@@ -35,6 +37,7 @@ static uint8_t txpwr_lo  = 0;                   // APC voltage for TX output pow
 static uint8_t txpwr_hi  = 0;                   // APC voltage for TX output power control, high power
 
 static enum opstatus radioStatus;               // Current operating status
+static bool    testTone  = false;               // FM test signal from the tone generator on
 
 static HR_C5000 C5000((const struct spiDevice *) &c5000_spi, { DMR_CS });
 
@@ -56,6 +59,9 @@ static const float rssi_offset = 3805.0f;
 static void setReference()
 {
     int32_t bias = (calData.freqAdjustMid * 4) + 0x600;
+    #ifdef CONFIG_REF_TRIM
+    bias += state.settings.refTrim;
+    #endif
     #ifdef CONFIG_C5000_PROBE
     bias += c5000Probe_refOffset();
     #endif
@@ -247,6 +253,35 @@ void radio_enableRx()
     radioStatus = RX;
 }
 
+#ifdef CONFIG_FM_TEST_SIGNALS
+/**
+ * Set up the FM test signal, if one is selected: full scale tones into the
+ * chip's line input, with the modulation factor of the microphone, to see how
+ * far the limiter lets the deviation go, or no modulation for the carrier.
+ *
+ * @return true if the line input replaces the microphone.
+ */
+static bool startTestSignal()
+{
+    if(testSignalIsFm(config->testSignal) == false)
+        return false;
+
+    if(config->testSignal == TEST_FM_CARRIER)
+    {
+        C5000.setModFactor(0);
+        return true;
+    }
+
+    const bool dual = (config->testSignal == TEST_FM_2TONE);
+    gpio_setMode(BEEP_OUT, ALTERNATE | ALTERNATE_FUNC(2));
+    toneGen_setSecondBeep(dual ? 1900.0f : 0.0f);
+    toneGen_beepOn(dual ? 700.0f : 1000.0f, 255, 0);
+    testTone = true;
+
+    return true;
+}
+#endif
+
 void radio_enableTx()
 {
     if(config->txDisable == 1) return;
@@ -294,6 +329,16 @@ void radio_enableTx()
                 toneGen_beepOn(1750.0f, 255, 0);    // Enable 1750Hz tone, always on
             }
 
+            #ifdef CONFIG_FM_TEST_SIGNALS
+            if(startTestSignal())
+                source = TxAudioSource::LINE_IN;
+            #endif
+
+            #ifdef CONFIG_C5000_PROBE
+            if(c5000Probe_modLimit() != 0)
+                C5000.writeCfgRegister(0x3F, c5000Probe_modLimit());
+            #endif
+
             C5000.startAnalogTx(source, cfg | FmConfig::PREEMPH_EN);
         }
             break;
@@ -329,9 +374,10 @@ void radio_disableRtx()
         C5000.stopAnalogTx();   // Stop HR_C5000 tx
         toneGen_toneOff();      // Stop CTCSS tone
 
-        // Stop 1750Hz tone
-        if(config->toneEn)
+        // Stop 1750Hz tone or test signal
+        if(config->toneEn || testTone)
         {
+            testTone = false;
             toneGen_beepOff();
             gpio_setMode(BEEP_OUT, INPUT);
         }

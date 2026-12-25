@@ -109,6 +109,18 @@ extern const struct Adc adc1;
  */
 #define CONFIG_USB_TEST
 
+/* FM test signals for measurements, from the tone generator */
+#define CONFIG_FM_TEST_SIGNALS
+
+/*
+ * Reference oscillator correction (setting "ref_trim" over USB), on top of the
+ * factory calibration, for RX and TX in all modes: one step of the DAC moves
+ * the 16.8 MHz VCTCXO by 0.03165 ppm (13.8 Hz at 435 MHz, measured on one UHF
+ * MD-380), a third of a step on the MD-UV3x0.
+ */
+#define CONFIG_REF_TRIM
+#define REF_TRIM_MAX 383
+
 /* A USB bus reset ends the test mode (drivers/usb_vcom.h) */
 #define CONFIG_USB_BUS_EVENTS
 

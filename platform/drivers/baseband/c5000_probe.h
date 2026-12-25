@@ -46,6 +46,9 @@ extern "C" {
  *                              oscillator by DAC steps (0.8 mV), decimal, -1000
  *                              to 1000, from the next start of reception or
  *                              transmission on; replies with the DAC value now
+ *   lim <value>                FM modulation limit (register 0x3F), decimal, 1 to
+ *                              15, from the next transmission on; 0 for the
+ *                              driver's own value
  *   pins                       level changes within 100 ms of the interrupt and
  *                              I2S lines between chip and MCU, also while
  *                              transmitting
@@ -80,6 +83,11 @@ bool c5000Probe_txLocked();
  * @return shift of the reference oscillator's control voltage, in DAC steps.
  */
 int c5000Probe_refOffset();
+
+/**
+ * @return FM modulation limit to use in transmission, 0 for the default.
+ */
+uint8_t c5000Probe_modLimit();
 
 #ifdef __cplusplus
 }

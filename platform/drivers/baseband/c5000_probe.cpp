@@ -58,6 +58,7 @@ static const struct gpioPin chipCs = { DMR_CS };
 static volatile bool txLocked = false;
 static HR_C5000 *chip = NULL;
 static volatile int refOffset = 0;
+static volatile uint8_t modLimit = 0;
 
 static void reply(const char *msg)
 {
@@ -523,6 +524,21 @@ static void cmdReference(const char *arg)
     reply(line);
 }
 
+static void cmdModLimit(const char *arg)
+{
+    char *end;
+    const long value = strtol(arg, &end, 10);
+    if ((end == arg) || (*end != '\0') || (value < 0) || (value > 15)) {
+        reply("ERR VALUE");
+        return;
+    }
+
+    char line[32];
+    modLimit = value;
+    snprintf(line, sizeof(line), "OK lim %ld", value);
+    reply(line);
+}
+
 void c5000Probe_command(const char *arg)
 {
     if (strncmp(arg, "rd ", 3) == 0) {
@@ -541,6 +557,8 @@ void c5000Probe_command(const char *arg)
         cmdSpeaker(arg + 4);
     } else if (strncmp(arg, "ref ", 4) == 0) {
         cmdReference(arg + 4);
+    } else if (strncmp(arg, "lim ", 4) == 0) {
+        cmdModLimit(arg + 4);
     } else if (strncmp(arg, "eq ", 3) == 0) {
         cmdEqualiser(arg + 3);
     } else if (strcmp(arg, "pins") == 0) {
@@ -567,6 +585,11 @@ bool c5000Probe_txLocked()
 int c5000Probe_refOffset()
 {
     return refOffset;
+}
+
+uint8_t c5000Probe_modLimit()
+{
+    return modLimit;
 }
 
 void c5000Probe_init(HR_C5000 *device)
