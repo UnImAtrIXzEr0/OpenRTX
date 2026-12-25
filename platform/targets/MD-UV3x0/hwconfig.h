@@ -74,11 +74,11 @@ extern const struct Adc adc1;
  * between them no longer fills up and drops a 20ms voice frame about once a
  * minute during a transmission.
  *
- * M17 mic gain 63 (36 dB): with 30 dB speech at 5 cm reached Codec2 about
- * 10 dB below its reference level; 36 dB gave +4 dB without clipping (bench
- * recordings with the soft limiter, one speaker).
+ * M17 mic gain 32 (30 dB), as on the MD-3x0 and the DM-1701. 36 dB gave +4 dB
+ * at Codec2 without clipping on the bench (one speaker, soft limiter), but on
+ * the air an MD-380 heard the RT3S overdriven; 30 dB sounded clean there.
  */
-#define CONFIG_MIC_GAIN 63
+#define CONFIG_MIC_GAIN 32
 
 /*
  * Bytes of static memory for Codec2, see codec2_mem.c: a failed allocation
