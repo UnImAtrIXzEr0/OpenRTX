@@ -63,6 +63,9 @@ extern const struct Adc adc1;
 /* M17 decoded voice gain, as M17 audio is quite low on this radio */
 #define CONFIG_M17_DECODE_GAIN 2
 
+/* Bytes of static memory for Codec2, see codec2_mem.c */
+#define CONFIG_CODEC2_ARENA 12288
+
 #ifdef __cplusplus
 }
 #endif
