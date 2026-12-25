@@ -23,8 +23,18 @@
 
 #ifdef CONFIG_M17_CHIP_MODEM
 #include "C6000_symbols.h"
+#ifndef CONFIG_M17_CHIP_NO_RX
 #include "C6000_fmcopy.h"
+#endif
 #include "C6000_modem.h"
+#ifdef PLATFORM_MD3x0
+#include "rx_pair_MD3x0.h"
+#include "C5000_speaker.h"
+#endif
+#endif
+
+#ifdef CONFIG_M17_CHIP_MIC
+#include "stm32_i2s.h"
 #endif
 
 
@@ -62,8 +72,46 @@ static const struct PwmChannelCfg stm32pwm_cfg =
 {
     &(TIM3->CCR3),
     stm32pwm_startCbk,
-    stm32pwm_stopCbk
+    stm32pwm_stopCbk,
+    false
 };
+
+#ifdef PLATFORM_MD3x0
+/*
+ * Speaker: 10 bits at 82kHz instead of 8 at 109kHz. The volume is set by scaling
+ * the samples, see CONFIG_SW_VOLUME, which costs resolution when it is low.
+ */
+static void setPwmPeriod(const uint32_t prescaler, const uint32_t reload)
+{
+    TIM3->PSC = prescaler;
+    TIM3->ARR = reload;
+    TIM3->EGR = TIM_EGR_UG;     // Both are preloaded: take them over now
+}
+
+static void speakerPwm_startCbk()
+{
+    toneGen_lockBeep();
+    TIM3->CR1 &= ~TIM_CR1_CEN;
+    setPwmPeriod(0, 1023);
+    TIM3->CCER |= TIM_CCER_CC3E;
+    TIM3->CR1  |= TIM_CR1_CEN;
+}
+
+static void speakerPwm_stopCbk()
+{
+    TIM3->CCER &= ~TIM_CCER_CC3E;
+    setPwmPeriod(2, 255);       // As toneGen_init() left it
+    toneGen_unlockBeep();
+}
+
+static const struct PwmChannelCfg speakerPwm_cfg =
+{
+    &(TIM3->CCR3),
+    speakerPwm_startCbk,
+    speakerPwm_stopCbk,
+    true
+};
+#endif
 
 #ifdef CONFIG_M17_CHIP_MODEM
 // Analog baseband paths, when M17 does not go through the HR_C6000's modem
@@ -74,8 +122,22 @@ static const struct C6000modemPath rtxOutAnalog =
 
 static const struct C6000modemPath rtxInAnalog =
 {
+    #ifdef PLATFORM_MD3x0
+    &MD3x0_rx_pair_audio_driver, NULL
+    #else
     &stm32_adc_audio_driver, (const void *) 13
+    #endif
 };
+
+#ifdef CONFIG_M17_CHIP_MIC
+// Microphone: the HR_C6000's codec, or the ADC sampled 6 times faster
+static const struct C6000micPaths micPaths =
+{
+    {&stm32_i2s_audio_driver, (const void *) STM32_I2S_LEFT},
+    {&stm32_adc_audio_driver, (const void *) 3},
+    6
+};
+#endif
 
 // HR_C6000 timeslot interrupt, falling edge
 void __attribute__((used)) EXTI0_IRQHandler()
@@ -84,12 +146,14 @@ void __attribute__((used)) EXTI0_IRQHandler()
     C6000symbols_timeslotIrq();
 }
 
+#ifndef CONFIG_M17_CHIP_NO_RX
 // HR_C6000 system interrupt, falling edge
 void __attribute__((used)) EXTI1_IRQHandler()
 {
     EXTI->PR = EXTI_PR_PR1;
     C6000fmcopy_systemIrq();
 }
+#endif
 
 /**
  * Route the HR_C6000 timeslot (DMR_TS_INT, PC0) and system (DMR_SYS_INT, PC1)
@@ -97,8 +161,13 @@ void __attribute__((used)) EXTI1_IRQHandler()
  */
 static void chipModemInit()
 {
+    // The radio driver of the MD-3x0 owns the chip and registers it
+    #ifndef PLATFORM_MD3x0
     C6000symbols_init(&C6000);
+    #endif
+    #ifndef CONFIG_M17_CHIP_NO_RX
     C6000fmcopy_init(&C6000);
+    #endif
 
     gpio_setMode(DMR_TS_INT,  INPUT);
     gpio_setMode(DMR_SYS_INT, INPUT);
@@ -107,13 +176,18 @@ static void chipModemInit()
     SYSCFG->EXTICR[0] = (SYSCFG->EXTICR[0]
                       & ~(SYSCFG_EXTICR1_EXTI0 | SYSCFG_EXTICR1_EXTI1))
                       | SYSCFG_EXTICR1_EXTI0_PC | SYSCFG_EXTICR1_EXTI1_PC;
-    EXTI->FTSR |= EXTI_FTSR_TR0 | EXTI_FTSR_TR1;
-    EXTI->PR    = EXTI_PR_PR0 | EXTI_PR_PR1;
-    EXTI->IMR  |= EXTI_IMR_MR0 | EXTI_IMR_MR1;
+    EXTI->FTSR |= EXTI_FTSR_TR0;
+    EXTI->PR    = EXTI_PR_PR0;
+    EXTI->IMR  |= EXTI_IMR_MR0;
     NVIC_SetPriority(EXTI0_IRQn, 10);
-    NVIC_SetPriority(EXTI1_IRQn, 10);
     NVIC_EnableIRQ(EXTI0_IRQn);
+    #ifndef CONFIG_M17_CHIP_NO_RX
+    EXTI->FTSR |= EXTI_FTSR_TR1;
+    EXTI->PR    = EXTI_PR_PR1;
+    EXTI->IMR  |= EXTI_IMR_MR1;
+    NVIC_SetPriority(EXTI1_IRQn, 10);
     NVIC_EnableIRQ(EXTI1_IRQn);
+    #endif
 }
 #endif
 
@@ -160,11 +234,31 @@ static void *audio_thread(void *arg)
 }
 #endif
 
+#if defined(PLATFORM_MD3x0) && defined(CONFIG_M17_CHIP_MODEM)
+/**
+ * Give the HR_C5000 its next symbols after each timeslot interrupt.
+ */
+static void *symbol_thread(void *arg)
+{
+    (void) arg;
+
+    while(state.devStatus != SHUTDOWN)
+    {
+        C6000symbols_task();
+        sleepFor(0, 2);
+    }
+
+    return NULL;
+}
+#endif
+
 const struct audioDevice outputDevices[] =
 {
     {NULL,                    NULL,          0, SINK_MCU},
     #if defined(PLATFORM_MDUV3x0) || defined (PLATFORM_DM1701)
     {&Cx000_dac_audio_driver, NULL,          0, SINK_SPK},
+    #elif defined(PLATFORM_MD3x0)
+    {&C5000_speaker_audio_driver, &speakerPwm_cfg, 0, SINK_SPK},
     #else
     {&stm32_pwm_audio_driver, &stm32pwm_cfg, 0, SINK_SPK},
     #endif
@@ -183,7 +277,11 @@ const struct audioDevice inputDevices[] =
     #else
     {&stm32_adc_audio_driver, (const void *) 13, STM32_ADC_ADC2, SOURCE_RTX},
     #endif
+    #ifdef CONFIG_M17_CHIP_MIC
+    {&C6000_modem_mic_audio_driver, &micPaths,   STM32_ADC_ADC2, SOURCE_MIC},
+    #else
     {&stm32_adc_audio_driver, (const void *) 3,  STM32_ADC_ADC2, SOURCE_MIC},
+    #endif
 };
 
 void audio_init()
@@ -217,6 +315,9 @@ void audio_init()
     gpio_setMode(DMR_MISO, INPUT);
     spi_init((const struct spiDevice *) &c6000_spi);
     C6000.init();
+    #ifdef CONFIG_M17_CHIP_MIC
+    stm32i2s_init();
+    #endif
     #ifdef CONFIG_M17_CHIP_MODEM
     chipModemInit();
     #endif
@@ -232,6 +333,24 @@ void audio_init()
     pthread_attr_setschedparam(&attr, &param);
     pthread_create(&thread, &attr, audio_thread, NULL);
     #endif
+
+    #if defined(PLATFORM_MD3x0) && defined(CONFIG_M17_CHIP_MODEM)
+    #ifdef CONFIG_M17_CHIP_MIC
+    stm32i2s_init();
+    #endif
+    chipModemInit();
+
+    pthread_attr_t attr;
+    pthread_t      thread;
+    struct sched_param param;
+
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, AUDIO_THREAD_STKSIZE);
+
+    param.sched_priority = THREAD_PRIO_RT;
+    pthread_attr_setschedparam(&attr, &param);
+    pthread_create(&thread, &attr, symbol_thread, NULL);
+    #endif
 }
 
 void audio_terminate()
@@ -246,6 +365,9 @@ void audio_terminate()
 
     stm32pwm_terminate();
     stm32adc_terminate();
+    #ifdef CONFIG_M17_CHIP_MIC
+    stm32i2s_terminate();
+    #endif
 }
 
 void audio_connect(const enum AudioSource source, const enum AudioSink sink)

@@ -6,6 +6,7 @@
 
 #include "core/audio_stream.h"
 #include <errno.h>
+#include <pthread.h>
 
 #define MAX_NUM_STREAMS 3
 #define MAX_NUM_DEVICES 3
@@ -18,6 +19,13 @@ struct streamState
 };
 
 static struct streamState streams[MAX_NUM_STREAMS] = {0};
+
+/*
+ * Two threads can start a stream at the same time, as the codec and the RTX
+ * thread do at the start of an M17 transmission: they must not pick the same
+ * free slot.
+ */
+static pthread_mutex_t slotMutex = PTHREAD_MUTEX_INITIALIZER;
 
 
 /**
@@ -104,6 +112,7 @@ streamId audioStream_start(const pathId path, stream_sample_t * const buf,
         return -ENODEV;
 
     // Search for an empty audio stream slot
+    pthread_mutex_lock(&slotMutex);
     streamId id = -1;
     for(size_t i = 0; i < MAX_NUM_STREAMS; i++)
     {
@@ -124,7 +133,10 @@ streamId audioStream_start(const pathId path, stream_sample_t * const buf,
 
     // No stream slots available
     if(id < 0)
+    {
+        pthread_mutex_unlock(&slotMutex);
         return -EBUSY;
+    }
 
     // Setup new stream and start it
     streams[id].path           = path;
@@ -133,6 +145,7 @@ streamId audioStream_start(const pathId path, stream_sample_t * const buf,
     streams[id].ctx.bufMode    = bufMode;
     streams[id].ctx.bufSize    = length;
     streams[id].ctx.sampleRate = sampleRate;
+    pthread_mutex_unlock(&slotMutex);
 
     // In circular mode, start immediately
     if(bufMode == BUF_CIRC_DOUBLE)

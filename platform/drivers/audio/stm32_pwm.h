@@ -19,7 +19,7 @@ extern "C" {
 /**
  * Driver STM32 PWM used as audio output stream device.
  * Input data format is signed 16-bit, internally converted to unsigned 8-bit
- * values for compatibility with the hardware.
+ * values, or 10-bit ones, for compatibility with the hardware.
  *
  * The driver uses the following peripherals: DMA1_Stream2, TIM7
  */
@@ -32,6 +32,7 @@ struct PwmChannelCfg
     volatile uint32_t *pwmReg;  ///< Address of PWM duty cycle register.
     void (*startCbk)(void);     ///< Callback function for additional setup operations.
     void (*stopCbk)(void);      ///< Callback function for additional end operations.
+    bool wide;                  ///< 10 bit samples instead of 8 bit ones.
 };
 
 

@@ -20,11 +20,11 @@
  */
 
 static constexpr uint32_t SYMBOL_RATE = 4800;
-static constexpr size_t SLOT_SYMBOLS = 4 * HR_C6000::SYMBOL_SLOT_BYTES;
+static constexpr size_t SLOT_SYMBOLS = 4 * SymbolModem::SYMBOL_SLOT_BYTES;
 static constexpr uint32_t TAIL_SLOTS = 2;  // The last data, then idle
 static constexpr long long STALL_MS = 200; // Slot clock stopped
 
-static HR_C6000 *c6000;
+static SymbolModem *c6000;
 static struct streamCtx *stream;
 static volatile uint32_t tsCount; // Timeslot interrupts
 static uint32_t tsSeen;
@@ -69,7 +69,7 @@ static void endStream()
     pthread_cond_signal(&wakeup);
 }
 
-void C6000symbols_init(HR_C6000 *device)
+void C6000symbols_init(SymbolModem *device)
 {
     c6000 = device;
 }
@@ -116,7 +116,7 @@ void C6000symbols_task()
 
     // The next slot's symbols, idle once the data has ended
     const size_t half = stream->bufSize / 2;
-    std::array<uint8_t, HR_C6000::SYMBOL_SLOT_BYTES> bytes = {};
+    std::array<uint8_t, SymbolModem::SYMBOL_SLOT_BYTES> bytes = {};
 
     for (size_t i = 0; i < SLOT_SYMBOLS; i++) {
         stream_sample_t sym = 0;

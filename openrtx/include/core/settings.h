@@ -89,6 +89,13 @@ enum fmPreEmph
     FM_PREEMPH_OFF    = 2,   ///< No pre-emphasis
 };
 
+/** First choice of enum fmPreEmph: radios with a single stage have no double */
+#ifdef CONFIG_FM_PREEMPH_ONE_STAGE
+#define FM_PREEMPH_FIRST FM_PREEMPH_SINGLE
+#else
+#define FM_PREEMPH_FIRST FM_PREEMPH_DOUBLE
+#endif
+
 /**
  * FM receive with tone squelch: time the audio stays open when the CTCSS tone
  * is lost while the squelch is open. A weak or fading signal drops the tone
@@ -180,7 +187,7 @@ struct settings
              standbyLedOff   : 1,  ///< No green LED heartbeat flash when idle
              _unusedTxStart  : 2,  ///< Was the TX start sequence test, keep the bits
              fmMicGainWide   : 2;  ///< FM mic gain on 25 kHz channels, like fmMicGain
-#ifdef CONFIG_DTMF
+#if defined(CONFIG_DTMF) && !defined(CONFIG_DTMF_SETTINGS_LAST)
     uint8_t  _unusedDtmf     : 3,  ///< Was the DTMF sidetone level, keep the bits
              fmPreEmph       : 2,  ///< FM TX pre-emphasis, see enum fmPreEmph
              fmDeEmphOff     : 1,  ///< FM RX de-emphasis off
@@ -208,7 +215,7 @@ struct settings
     uint8_t  fmAgcLevel      : 3,  ///< FM mic AGC target, HR_C6000 0xC3 = 2 * (value + 1)
              ctcssTail       : 2,  ///< CTCSS tail elimination, see enum ctcssTail
              batteryPercent  : 1,  ///< With showBatteryIcon: percentage inside the icon
-             _reserved4      : 1,  ///< Reserved for future use, keep set to 0
+             m17AdcMic       : 1,  ///< With the chip's modem: M17 mic from the ADC, not the chip's codec
              m17OtherModem   : 1;  ///< M17 not by the platform's default modem, see settings_m17Chip()
     int8_t   m17DcTrim;            ///< M17 TX carrier correction, 10 Hz steps
     int16_t  refTrim;              ///< Reference oscillator correction, bias steps
@@ -217,6 +224,15 @@ struct settings
     uint16_t ctcssHoldMs;          ///< FM RX: keep the audio open for a short CTCSS loss
     int16_t  rxTrimVhf;            ///< RX frequency correction below 300 MHz, Hz
     int16_t  rxTrimUhf;            ///< RX frequency correction from 300 MHz, Hz
+#if defined(CONFIG_DTMF) && defined(CONFIG_DTMF_SETTINGS_LAST)
+    // The same fields as above, on radios which got them later: settings stored
+    // by older firmware stay readable
+    uint8_t  _unusedDtmf     : 3,  ///< Was the DTMF sidetone level, keep the bits
+             fmPreEmph       : 2,  ///< FM TX pre-emphasis, see enum fmPreEmph
+             fmDeEmphOff     : 1,  ///< FM RX de-emphasis off
+             fmMicGain       : 2;  ///< FM mic gain on 12.5 kHz: -3 dB - 3 dB * value
+    char     dtmfMem[DTMF_MEM_NUM][DTMF_SEQ_LEN + 1]; ///< Stored DTMF sequences
+#endif
 }
 __attribute__((packed));
 
@@ -247,7 +263,7 @@ static const struct settings default_settings =
     false,                        // Green LED heartbeat when idle on
     0,                            // not used
     1,                            // FM mic gain on 25 kHz channels: -6 dB
-#ifdef CONFIG_DTMF
+#if defined(CONFIG_DTMF) && !defined(CONFIG_DTMF_SETTINGS_LAST)
     0,                            // not used
     FM_PREEMPH_SINGLE,            // FM pre-emphasis in the AT1846S only
     false,                        // FM de-emphasis on
@@ -256,7 +272,7 @@ static const struct settings default_settings =
 #endif
     "",                           // No locator
     0,                            // Default VFO frequency step
-    TX_TIMEOUT_OFF,               // No transmit time limit
+    TX_TIMEOUT_3M,                // Transmit time limit: 3 minutes
     0,                            // not used
     9,                            // FM mic gain 12.5 kHz: -9 dB
     6,                            // FM mic gain 25 kHz: -6 dB
@@ -273,7 +289,7 @@ static const struct settings default_settings =
     3,                            // FM mic AGC target: HR_C6000 default 0x08
     CTCSS_TAIL_OFF,               // No CTCSS tail elimination
     0,                            // Battery: no percentage next to the icon
-    0,                            // not used
+    0,                            // M17 mic through the baseband chip's codec
     0,                            // M17 modem: platform default
 #ifdef CONFIG_M17_DC_TRIM
     M17_DC_TRIM_DEFAULT,          // M17 TX carrier correction, see hwconfig.h
@@ -290,6 +306,13 @@ static const struct settings default_settings =
     CTCSS_HOLD_DEFAULT_MS,        // CTCSS hold time
     0,                            // RX frequency correction VHF: none
     0,                            // RX frequency correction UHF: none
+#if defined(CONFIG_DTMF) && defined(CONFIG_DTMF_SETTINGS_LAST)
+    0,                            // not used
+    FM_PREEMPH_SINGLE,            // FM pre-emphasis in the AT1846S only
+    false,                        // FM de-emphasis on
+    2,                            // FM mic gain: -9 dB (NFM), see radio driver
+    { "", "", "", "" },           // No stored DTMF sequences
+#endif
 };
 
 /*

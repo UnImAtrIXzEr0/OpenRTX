@@ -82,6 +82,7 @@ int8_t rtx_fmRxToneDetected()
 OpMode_FM::OpMode_FM() : rfSqlOpen(false), sqlOpen(false), enterRx(true),
                          toneSeen(0)
 {
+    carrierDrop_reset(&rxDrop);
     #ifdef CONFIG_CTCSS_TAIL
     txTailEnd   = 0;
     ctcssTailRx_reset(&rxTail);
@@ -106,6 +107,7 @@ void OpMode_FM::enable()
     sqlOpen   = false;
     enterRx   = true;
     toneSeen  = 0;
+    carrierDrop_reset(&rxDrop);
     #ifdef CONFIG_CTCSS_TAIL
     txTailEnd   = 0;
     ctcssTailRx_reset(&rxTail);
@@ -139,6 +141,10 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
     // RX logic
     if(status->opStatus == RX)
     {
+        #ifdef CONFIG_FM_RX_VOLUME
+        radio_setFmRxVolume(state.volume);
+        #endif
+
         // RF squelch mechanism: threshold of the squelch setting, in dBm
         // (older versions: S-level)
         rssi_t squelch = sqlToRssi(status->sqlLevel);
@@ -148,6 +154,10 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         // moved more than 1dBm on either side of the current squelch setting.
         if((rfSqlOpen == false) && (rssi > (squelch + 1))) rfSqlOpen = true;
         if((rfSqlOpen == true)  && (rssi < (squelch - 1))) rfSqlOpen = false;
+
+        // Off means open: without a signal the RSSI reads -132 to -134 dBm,
+        // below the threshold which the lowest setting stands for.
+        if(status->sqlLevel == 0) rfSqlOpen = true;
 
         // Local flags for current RF and tone squelch status
         bool rfSql   = ((status->rxToneEn == 0) && (rfSqlOpen == true));
@@ -186,6 +196,15 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
                 toneSql = true;
         }
 
+        // The carrier is gone: mute now, not when the tone detector has
+        // noticed. After a tail elimination mute the audio stays closed.
+        toneSql = carrierDrop_update(&rxDrop, toneSql, rssi, now)
+               && (status->rxToneEn == 1);
+        #ifdef CONFIG_CTCSS_TAIL
+        if(rxTail.muted)
+            toneSql = false;
+        #endif
+
         // Audio control
         if((sqlOpen == false) && (rfSql || toneSql))
         {
@@ -202,6 +221,10 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         #ifdef CONFIG_DTMF
         if(sqlOpen)
             readRxDtmf(status);
+        #ifdef CONFIG_DTMF_RX_QUEUE
+        else
+            while(radio_readRxDtmf() != 0) ;    // Not heard: drop them
+        #endif
         #endif
     }
     else if((status->opStatus == OFF) && enterRx)
@@ -277,6 +300,7 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         status->opStatus = OFF;
         enterRx = true;
         sqlOpen = false;  // Force squelch to be redetected.
+        carrierDrop_reset(&rxDrop);
     }
 
     #ifdef CONFIG_FM_MIC_LEVEL
@@ -350,6 +374,7 @@ void OpMode_FM::readRxDtmf(rtxStatus_t *const status)
         return;
     }
 
+    #ifndef CONFIG_DTMF_RX_QUEUE
     // The decoder flags a digit for as long as the tone lasts (40 ms or
     // more): take it only when two reads in a row agree.
     bool confirmed = (code == dtmfCandCode)
@@ -361,6 +386,10 @@ void OpMode_FM::readRxDtmf(rtxStatus_t *const status)
 
     bool repeat = (code == dtmfLastCode)
                && ((now - dtmfLastTime) < DTMF_REPEAT_MS);
+    #else
+    // The decoder has checked the digit and returns it once per tone
+    const bool repeat = false;
+    #endif
     bool newSeq = (now - dtmfLastTime) >= DTMF_NEW_SEQ_MS;
 
     dtmfLastCode = code;

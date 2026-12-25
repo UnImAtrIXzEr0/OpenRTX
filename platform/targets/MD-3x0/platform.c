@@ -8,6 +8,7 @@
 #include "interfaces/nvmem.h"
 #include "interfaces/platform.h"
 #include "interfaces/delays.h"
+#include "interfaces/radio.h"
 #include "hwconfig.h"
 #include <string.h>
 #include "drivers/ADC/adc_stm32.h"
@@ -82,6 +83,20 @@ uint16_t platform_getVbat()
     uint32_t vbat = adc_getVoltage(&adc1, ADC_VBAT_CH) * 3;
     return vbat / 1000;
 }
+
+#ifdef CONFIG_MCU_TEMP
+int16_t platform_getMcuTemp()
+{
+    /*
+     * Internal sensor on ADC1 channel 16, enabled together with the voltage
+     * reference: 0.76 V at 25 degrees, 2.5 mV per degree (STM32F405
+     * datasheet, typical values).
+     */
+    ADC123_COMMON->CCR |= ADC_CCR_TSVREFE;
+    int32_t uv = (int32_t) adc_getVoltage(&adc1, 16);
+    return (int16_t)(25 + (uv - 760000) / 2500);
+}
+#endif
 
 uint8_t platform_getMicLevel()
 {
@@ -186,6 +201,10 @@ void platform_ledOff(led_t led)
 
 void platform_beepStart(uint16_t freq)
 {
+    // The generator sends DTMF and the 1750 Hz tone, on the same output
+    if (radio_getStatus() == TX)
+        return;
+
     // calculate appropriate volume.
     uint8_t vol = platform_getVolumeLevel();
     // Since beeps have been requested, we do not want to have 0 volume.
@@ -199,6 +218,9 @@ void platform_beepStart(uint16_t freq)
 
 void platform_beepStop()
 {
+    if (radio_getStatus() == TX)
+        return;
+
     toneGen_beepOff();
 }
 

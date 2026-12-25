@@ -338,6 +338,7 @@ const char *backup_restore_items[] =
 const char *info_items[] =
 {
     "Build",
+    "Commit",
     "Built",
     "Used heap",
     "Band",
@@ -2629,6 +2630,30 @@ static uint8_t _ui_menuHidingNum(uint8_t screen)
     }
 }
 
+#ifdef CONFIG_M17_CHIP_MIC
+// "17" and then "MIC" on the letters of the keypad
+#define ABOUT_CODE_M17_MIC 17642
+#define ABOUT_CODE_MODULO  100000
+
+/*
+ * Hidden setting of Info > About: typing the code switches the M17 microphone
+ * between the baseband chip's codec and the ADC (hardware modification), the
+ * USB setting "m17_chip_mic". The screen then shows the source in use.
+ */
+static void _ui_aboutCode(const uint8_t digit, bool *sync_rtx)
+{
+    ui_state.about_code = (ui_state.about_code * 10 + digit)
+                          % ABOUT_CODE_MODULO;
+    if(ui_state.about_code != ABOUT_CODE_M17_MIC)
+        return;
+
+    ui_state.about_code       = 0;
+    ui_state.about_mic_shown  = true;
+    state.settings.m17AdcMic ^= 1;
+    *sync_rtx = true;
+}
+#endif
+
 /*
  * The mode can change while a menu is open (Mode entry, channel knob, USB):
  * the cursor then moves on from an entry that has just been hidden, also when
@@ -2818,8 +2843,10 @@ static void _ui_changeAudio(bool mic, uint8_t item, int dir)
                 break;
             case AM_PREEMPH:
                 // A list of choices: wraps around
-                st->fmPreEmph = _ui_wrapStep(st->fmPreEmph, dir,
-                                             FM_PREEMPH_OFF + 1);
+                st->fmPreEmph = FM_PREEMPH_FIRST
+                              + _ui_wrapStep(st->fmPreEmph - FM_PREEMPH_FIRST,
+                                             dir, FM_PREEMPH_OFF + 1
+                                                  - FM_PREEMPH_FIRST);
                 break;
             case AM_COMPRESSOR:
                 st->fmCompressor = !st->fmCompressor;
@@ -4996,6 +5023,10 @@ void ui_updateFSM(bool *sync_rtx)
                 {
                     state.ui_screen        = MENU_ABOUT;
                     ui_state.menu_selected = 0;
+#ifdef CONFIG_M17_CHIP_MIC
+                    ui_state.about_code      = 0;
+                    ui_state.about_mic_shown = false;
+#endif
                 }
                 else if(msg.keys & KEY_ESC)
                     _ui_menuBack(MENU_TOP);
@@ -5041,6 +5072,10 @@ void ui_updateFSM(bool *sync_rtx)
                     ui_state.menu_selected = INFO_ABOUT;
                     vp_playMenuBeepIfNeeded(true);
                 }
+#ifdef CONFIG_M17_CHIP_MIC
+                else if(input_isNumberPressed(msg) && (msg.long_press == false))
+                    _ui_aboutCode(input_getPressedNumber(msg), sync_rtx);
+#endif
                 break;
 #ifdef CONFIG_RTC
             // Time&Date settings screen

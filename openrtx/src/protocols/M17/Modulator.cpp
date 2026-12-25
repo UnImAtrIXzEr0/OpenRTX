@@ -82,7 +82,10 @@ bool Modulator::start()
                                   rate, STREAM_OUTPUT | BUF_CIRC_DOUBLE);
 
     if(outStream < 0)
+    {
+        audioPath_release(outPath);
         return false;
+    }
 
     idleBuffer = outputStream_getIdleBuffer(outStream);
     #endif
@@ -108,6 +111,7 @@ bool Modulator::start()
     #endif
 
     lateCount = 0;
+    failCount = 0;
     txRunning = true;
 
     return true;
@@ -258,7 +262,11 @@ void Modulator::symbolsToBaseband()
 void Modulator::sendBaseband()
 {
     if(txRunning == false) return;
-    if(audioPath_getStatus(outPath) != PATH_OPEN) return;
+    if(audioPath_getStatus(outPath) != PATH_OPEN)
+    {
+        if(failCount < STALL_BLOCKS) failCount += 1;
+        return;
+    }
 
     // If the half we were given is not the idle one anymore, the output has
     // already started playing it: this block is late.
@@ -266,7 +274,12 @@ void Modulator::sendBaseband()
         lateCount += 1;
 
     // Transmission is ongoing, syncronise with stream end before proceeding
-    outputStream_sync(outStream, true);
+    // A late block fails once, a dead output every time
+    if(outputStream_sync(outStream, true))
+        failCount = 0;
+    else if(failCount < STALL_BLOCKS)
+        failCount += 1;
+
     idleBuffer = outputStream_getIdleBuffer(outStream);
 }
 #else

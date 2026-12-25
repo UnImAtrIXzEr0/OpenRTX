@@ -4,7 +4,14 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include <errno.h>
+#include <memory>
+#include <new>
+#include "core/dsp.h"
+#include "hwconfig.h"
+#ifndef CONFIG_M17_CHIP_NO_RX
 #include "C6000_fmcopy.h"
+#endif
 #include "C6000_symbols.h"
 #include "C6000_modem.h"
 
@@ -12,11 +19,30 @@ static constexpr uint32_t SYMBOL_RATE = 4800;
 
 static const struct audioDriver *outDriver;
 static const struct audioDriver *inDriver;
+static const struct audioDriver *micDriver;
 static bool useChip;
+static bool useChipMic;
+
+/*
+ * The microphone stream has the rate of the codec's samples. The ADC is
+ * sampled faster into a buffer of its own, on the heap for the DMA to reach
+ * it, then low pass filtered down to the stream's rate.
+ */
+static const struct C6000micPaths *micPaths;
+static bool micChip;
+static std::unique_ptr<stream_sample_t[]> analogBuf;
+static size_t analogSize;
+static struct streamCtx analogCtx;
+static struct lowPassDecimator micLowPass;
 
 void C6000modem_useChip(const bool chip)
 {
     useChip = chip;
+}
+
+void C6000modem_useChipMic(const bool chip)
+{
+    useChipMic = chip;
 }
 
 static int out_start(const uint8_t instance, const void *config,
@@ -61,10 +87,12 @@ static int in_start(const uint8_t instance, const void *config,
     const struct C6000modemPath *analog =
         static_cast<const struct C6000modemPath *>(config);
 
+#ifndef CONFIG_M17_CHIP_NO_RX
     if (useChip) {
         inDriver = &C6000_fmcopy_audio_driver;
         return inDriver->start(instance, NULL, ctx);
     }
+#endif
 
     inDriver = analog->driver;
     return inDriver->start(instance, analog->config, ctx);
@@ -91,6 +119,107 @@ static void in_terminate(struct streamCtx *ctx)
         inDriver->terminate(ctx);
 }
 
+static int mic_start(const uint8_t instance, const void *config,
+                     struct streamCtx *ctx)
+{
+    micPaths = static_cast<const struct C6000micPaths *>(config);
+    micChip = useChipMic;
+
+    if (micChip) {
+        // The ADC's buffer is not needed with the codec
+        if (analogCtx.running == 0) {
+            analogBuf.reset();
+            analogSize = 0;
+        }
+
+        micDriver = micPaths->chip.driver;
+        return micDriver->start(instance, micPaths->chip.config, ctx);
+    }
+
+    // The last stream may still be stopping: keep its buffer
+    if (analogCtx.running != 0)
+        return -EBUSY;
+
+    dsp_lowPassTerminate(&micLowPass);
+    int ret = dsp_lowPassInit(&micLowPass, micPaths->analogRatio);
+    if (ret < 0)
+        return ret;
+
+    const size_t size = ctx->bufSize * micPaths->analogRatio;
+    if (size != analogSize) {
+        analogBuf.reset(new (std::nothrow) stream_sample_t[size]);
+        analogSize = (analogBuf != nullptr) ? size : 0;
+    }
+
+    if (analogBuf == nullptr)
+        return -ENOMEM;
+
+    micDriver = micPaths->analog.driver;
+    analogCtx.buffer = analogBuf.get();
+    analogCtx.bufSize = size;
+    analogCtx.bufMode = ctx->bufMode;
+    analogCtx.sampleRate = ctx->sampleRate * micPaths->analogRatio;
+
+    ret = micDriver->start(instance, micPaths->analog.config, &analogCtx);
+    ctx->running = analogCtx.running;
+
+    return ret;
+}
+
+static int mic_data(struct streamCtx *ctx, stream_sample_t **buf)
+{
+    if (micChip)
+        return micDriver->data(ctx, buf);
+
+    stream_sample_t *in;
+    int len = micDriver->data(&analogCtx, &in);
+    if (len < 0)
+        return len;
+
+    stream_sample_t *out =
+        &ctx->buffer[(in - analogCtx.buffer) / micPaths->analogRatio];
+    int frames = 0;
+    for (int i = 0; i < len; i++) {
+        int16_t sample = in[i];
+        if (dsp_lowPassDecimate(&micLowPass, &sample))
+            out[frames++] = sample;
+    }
+
+    *buf = out;
+    return frames;
+}
+
+static int mic_sync(struct streamCtx *ctx, uint8_t dirty)
+{
+    if (micChip)
+        return micDriver->sync(ctx, dirty);
+
+    int ret = micDriver->sync(&analogCtx, dirty);
+    ctx->running = analogCtx.running;
+
+    return ret;
+}
+
+static void mic_stop(struct streamCtx *ctx)
+{
+    if (micDriver != NULL)
+        micDriver->stop(micChip ? ctx : &analogCtx);
+}
+
+static void mic_terminate(struct streamCtx *ctx)
+{
+    if (micDriver == NULL)
+        return;
+
+    if (micChip) {
+        micDriver->terminate(ctx);
+        return;
+    }
+
+    micDriver->terminate(&analogCtx);
+    ctx->running = 0;
+}
+
 #pragma GCC diagnostic ignored "-Wpedantic"
 const struct audioDriver C6000_modem_out_audio_driver = {
     .start = out_start,
@@ -106,5 +235,13 @@ const struct audioDriver C6000_modem_in_audio_driver = {
     .sync = in_sync,
     .stop = in_stop,
     .terminate = in_terminate,
+};
+
+const struct audioDriver C6000_modem_mic_audio_driver = {
+    .start = mic_start,
+    .data = mic_data,
+    .sync = mic_sync,
+    .stop = mic_stop,
+    .terminate = mic_terminate,
 };
 #pragma GCC diagnostic pop

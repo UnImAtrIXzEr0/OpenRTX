@@ -8,6 +8,7 @@
 #include "core/audio_codec.h"
 #include <pthread.h>
 #include "core/threads.h"
+#include "core/state.h"
 // codec2 system library has a weird include prefix
 #if defined(PLATFORM_LINUX)
 #include <codec2/codec2.h>
@@ -22,6 +23,10 @@
 #include "core/dsp.h"
 #include "core/utils.h"
 #include "hwconfig.h"
+#include "core/usb_test.h"
+#ifdef CONFIG_C5000_SPEAKER
+#include "drivers/audio/C5000_speaker.h"
+#endif
 
 #define BUF_SIZE 4
 #define CODEC2_FRAME_SAMPLES 160 /* Samples per codec2 3200-mode frame */
@@ -65,6 +70,7 @@ static uint64_t dataBuffer[BUF_SIZE];
  * change of cfgVersion tells it to set up its filters again.
  */
 static volatile float micGain = CONFIG_MIC_GAIN;
+static volatile float micSourceGain = 1.0f;
 static volatile bool micFilter = false;
 static volatile int8_t micBass = 0;
 static volatile int8_t micTreble = 0;
@@ -80,11 +86,91 @@ static void *decodeFunc(void *arg);
 static bool startThread(const pathId path, void *(*func)(void *),
                         const uint8_t gain);
 static void stopThread();
+static void detachThread();
+
+#ifdef CONFIG_CODEC_KEEP_THREAD
+/*
+ * One codec thread, created by the first codec_init() and never ended, runs
+ * the encode and decode functions one after the other. A new thread for every
+ * voice stream means a new stack of 16kB from the heap: small blocks allocated
+ * in between land in the gap left by the previous one, the stack does not fit
+ * there anymore and the heap grows by another 16kB.
+ */
+static pthread_mutex_t jobMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t jobCond = PTHREAD_COND_INITIALIZER;
+static void *(*job)(void *) = NULL; // Function to run, NULL once it returned
+static bool threadUp = false;
+
+static void *codecLoop(void *arg)
+{
+    (void)arg;
+
+    pthread_mutex_lock(&jobMutex);
+    while (true) {
+        while (job == NULL)
+            pthread_cond_wait(&jobCond, &jobMutex);
+
+        void *(*func)(void *) = job;
+        pthread_mutex_unlock(&jobMutex);
+        func(&audioPath);
+        pthread_mutex_lock(&jobMutex);
+
+        job = NULL;
+        pthread_cond_broadcast(&jobCond);
+    }
+
+    return NULL;
+}
+
+/**
+ * \internal
+ * Wait until the codec thread has nothing to do. The caller either asked the
+ * current function to stop or knows that it is about to return.
+ */
+static void waitJobDone()
+{
+    pthread_mutex_lock(&jobMutex);
+    while (job != NULL)
+        pthread_cond_wait(&jobCond, &jobMutex);
+    pthread_mutex_unlock(&jobMutex);
+}
+
+/**
+ * \internal
+ * Create the codec thread, if not done already. To be called with init_mutex
+ * locked.
+ *
+ * @return true if the thread is there.
+ */
+static bool createThread()
+{
+    if (threadUp)
+        return true;
+
+    pthread_attr_init(&codecAttr);
+    pthread_attr_setdetachstate(&codecAttr, PTHREAD_CREATE_DETACHED);
+#if defined(_MIOSIX)
+    pthread_attr_setstacksize(&codecAttr, CODEC2_THREAD_STKSIZE);
+
+    // Maximum priority, the same as the RTX thread
+    struct sched_param param;
+    param.sched_priority = THREAD_PRIO_HIGH;
+    pthread_attr_setschedparam(&codecAttr, &param);
+#endif
+
+    threadUp = (pthread_create(&codecThread, &codecAttr, codecLoop, NULL) == 0);
+    return threadUp;
+}
+#endif
 
 void codec_init()
 {
     pthread_mutex_lock(&init_mutex);
     initCnt += 1;
+#ifdef CONFIG_CODEC_KEEP_THREAD
+    // At power-on, before anything else can split the heap
+    createThread();
+#endif
     pthread_mutex_unlock(&init_mutex);
 
     if (initCnt > 0)
@@ -162,6 +248,11 @@ void codec_setMicConfig(const int8_t gainDb, const bool filter,
     cfgVersion += 1;
 }
 
+void codec_setMicSourceLevel(const int8_t levelDb)
+{
+    micSourceGain = dbToLinear(-levelDb);
+}
+
 void codec_setRxConfig(const int8_t levelDb, const int8_t bassDb,
                        const int8_t trebleDb)
 {
@@ -218,6 +309,12 @@ int codec_popFrame(uint8_t *frame, const bool blocking)
     // Blocking call: wait until some data is pushed
     pthread_mutex_lock(&data_mutex);
     while (numElements == 0) {
+        // The encoder gave up, e.g. its microphone stream stopped
+        if (running == false) {
+            pthread_mutex_unlock(&data_mutex);
+            return -EPERM;
+        }
+
         pthread_cond_wait(&wakeup_cond, &data_mutex);
     }
 
@@ -319,7 +416,7 @@ static void *encodeFunc(void *arg)
         bool clipped = false;
         bool overdriven = false;
         int16_t peak = 0;
-        const float gain = micGain;
+        const float gain = micGain * micSourceGain;
         const bool filter = micFilter;
         if (eqVersion != cfgVersion) {
             eqVersion = cfgVersion;
@@ -333,6 +430,7 @@ static void *encodeFunc(void *arg)
                 continue;
 #endif
 
+            usbTest_micSample(sample);
             sample = dsp_dcBlockFilter(&dcBlock, sample);
             if (filter)
                 sample = dsp_micFilter(&voiceFilter, sample);
@@ -402,12 +500,35 @@ exit:
     // In case thread terminates due to invalid path or stream error, detach it
     // to ensure that its memory gets freed by the OS.
     if (reqStop == false)
-        pthread_detach(pthread_self());
+        detachThread();
 
     micLevelDb = -90;
+
+    // Wake up a thread waiting for a frame that will never come
+    pthread_mutex_lock(&data_mutex);
     running = false;
+    pthread_cond_broadcast(&wakeup_cond);
+    pthread_mutex_unlock(&data_mutex);
     return NULL;
 }
+
+#ifdef CONFIG_SW_VOLUME
+/**
+ * Apply the volume knob to a block of decoded audio. The gain follows the square
+ * of the position, half way being -12dB, and slides to a new value over the
+ * block, so that turning the knob makes no steps.
+ */
+static void applyVolume(stream_sample_t *audio, float *gain)
+{
+    const float pos = (float)state.volume / 255.0f;
+    const float step = ((pos * pos) - *gain) / CODEC2_FRAME_SAMPLES;
+
+    for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++) {
+        *gain += step;
+        audio[i] = (stream_sample_t)lrintf((float)audio[i] * *gain);
+    }
+}
+#endif
 
 static void *decodeFunc(void *arg)
 {
@@ -426,7 +547,7 @@ static void *decodeFunc(void *arg)
     oStream = audioStream_start(oPath, audioBuf, DMA_BUF_SAMPLES, 8000,
                                 STREAM_OUTPUT | BUF_CIRC_DOUBLE);
     if (oStream < 0) {
-        pthread_detach(pthread_self());
+        detachThread();
         running = false;
         return NULL;
     }
@@ -452,6 +573,9 @@ static void *decodeFunc(void *arg)
 
     bool gap = false;
     bool hadData = false;
+#ifdef CONFIG_SW_VOLUME
+    float volume = 0.0f;
+#endif
 
     while (reqStop == false) {
         // Invalid path, quit
@@ -503,14 +627,36 @@ static void *decodeFunc(void *arg)
                 }
 
                 const float gain = (float)decodeGain * rxGain;
+#ifdef CONFIG_SW_VOLUME
+                float outGain = 1.0f;
+#ifdef CONFIG_C5000_SPEAKER
+                if (C5000speaker_active())
+                    outGain = 1.0f / C5000_SPEAKER_LEVEL_DIV;
+#endif
+#endif
                 for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++) {
                     float smp = dsp_eqProcess(&eq, (float)audioBuf[i]);
+#ifdef CONFIG_SW_VOLUME
+                    // The weak output needs more gain than speech peaks allow
+                    bool limited;
+                    smp = dsp_softLimit(smp * gain, &limited);
+                    audioBuf[i] = (stream_sample_t)(smp * outGain);
+#else
                     audioBuf[i] = dsp_saturate(smp * gain);
+#endif
                 }
             } else if (decodeGain > 1) {
                 for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++)
                     audioBuf[i] = s16_mulSat(audioBuf[i], decodeGain);
             }
+
+#ifdef CONFIG_SW_VOLUME
+#ifdef CONFIG_C5000_SPEAKER
+            // This output passes the volume knob itself
+            if (C5000speaker_active() == false)
+#endif
+                applyVolume(audioBuf, &volume);
+#endif
 
         } else {
             memset(audioBuf, 0x00, CODEC2_FRAME_SAMPLES * sizeof(int16_t));
@@ -526,7 +672,7 @@ static void *decodeFunc(void *arg)
     // In case thread terminates due to invalid path or stream error, detach it
     // to ensure that its memory gets freed by the OS.
     if (reqStop == false)
-        pthread_detach(pthread_self());
+        detachThread();
 
     running = false;
     return NULL;
@@ -561,6 +707,16 @@ static bool startThread(const pathId path, void *(*func)(void *),
         }
     }
 
+#ifdef CONFIG_CODEC_KEEP_THREAD
+    if (createThread() == false) {
+        pthread_mutex_unlock(&init_mutex);
+        return false;
+    }
+
+    // A function that ended by itself clears the flag shortly before it returns
+    waitJobDone();
+#endif
+
     running = true;
     audioPath = path;
     decodeGain = gain;
@@ -576,6 +732,14 @@ static bool startThread(const pathId path, void *(*func)(void *),
     underruns = 0;
     reqStop = false;
 
+#ifdef CONFIG_CODEC_KEEP_THREAD
+    pthread_mutex_lock(&jobMutex);
+    job = func;
+    pthread_cond_broadcast(&jobCond);
+    pthread_mutex_unlock(&jobMutex);
+
+    return true;
+#else
     pthread_attr_init(&codecAttr);
 
 #if defined(_MIOSIX)
@@ -599,12 +763,29 @@ static bool startThread(const pathId path, void *(*func)(void *),
         running = false;
 
     return running;
+#endif
+}
+
+/**
+ * \internal
+ * To be called by the codec thread when it ends without a request to stop:
+ * nobody is going to join it.
+ */
+static void detachThread()
+{
+#ifndef CONFIG_CODEC_KEEP_THREAD
+    pthread_detach(pthread_self());
+#endif
 }
 
 static void stopThread()
 {
     reqStop = true;
+#ifdef CONFIG_CODEC_KEEP_THREAD
+    waitJobDone();
+#else
     pthread_join(codecThread, NULL);
+#endif
     running = false;
 
 #ifdef __ZEPHYR__

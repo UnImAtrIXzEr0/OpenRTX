@@ -230,7 +230,8 @@ multimeter.
 | Transmit equalizer for the analog path (`m17_tx_eq`, on by default) | ✅ | 21 Dec, by cable into a USRP B210: symbol EVM 9.0-9.8 % without, 5.2-6.3 % with. Values measured on **one** radio |
 | TX LED: red, yellow only on strong microphone overdrive | 🔧 | test75. Yellow not triggered on the test bench |
 | M17 carrier correction (`m17_dc`, default -33) | ✅ | test61, 20 Dec, M17 carrier vs FM carrier: +4/+5/+7 Hz at 435 MHz, 0/+5/-14 Hz at 145.5 MHz (before: about +330..+380 Hz). Default measured on **one** radio only |
-| M17 through the HR_C6000's own modem (USB setting `m17_chip`, on by default; port of upstream draft PR 596 by Ryan Turner) | ✅ / 🔧 | test73/74, 22 Dec, one RT3S by cable into a USRP B210, analog / chip: symbol EVM 5.6-6.1 / 3.6-3.8 % at 435 MHz, 6.1-6.5 / 3.9-4.3 % at 145.5 MHz; 5 % bit error point equal within 0.3 dB; carrier within 16 Hz of the FM carrier; voice decoded without gaps. Test75, 23 Dec: also as the default, with SMS in both directions and BERT; carrier within 23 Hz. Voice over a hotspot or repeater, longer listening and other radios not tested. The microphone modification is still needed |
+| M17 through the HR_C6000's own modem (USB setting `m17_chip`, on by default; port of upstream draft PR 596 by Ryan Turner) | ✅ / 🔧 | test73/74, 22 Dec, one RT3S by cable into a USRP B210, analog / chip: symbol EVM 5.6-6.1 / 3.6-3.8 % at 435 MHz, 6.1-6.5 / 3.9-4.3 % at 145.5 MHz; 5 % bit error point equal within 0.3 dB; carrier within 16 Hz of the FM carrier; voice decoded without gaps. Test75, 23 Dec: also as the default, with SMS in both directions and BERT; carrier within 23 Hz. Voice over a hotspot or repeater, longer listening and other radios not tested |
+| M17 microphone through the HR_C6000's codec (USB setting `m17_chip_mic`, or code 17642 typed on Info > About; on by default, with the chip's modem only; from upstream draft PR 596 by Ryan Turner) | ✅ / 🔧 | 23 Dec, one RT3S **with** the microphone modification, test builds a474ff60 and c1e5ec7b: speech over pauses 41.6 dB against 34.4 dB through the ADC (one take each), preferred in a blind test by its speaker; symbol EVM as before; no lost voice frames; normal speech 2-3 cm from the microphone 14 dB below the codec's full scale (one second evaluated). Setting and code checked on the radio. Very loud speech and a radio without the modification not tested. In one of the takes a gap and a spike in the last samples, cause unknown |
 | HR_C6000 M17 input kept on in RX (TX start offset roughly halved) | ✅ | test25, 14 Dec: no RX noise, start offset roughly halved |
 | Remote callsign hold, FROM label, meta text | ✅ | Daily use with the test builds, 14-20 Dec (owner's check, no single dated test) |
 | Position: locator, distance, sending own locator | ✅ | Dec 14 (PR #19), via ECHO |
@@ -360,7 +361,7 @@ This fork only exists because of the work of others:
 - **Wojciech Kaczmarski SP5WWP** and the [M17 Project](https://m17project.org) for the open M17
   protocol. The M17 logo on the boot splash is from the M17 Foundation wiki (Creative Commons
   Attribution, see `openrtx/include/ui/m17_logo.h`).
-- **David Rowe VK5DGR** and contributors for [Codec 2](https://github.com/drowe67/codec2-dev).
+- **David Rowe VK5DGR** and contributors for [Codec 2](https://github.com/drowe67/codec2).
 - **Travis Goodspeed** and the contributors of
   [md380tools](https://github.com/travisgoodspeed/md380tools) for reverse engineering these
   radios.

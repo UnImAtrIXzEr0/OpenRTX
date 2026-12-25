@@ -29,6 +29,13 @@ add_project_arguments('-DCODEC2_MODE_1600_EN=1'   , language : 'c')
 add_project_arguments('-DFREEDV_MODE_EN_DEFAULT=0', language : 'c')
 add_project_arguments('-w'                        , language : 'c')
 
+# In the firmware the memory comes from openrtx/src/core/codec2_mem.c. The names
+# are replaced in the declarations of stdlib.h too, so the calls stay declared.
+if meson.is_cross_build()
+  add_project_arguments('-Dmalloc=openrtx_codec2Malloc', language : 'c')
+  add_project_arguments('-Dfree=openrtx_codec2Free'    , language : 'c')
+endif
+
 codec2 = static_library('codec2',
                         codec2_src,
                         include_directories : codec2_inc,

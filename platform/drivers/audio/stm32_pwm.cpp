@@ -52,6 +52,26 @@ void __attribute__((naked)) DMA1_Stream2_IRQHandler()
 
 
 
+/**
+ * \internal
+ * Convert samples, in place, to the duty cycle values of the current channel.
+ */
+static void convert(int16_t *buffer, const size_t length)
+{
+    if(config->wide == false)
+    {
+        S16toU8(buffer, length);
+        return;
+    }
+
+    for(size_t i = 0; i < length; i++)
+    {
+        // Rounded to nearest, as S16toU8() does
+        const int32_t value = (buffer[i] + 32768 + 32) >> 6;
+        buffer[i] = (value > 1023) ? 1023 : value;
+    }
+}
+
 void stm32pwm_init()
 {
     // Enable peripherals
@@ -95,7 +115,7 @@ static int stm32pwm_start(const uint8_t instance, const void *cfg,
      * the function caller does not modify the buffer content once this function
      * has been called.
      */
-    S16toU8(ctx->buffer, ctx->bufSize);
+    convert(ctx->buffer, ctx->bufSize);
 
     bool circ = false;
     if(ctx->bufMode == BUF_CIRC_DOUBLE)
@@ -142,7 +162,7 @@ static int stm32pwm_sync(struct streamCtx *ctx, uint8_t dirty)
         if(ptr == NULL)
             ptr = reinterpret_cast< int16_t *>(stream.idleBuf());
 
-        S16toU8(ptr, ctx->bufSize/2);
+        convert(ptr, ctx->bufSize/2);
     }
 
     lastIdle = NULL;

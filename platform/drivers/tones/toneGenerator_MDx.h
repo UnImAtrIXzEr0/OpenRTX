@@ -48,6 +48,20 @@ void toneGen_terminate();
 void toneGen_setToneFreq(const float toneFreq);
 
 /**
+ * Set the amplitude of the CTCSS tone.
+ *
+ * @param level: amplitude, 255 (the default) is full scale.
+ */
+void toneGen_setToneLevel(const uint8_t level);
+
+/**
+ * Shift the phase of the CTCSS tone, which goes on without a gap.
+ *
+ * @param degrees: phase shift, 0 to 255.
+ */
+void toneGen_shiftTone(const uint16_t degrees);
+
+/**
  * Activate generation of CTCSS tone.
  */
 void toneGen_toneOn();
@@ -67,6 +81,14 @@ void toneGen_toneOff();
  */
 void toneGen_beepOn(const float beepFreq, const uint8_t volume,
                     const uint32_t duration);
+
+/**
+ * Add a second tone to the next "beep", each at half of the amplitude. Ends
+ * with toneGen_beepOff().
+ *
+ * @param freq: frequency of the second tone in Hz, zero for none.
+ */
+void toneGen_setSecondBeep(const float freq);
 
 /**
  * Terminate generation of "beep" tone, irrespectively of its duration.

@@ -107,6 +107,18 @@ public:
     void setTxEq(const bool status);
 
     /**
+     * Check if the output has died, for instance because the radio's chip
+     * does not ask for symbols anymore: blocks are then discarded without
+     * waiting, and the caller has to end the transmission.
+     *
+     * @return true if the last blocks did not go out.
+     */
+    bool stalled() const
+    {
+        return failCount >= STALL_BLOCKS;
+    }
+
+    /**
      * Get the number of baseband blocks that were not ready in time, since
      * the modulator was last started. Each of them was at least partly
      * played before being fully written, corrupting the frame on air.
@@ -153,6 +165,8 @@ private:
     pathId                       outPath;          ///< Baseband output path ID.
     bool                         txRunning;        ///< Transmission running.
     bool                         invPhase;        ///< Invert signal phase
+    static constexpr uint8_t     STALL_BLOCKS = 4;
+    uint8_t                      failCount = 0;    ///< Failed blocks in a row
     uint32_t                     lateCount;       ///< Blocks not ready in time
     bool                         symbolOut;       ///< Send symbols, not baseband
 
