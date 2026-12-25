@@ -11,6 +11,7 @@
 #include "wchar.h"
 #include "core/utils.h"
 #include "cps_data_MD3x0.h"
+#include "cps_rtxc_flash.h"
 #include "drivers/NVM/W25Qx.h"
 
 extern const struct nvmDevice eflash;
@@ -21,6 +22,15 @@ static const uint32_t contactBaseAddr = 0x05f80;  /**< Base address of contacts 
 static const uint32_t maxNumChannels  = 1000;     /**< Maximum number of channels in memory */
 static const uint32_t maxNumZones     = 250;      /**< Maximum number of zones in memory    */
 static const uint32_t maxNumContacts  = 10000;    /**< Maximum number of contacts in memory */
+
+/*
+ * An OpenRTX native codeplug (RTXC, see cps_rtxc_flash.h) written by a host
+ * tool, at the same place as on the MD-UV3x0. The TYT codeplug of this radio
+ * ends below it (0x040000) and stays untouched. The RTXC codeplug is used when
+ * it is valid, otherwise the TYT codeplug is read as before.
+ */
+static const uint32_t rtxcBaseAddr    = 0x110000;
+static const uint32_t rtxcRegionSize  = 0x090000;
 
 static inline void W25Qx_readData(uint32_t addr, void *buf, size_t len)
 {
@@ -33,8 +43,8 @@ static inline void W25Qx_readData(uint32_t addr, void *buf, size_t len)
  */
 int cps_open(char *cps_name)
 {
-
     (void) cps_name;
+    rtxcFlash_open(&eflash, rtxcBaseAddr, rtxcRegionSize);
     return 0;
 }
 
@@ -56,6 +66,9 @@ int cps_create(char *cps_name)
 
 int cps_readChannel(channel_t *channel, uint16_t pos)
 {
+    if(rtxcFlash_valid())
+        return rtxcFlash_readChannel(channel, pos);
+
     if(pos >= maxNumChannels) return -1;
 
     memset(channel, 0x00, sizeof(channel_t));
@@ -133,6 +146,9 @@ int cps_readChannel(channel_t *channel, uint16_t pos)
 
 int cps_readBankHeader(bankHdr_t *b_header, uint16_t pos)
 {
+    if(rtxcFlash_valid())
+        return rtxcFlash_readBankHeader(b_header, pos);
+
     if(pos >= maxNumZones) return -1;
 
     md3x0Zone_t zoneData;
@@ -156,6 +172,9 @@ int cps_readBankHeader(bankHdr_t *b_header, uint16_t pos)
 
 int cps_readBankData(uint16_t bank_pos, uint16_t ch_pos)
 {
+    if(rtxcFlash_valid())
+        return rtxcFlash_readBankData(bank_pos, ch_pos);
+
     if(bank_pos >= maxNumZones) return -1;
 
     md3x0Zone_t zoneData;
@@ -173,6 +192,9 @@ int cps_readBankData(uint16_t bank_pos, uint16_t ch_pos)
 
 int cps_readContact(contact_t *contact, uint16_t pos)
 {
+    if(rtxcFlash_valid())
+        return rtxcFlash_readContact(contact, pos);
+
     if(pos >= maxNumContacts) return -1;
 
     md3x0Contact_t contactData;
