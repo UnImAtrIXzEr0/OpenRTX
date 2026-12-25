@@ -215,7 +215,8 @@ void usbTest_countM17MicLost();
  * MIC_REC_SAMPLES samples at 8 kHz of the next voice transmission, from
  * MIC_REC_SKIP samples after its start, "micrec 2" from its start. "micrec
  * state" replies with the number of samples recorded, "micpcm" reads 32 of them
- * as hex, and "micrec 0" discards them.
+ * as hex, and "micrec 0" discards them. The first recording since power-on
+ * allocates the buffer.
  *
  * Called by the codec thread for each sample, as it comes from the microphone
  * path, before DC removal, filters and gain.

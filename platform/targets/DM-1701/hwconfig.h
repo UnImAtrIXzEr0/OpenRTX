@@ -68,7 +68,7 @@ extern const struct Adc adc1;
  * Bytes of static memory for Codec2, see codec2_mem.c: a failed allocation
  * restarts the radio, and M17 needs most of the heap.
  */
-#define CONFIG_CODEC2_ARENA 12288
+#define CONFIG_CODEC2_ARENA 28672
 
 /*
  * Display backlight dimming. The backlight is on PD8, as on the MD-UV3x0: the
