@@ -56,6 +56,15 @@ public:
     void stopSymbolTx();
 
     /**
+     * @return true from the begin of startSymbolTx() to the end of
+     * stopSymbolTx().
+     */
+    bool symbolTxActive() const
+    {
+        return symbolTx;
+    }
+
+    /**
      * Change one register of the set-up startSymbolTx() writes, from the next
      * start on. For measurements.
      *
@@ -92,6 +101,7 @@ private:
     size_t setupLen;
     size_t activeLen = 0;
     bool oneHalf = false;
+    volatile bool symbolTx = false;
 };
 
 #endif // HRC5000_H

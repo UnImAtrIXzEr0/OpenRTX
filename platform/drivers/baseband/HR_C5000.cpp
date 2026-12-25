@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include "drivers/audio/C5000_speaker.h"
 #include "drivers/baseband/HR_C5000.h"
 
 /*
@@ -61,6 +62,11 @@ bool HR_C5000::changeSymbolSetup(const uint8_t reg, const uint8_t value)
 
 void HR_C5000::startSymbolTx()
 {
+    // Speech playback changes the same registers: it has to put them back
+    // before they are saved here, and must not start until they are restored
+    symbolTx = true;
+    C5000speaker_release();
+
     // The set-up may be changed over USB while the symbols are sent
     active = setup;
     activeLen = setupLen;
@@ -97,6 +103,8 @@ void HR_C5000::stopSymbolTx()
 
     for (size_t i = activeLen; i > 0; i--)
         writeCfgRegister(active[i - 1].reg, savedRegs[i - 1]);
+
+    symbolTx = false;
 }
 
 void HR_C5000::writeRam(const uint8_t addr, const uint8_t *data,

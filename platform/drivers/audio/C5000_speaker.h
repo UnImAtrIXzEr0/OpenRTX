@@ -70,6 +70,12 @@ struct C5000speakerStats {
 
 void C5000speaker_getStats(struct C5000speakerStats *stats);
 
+/**
+ * Take the chip away from the stream being played, if any, and put its
+ * registers back. Returns when that is done, the stream goes on in silence.
+ */
+void C5000speaker_release();
+
 #ifdef __cplusplus
 }
 

@@ -68,6 +68,7 @@ static volatile bool active;
 static volatile bool stopping; // Stop requested, end of the stream pending
 static struct C5000speakerStats stats;
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t startMutex = PTHREAD_MUTEX_INITIALIZER; // Taken first
 
 /**
  * Stop the I2S peripheral at the end of a transfer.
@@ -220,6 +221,7 @@ static int i2sStart(struct streamCtx *ctx)
         stats.noClock += 1;
         stream.halt();
         ctx->running = 0;
+        streamCtx = NULL;
         chipStop();
         return -EIO;
     }
@@ -234,7 +236,22 @@ static int i2sStart(struct streamCtx *ctx)
 static bool chipIsFree()
 {
     return enabled && (chip != NULL) && (radio_getStatus() != TX)
+        && (chip->symbolTxActive() == false)
         && (rtx_getStatus()->opMode == OPMODE_M17);
+}
+
+void C5000speaker_release()
+{
+    pthread_mutex_lock(&startMutex);
+
+    if (active) {
+        if (streamCtx->running != 0)
+            stream.halt();
+
+        chipStop();
+    }
+
+    pthread_mutex_unlock(&startMutex);
 }
 
 void C5000speaker_resetSetup()
@@ -298,18 +315,25 @@ static int speaker_start(const uint8_t instance, const void *config,
     if (ctx->running != 0)
         return -EBUSY;
 
-    if (chipIsFree() && (i2sStart(ctx) == 0))
+    pthread_mutex_lock(&startMutex);
+    const bool started = chipIsFree() && (i2sStart(ctx) == 0);
+    if ((started == false) && (ctx == streamCtx))
+        streamCtx = NULL;
+
+    pthread_mutex_unlock(&startMutex);
+    if (started)
         return 0;
 
     return stm32_pwm_audio_driver.start(instance, config, ctx);
 }
 
 /**
- * @return true if a stream is the one on the I2S output.
+ * @return true if a stream was started on the I2S output, also after it has
+ * lost the chip: the PWM driver knows nothing about it then.
  */
 static bool isI2s(const struct streamCtx *ctx)
 {
-    return active && (ctx == streamCtx);
+    return ctx == streamCtx;
 }
 
 static int speaker_data(struct streamCtx *ctx, stream_sample_t **buf)
@@ -337,6 +361,13 @@ static int speaker_sync(struct streamCtx *ctx, uint8_t dirty)
         copyToDma(ctx, filling, ctx->bufSize / 2);
 
     filling = NULL;
+
+    // The chip was taken away or its clock has failed: keep the caller at its
+    // pace, it runs at a high priority and waits for nothing else
+    if ((active == false) && (stopping == false)) {
+        sleepFor(0, (500 * ctx->bufSize) / ctx->sampleRate);
+        return -1;
+    }
 
     // The codec clocks the transfer and may stop: poll for the next half of
     // the buffer and give up after a while
