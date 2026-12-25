@@ -55,6 +55,13 @@ void toneGen_setToneFreq(const float toneFreq);
 void toneGen_setToneLevel(const uint8_t level);
 
 /**
+ * Shift the phase of the CTCSS tone, which goes on without a gap.
+ *
+ * @param degrees: phase shift, 0 to 255.
+ */
+void toneGen_shiftTone(const uint16_t degrees);
+
+/**
  * Activate generation of CTCSS tone.
  */
 void toneGen_toneOn();

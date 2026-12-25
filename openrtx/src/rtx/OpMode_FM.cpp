@@ -206,6 +206,10 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         #ifdef CONFIG_DTMF
         if(sqlOpen)
             readRxDtmf(status);
+        #ifdef CONFIG_DTMF_RX_QUEUE
+        else
+            while(radio_readRxDtmf() != 0) ;    // Not heard: drop them
+        #endif
         #endif
     }
     else if((status->opStatus == OFF) && enterRx)
@@ -354,6 +358,7 @@ void OpMode_FM::readRxDtmf(rtxStatus_t *const status)
         return;
     }
 
+    #ifndef CONFIG_DTMF_RX_QUEUE
     // The decoder flags a digit for as long as the tone lasts (40 ms or
     // more): take it only when two reads in a row agree.
     bool confirmed = (code == dtmfCandCode)
@@ -365,6 +370,10 @@ void OpMode_FM::readRxDtmf(rtxStatus_t *const status)
 
     bool repeat = (code == dtmfLastCode)
                && ((now - dtmfLastTime) < DTMF_REPEAT_MS);
+    #else
+    // The decoder has checked the digit and returns it once per tone
+    const bool repeat = false;
+    #endif
     bool newSeq = (now - dtmfLastTime) >= DTMF_NEW_SEQ_MS;
 
     dtmfLastCode = code;

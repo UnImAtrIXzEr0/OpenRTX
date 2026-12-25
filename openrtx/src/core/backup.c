@@ -597,8 +597,10 @@ static const struct usbSetting usbSettings[] =
 // The entries below have fixed indices, used in the functions that follow:
 // those a radio does not have leave a gap without a key
 #ifdef CONFIG_DTMF
-    [33] = { "fm_preemph",   US_INT, 0,   FM_PREEMPH_OFF },
+    [33] = { "fm_preemph",   US_INT, FM_PREEMPH_FIRST, FM_PREEMPH_OFF },
+#ifndef CONFIG_NO_FM_DEEMPH_SWITCH
     [34] = { "fm_deemph",    US_INT, 0,   1   },
+#endif
 #endif
 #ifdef CONFIG_CTCSS_TAIL
     [35] = { "ctcss_tail",   US_INT, 0,   CTCSS_TAIL_240 },
@@ -612,8 +614,10 @@ static const struct usbSetting usbSettings[] =
 #ifdef CONFIG_M17_TX_EQ
     [38] = { "m17_tx_eq",    US_INT, 0,   1   },
 #endif
-#ifdef CONFIG_RX_TRIM
+#ifdef CONFIG_CTCSS_TAIL
     [39] = { "ctcss_hold",   US_INT, 0,   CTCSS_HOLD_MAX_MS },
+#endif
+#ifdef CONFIG_RX_TRIM
     [40] = { "rx_trim_vhf",  US_INT, -RX_TRIM_MAX_HZ, RX_TRIM_MAX_HZ },
     [41] = { "rx_trim_uhf",  US_INT, -RX_TRIM_MAX_HZ, RX_TRIM_MAX_HZ },
 #endif
@@ -653,6 +657,18 @@ static bool usbSettingAvailable(size_t idx)
         case 8:     // gps
         case 9:     // gps_time
             return state.gpsDetected;
+#ifndef CONFIG_DTMF
+        case 22:    // fm_mic_att_nfm
+        case 23:    // fm_mic_att_fm
+        case 29:    // fm_compressor
+        case 30:    // fm_comp_point
+            return false;
+#endif
+#if !defined(CONFIG_DTMF) || defined(CONFIG_NO_FM_MIC_AGC)
+        case 31:    // fm_mic_agc
+        case 32:    // fm_agc_level
+            return false;
+#endif
         default:
             return true;
     }
@@ -708,8 +724,10 @@ static int usbSettingGet(size_t idx, const struct settings *s)
 #ifdef CONFIG_M17_TX_EQ
         case 38: return s->m17TxEq;
 #endif
-#ifdef CONFIG_RX_TRIM
+#ifdef CONFIG_CTCSS_TAIL
         case 39: return s->ctcssHoldMs;
+#endif
+#ifdef CONFIG_RX_TRIM
         case 40: return s->rxTrimVhf;
         case 41: return s->rxTrimUhf;
 #endif
@@ -773,8 +791,10 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
 #ifdef CONFIG_M17_TX_EQ
         case 38: s->m17TxEq         = v; break;
 #endif
-#ifdef CONFIG_RX_TRIM
+#ifdef CONFIG_CTCSS_TAIL
         case 39: s->ctcssHoldMs     = v; break;
+#endif
+#ifdef CONFIG_RX_TRIM
         case 40: s->rxTrimVhf       = v; break;
         case 41: s->rxTrimUhf       = v; break;
 #endif

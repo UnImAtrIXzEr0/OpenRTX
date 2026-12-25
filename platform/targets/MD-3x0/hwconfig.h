@@ -94,8 +94,40 @@ extern const struct Adc adc1;
 #define CONFIG_MESSAGES
 #define CONFIG_M17_SMS
 
-/* Radio driver cannot detect a received CTCSS tone */
-#define CONFIG_NO_CTCSS_RX
+/*
+ * CTCSS squelch tail elimination. The tone is sent by the tone generator and
+ * detected in software (drivers/audio/fm_tones_MD3x0.h).
+ */
+#define CONFIG_CTCSS_TAIL
+
+/*
+ * DTMF, also turns on the FM audio settings. Their place in the stored settings
+ * is the end, as they came later than on other radios. The software decoder
+ * returns each digit once.
+ */
+#define CONFIG_DTMF
+#define CONFIG_DTMF_SETTINGS_LAST
+#define CONFIG_DTMF_RX_QUEUE
+
+/* FM audio settings without a counterpart in the hardware */
+#define CONFIG_FM_PREEMPH_ONE_STAGE
+#define CONFIG_NO_FM_MIC_AGC
+#define CONFIG_NO_FM_DEEMPH_SWITCH
+
+/* Temperature sensor of the MCU, for the test page */
+#define CONFIG_MCU_TEMP
+
+/*
+ * Channels, M17 stations, messages and the Last Heard log stored by the radio
+ * itself, at the same place of the external flash as on the MD-UV3x0.
+ */
+#define CONFIG_DEVMEM
+#define CONFIG_DEVMEM_ADDR 0xFA0000
+#define CONFIG_MESSAGES_STORE_ADDR (CONFIG_DEVMEM_ADDR + 0x5000)
+#define CONFIG_MESSAGES_STORE_SIZE 0x2000
+#define CONFIG_MESSAGES_STORE_ADDR_B (CONFIG_DEVMEM_ADDR + 0x7000)
+#define CONFIG_MSG_TEMPLATES_ADDR (CONFIG_DEVMEM_ADDR + 0x4000)
+#define CONFIG_LASTHEARD_ADDR (CONFIG_DEVMEM_ADDR + 0xA000)
 
 /* USB commands of a host tool: identification, settings, status, backup */
 #define CONFIG_EFLASH_BACKUP
@@ -123,12 +155,6 @@ extern const struct Adc adc1;
 
 /* A USB bus reset ends the test mode (drivers/usb_vcom.h) */
 #define CONFIG_USB_BUS_EVENTS
-
-/*
- * Bench only, not for a release: record two ADC inputs and look into the
- * HR_C5000 ("ORTX-PROBE" over USB, drivers/baseband/c5000_probe.h).
- */
-#define CONFIG_C5000_PROBE
 
 /*
  * M17 transmission through the HR_C5000's own modem and microphone codec, which

@@ -13,6 +13,7 @@
 #include "drivers/audio/stm32_adc.h"
 #include "rx_pair_MD3x0.h"
 #include "hwconfig.h"
+#include "core/state.h"
 
 static constexpr uint32_t CH_PC3 = 13;
 static constexpr uint32_t CH_PA2 = 2;
@@ -121,6 +122,10 @@ static int pair_start(const uint8_t instance, const void *config,
     if (pairs == nullptr)
         return -ENOMEM;
 
+    // Analog M17 paths selected: a radio with the hardware modification, whose
+    // PC3 carries the unfiltered baseband
+    enabled = settings_m17Chip(&state.settings);
+
     std::fill(&delay[0][0], &delay[0][0] + (4 * RX_PAIR_TAPS), 0.0f);
     delayPos = 0;
 
@@ -192,6 +197,58 @@ static void pair_terminate(struct streamCtx *ctx)
 
     // The microphone uses the same ADC, with a single input. The buffer is
     // given back too: transmission needs the memory.
+    if (pairCtx.running == 0) {
+        scanPair(false);
+        pairs.reset();
+    }
+}
+
+const int16_t *rxPair_startRaw(const size_t frames, const uint32_t sampleRate)
+{
+    // ADC2 converts for the microphone, or its last stream is still stopping
+    if ((pairCtx.running != 0) || ((DMA2_Stream2->CR & DMA_SxCR_EN) != 0))
+        return NULL;
+
+    pairs.reset(new (std::nothrow) stream_sample_t[2 * frames]);
+    if (pairs == nullptr)
+        return NULL;
+
+    std::fill(&pairs[0], &pairs[2 * frames], MID_SCALE);
+
+    gpio_setMode(GPIOA, 2, ANALOG);
+    scanPair(true);
+
+    pairCtx.buffer = pairs.get();
+    pairCtx.bufSize = 2 * frames;
+    pairCtx.bufMode = BUF_CIRC_DOUBLE;
+    pairCtx.sampleRate = sampleRate;
+
+    const auto *channels = reinterpret_cast<const void *>(CH_PC3
+                                                          | (CH_PA2 << 5));
+    if (stm32_adc_audio_driver.start(STM32_ADC_ADC2, channels, &pairCtx) < 0) {
+        pairCtx.running = 0;
+        scanPair(false);
+        pairs.reset();
+        return NULL;
+    }
+
+    return pairs.get();
+}
+
+size_t rxPair_rawPos()
+{
+    const size_t left = DMA2_Stream2->NDTR;
+    return ((pairCtx.bufSize - left) / 2) % (pairCtx.bufSize / 2);
+}
+
+void rxPair_stopRaw()
+{
+    stm32_adc_audio_driver.terminate(&pairCtx);
+
+    // As in pair_terminate()
+    for (uint32_t i = 0; (pairCtx.running != 0) && (i < 100000); i++)
+        __NOP();
+
     if (pairCtx.running == 0) {
         scanPair(false);
         pairs.reset();

@@ -166,6 +166,13 @@ void toneGen_setToneLevel(const uint8_t level)
     toneLevel = level;
 }
 
+void toneGen_shiftTone(const uint16_t degrees)
+{
+    // The interrupt advances the same index
+    FastInterruptDisableLock dLock;
+    toneTableIndex += (((uint32_t) degrees) << 24)/360;
+}
+
 void toneGen_toneOn()
 {
     TIM3->CCER |= TIM_CCER_CC2E;

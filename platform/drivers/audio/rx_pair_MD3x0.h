@@ -44,6 +44,27 @@ bool rxPair_setTap(const size_t index, const float value);
  */
 void rxPair_enable(const bool enable);
 
+/**
+ * Sample both inputs without the filter into a ring in the background, for
+ * the tone decoders in FM. Fails while the filtered stream or the microphone
+ * uses the ADC.
+ *
+ * @param frames: length of the ring, in pairs of samples.
+ * @param sampleRate: sample rate, Hz.
+ * @return the ring, PC3 and PA2 in turn, or NULL in case of failure.
+ */
+const int16_t *rxPair_startRaw(const size_t frames, const uint32_t sampleRate);
+
+/**
+ * @return index of the pair being written.
+ */
+size_t rxPair_rawPos();
+
+/**
+ * Stop the sampling started by rxPair_startRaw() and free the ring.
+ */
+void rxPair_stopRaw();
+
 #ifdef __cplusplus
 }
 #endif
