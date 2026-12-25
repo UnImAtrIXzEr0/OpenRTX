@@ -185,7 +185,7 @@ the tests it was caused by bit errors of the modem firmware, not by the radio.
 | Signal meter up to 11 dB wrong, and S-units on the HF scale (about 20 dB low on 2 m and 70 cm) | Calibrated for each band, VHF/UHF scale | ✅ |
 | Battery showed about 50 % with only 15 to 20 % left, and dropped at every PTT press | Measured curve, value held while transmitting | ✅ |
 | Holding the green key counted twice: it could clear the callsign or confirm *Default Settings* | A long press counts once | ✅ |
-| A key in the quick menu (MONI + number) could act twice | Acts once | 🔧 |
+| A key in the macro menu (macro key + number) could act twice | Acts once | 🔧 |
 | Channel selection stopped at DMR channels, which OpenRTX cannot use | Only FM and M17 channels are listed | ✅ |
 | *Backup & Restore* did nothing on this radio | Works over USB with qRTX | ✅ |
 
