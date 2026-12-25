@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Demo scenes for the OpenRTX DB2OE edition (MD-UV380/RT3S), recorded in
+"""Demo scenes for the OpenRTX DB2OE edition (RT3S, MD-380), recorded in
 the emulator with simulated M17 traffic. Own station DB2OE, relay DB0WIZ,
 other callsigns are invented."""
 import json, os, shutil, sys, time
@@ -276,14 +276,14 @@ def s09_settings(e, c):
 
 
 def s10_info(e, c):
-    e.label('Info: firmware build and time, frequency bands')
+    e.label('Info: firmware version, source commit, build time, frequency bands')
     open_menu(e, 'Info')
     time.sleep(1)
     for _ in range(6):
         keys(e, 'DOWN', gap=0.6)
     time.sleep(0.5)
     e.label('About, the last entry: DB2OE Edition and the OpenRTX authors')
-    keys(e, 'DOWN', 'DOWN')
+    keys(e, 'DOWN', 'DOWN', 'DOWN')
     keys(e, 'ENTER')
     time.sleep(3)
     keys(e, 'ESC', 'ESC')
