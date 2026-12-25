@@ -94,7 +94,8 @@ void eflash_restore();
  */
 void eflash_pollUsbCommand();
 
-#if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_DM1701)
+#if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_MD3x0) \
+    || defined(PLATFORM_DM1701)
 #define BOOTLOADER_ENTRY 1
 
 /**

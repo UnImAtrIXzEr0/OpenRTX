@@ -529,7 +529,16 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
             return false;
 
 #ifdef CONFIG_AUDIO_MENU
+#ifdef CONFIG_NO_FM_DEEMPH_SWITCH
+        case SETTINGS_AUDIO:        // Nothing for FM in the speaker list
+            return (item == AU_SPEAKER) && fm;
+#endif
+
         case SETTINGS_AUDIO_MIC:
+#ifdef CONFIG_NO_FM_MIC_AGC
+            if((item == AM_AGC) || (item == AM_AGC_LEVEL))
+                return true;
+#endif
             switch(item)
             {
 #ifdef CONFIG_M17
@@ -554,6 +563,10 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
             }
 
         case SETTINGS_AUDIO_SPK:
+#ifdef CONFIG_NO_FM_DEEMPH_SWITCH
+            if(item == AS_DEEMPH)
+                return true;
+#endif
             switch(item)
             {
 #ifdef CONFIG_M17
@@ -1806,7 +1819,11 @@ int _ui_getAudioMicValueName(char *buf, uint8_t max_len, uint8_t index)
             break;
         case AM_PREEMPH:
         {
+#ifdef CONFIG_FM_PREEMPH_ONE_STAGE
+            static const char *preEmph[] = {"ON", "ON", "OFF"};
+#else
             static const char *preEmph[] = {"double", "single", "OFF"};
+#endif
             uint8_t val = st->fmPreEmph;
             sniprintf(buf, max_len, "%s", (val < 3) ? preEmph[val] : "?");
             break;

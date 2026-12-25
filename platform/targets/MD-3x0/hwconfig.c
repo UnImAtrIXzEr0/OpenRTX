@@ -48,9 +48,15 @@ const struct spiConfig spiC5000Cfg =
 static pthread_mutex_t nvm_mutex;
 static pthread_mutex_t adc1Mutex;
 
+/*
+ * PLL and HR_C5000 share the data line, and the HR_C5000 is also accessed from
+ * the main thread (CONFIG_C5000_PROBE): one mutex for both devices.
+ */
+static pthread_mutex_t rfSpiMutex;
+
 SPI_STM32_DEVICE_DEFINE(nvm_spi, SPI1, &nvm_mutex)
-SPI_BITBANG_DEVICE_DEFINE(pll_spi, spiPllCfg, NULL)
-SPI_BITBANG_DEVICE_DEFINE(c5000_spi, spiC5000Cfg, NULL)
+SPI_BITBANG_DEVICE_DEFINE(pll_spi, spiPllCfg, &rfSpiMutex)
+SPI_BITBANG_DEVICE_DEFINE(c5000_spi, spiC5000Cfg, &rfSpiMutex)
 ADC_STM32_DEVICE_DEFINE(adc1, ADC1, &adc1Mutex, ADC_COUNTS_TO_UV(3300000, 12))
 
 const struct sky73210 pll =

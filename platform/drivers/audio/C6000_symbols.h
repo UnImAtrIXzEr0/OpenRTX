@@ -7,7 +7,11 @@
 #ifndef C6000_SYMBOLS_H
 #define C6000_SYMBOLS_H
 
+#ifdef PLATFORM_MD3x0
+#include "drivers/baseband/HR_C5000.h"
+#else
 #include "drivers/baseband/HR_C6000.h"
+#endif
 #include "interfaces/audio.h"
 
 /**
@@ -24,12 +28,18 @@
  * Circular double buffer mode only.
  */
 
+#ifdef PLATFORM_MD3x0
+using SymbolModem = HR_C5000;
+#else
+using SymbolModem = HR_C6000;
+#endif
+
 /**
  * Initialise the driver.
  *
- * @param device: the HR_C6000 that modulates the symbols.
+ * @param device: the baseband chip that modulates the symbols.
  */
-void C6000symbols_init(HR_C6000 *device);
+void C6000symbols_init(SymbolModem *device);
 
 /**
  * Count one HR_C6000 timeslot interrupt: call from its interrupt handler.

@@ -26,12 +26,13 @@ uint8_t spiBitbang_sendRecv(const void *priv, uint8_t data)
         else
             gpio_clearPin(cfg->mosi.port, cfg->mosi.pin);
 
-        // Sample data input
+        delayUs(cfg->clkPeriod);
+
+        // Sample data input, once it had time to settle: with CPHA the device
+        // changes it at the clock edge above
         data     <<= 1;
         incoming <<= 1;
         incoming |= gpio_readPin(cfg->miso.port, cfg->miso.pin);
-
-        delayUs(cfg->clkPeriod);
 
         // Clock active edge
         if((cfg->flags & SPI_FLAG_CPHA) != 0)

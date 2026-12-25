@@ -8,6 +8,7 @@
 #include "core/audio_codec.h"
 #include <pthread.h>
 #include "core/threads.h"
+#include "core/state.h"
 // codec2 system library has a weird include prefix
 #if defined(PLATFORM_LINUX)
 #include <codec2/codec2.h>
@@ -23,6 +24,9 @@
 #include "core/utils.h"
 #include "hwconfig.h"
 #include "core/usb_test.h"
+#ifdef CONFIG_C5000_SPEAKER
+#include "drivers/audio/C5000_speaker.h"
+#endif
 
 #define BUF_SIZE 4
 #define CODEC2_FRAME_SAMPLES 160 /* Samples per codec2 3200-mode frame */
@@ -428,6 +432,24 @@ exit:
     return NULL;
 }
 
+#ifdef CONFIG_SW_VOLUME
+/**
+ * Apply the volume knob to a block of decoded audio. The gain follows the square
+ * of the position, half way being -12dB, and slides to a new value over the
+ * block, so that turning the knob makes no steps.
+ */
+static void applyVolume(stream_sample_t *audio, float *gain)
+{
+    const float pos = (float)state.volume / 255.0f;
+    const float step = ((pos * pos) - *gain) / CODEC2_FRAME_SAMPLES;
+
+    for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++) {
+        *gain += step;
+        audio[i] = (stream_sample_t)lrintf((float)audio[i] * *gain);
+    }
+}
+#endif
+
 static void *decodeFunc(void *arg)
 {
     streamId oStream;
@@ -471,6 +493,9 @@ static void *decodeFunc(void *arg)
 
     bool gap = false;
     bool hadData = false;
+#ifdef CONFIG_SW_VOLUME
+    float volume = 0.0f;
+#endif
 
     while (reqStop == false) {
         // Invalid path, quit
@@ -522,14 +547,36 @@ static void *decodeFunc(void *arg)
                 }
 
                 const float gain = (float)decodeGain * rxGain;
+#ifdef CONFIG_SW_VOLUME
+                float outGain = 1.0f;
+#ifdef CONFIG_C5000_SPEAKER
+                if (C5000speaker_active())
+                    outGain = 1.0f / C5000_SPEAKER_LEVEL_DIV;
+#endif
+#endif
                 for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++) {
                     float smp = dsp_eqProcess(&eq, (float)audioBuf[i]);
+#ifdef CONFIG_SW_VOLUME
+                    // The weak output needs more gain than speech peaks allow
+                    bool limited;
+                    smp = dsp_softLimit(smp * gain, &limited);
+                    audioBuf[i] = (stream_sample_t)(smp * outGain);
+#else
                     audioBuf[i] = dsp_saturate(smp * gain);
+#endif
                 }
             } else if (decodeGain > 1) {
                 for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++)
                     audioBuf[i] = s16_mulSat(audioBuf[i], decodeGain);
             }
+
+#ifdef CONFIG_SW_VOLUME
+#ifdef CONFIG_C5000_SPEAKER
+            // This output passes the volume knob itself
+            if (C5000speaker_active() == false)
+#endif
+                applyVolume(audioBuf, &volume);
+#endif
 
         } else {
             memset(audioBuf, 0x00, CODEC2_FRAME_SAMPLES * sizeof(int16_t));

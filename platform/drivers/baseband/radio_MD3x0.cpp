@@ -12,7 +12,17 @@
 #include "drivers/SPI/spi_bitbang.h"
 #include "drivers/ADC/adc_stm32.h"
 #include "hwconfig.h"
+#include "c5000_probe.h"
+#ifdef CONFIG_M17_CHIP_MODEM
+#include "drivers/audio/C6000_symbols.h"
+#include "drivers/audio/C6000_modem.h"
+#include "drivers/audio/C5000_speaker.h"
+#endif
+#include "drivers/audio/fm_tones_MD3x0.h"
+#include "core/usb_test.h"
 #include <algorithm>
+#include "core/state.h"
+#include "core/test_signal.h"
 #include "core/utils.h"
 #include "drivers/baseband/HR_C5000.h"
 #include "drivers/baseband/SKY72310.h"
@@ -28,20 +38,51 @@ static uint8_t txpwr_lo  = 0;                   // APC voltage for TX output pow
 static uint8_t txpwr_hi  = 0;                   // APC voltage for TX output power control, high power
 
 static enum opstatus radioStatus;               // Current operating status
+static bool    lineTone  = false;               // Tones to the line input of the HR_C5000 on
+
+// Configuration the transmitter was started with: a change of the tones alone
+// needs no new start
+static struct
+{
+    freq_t   frequency;
+    uint32_t power;
+    uint16_t txTone;
+    uint8_t  opMode;
+    uint8_t  bandwidth;
+    bool     txToneEn;
+}
+txStarted;
 
 static HR_C5000 C5000((const struct spiDevice *) &c5000_spi, { DMR_CS });
 
 /*
  * Parameters for RSSI voltage (mV) to input power (dBm) conversion.
- * Gain is constant, while offset values are aligned to calibration frequency
- * test points.
- * Thanks to Wojciech SP5WWP for the measurements!
+ * Gain is from the measurements of Wojciech SP5WWP. The offset is measured on a
+ * UHF MD-380 from 400 to 480MHz, where a single value fits within +/-1.2dB
+ * between -125dBm and -75dBm; above, the voltage no longer rises. The VHF model
+ * has the first of the values measured by SP5WWP, as before.
  */
-const float rssi_gain = 22.0f;
-const float rssi_offset[] = {3277.618f, 3654.755f, 3808.191f,
-                             3811.318f, 3804.936f, 3806.591f,
-                             3723.882f, 3621.373f, 3559.782f};
+static const float rssi_gain       = 22.0f;
+static const float rssi_offset_uhf = 3805.0f;
+static const float rssi_offset_vhf = 3277.618f;
 
+
+/**
+ * Set the control voltage of the 16.8MHz reference oscillator, with the
+ * scaling of the TYT firmware.
+ */
+static void setReference()
+{
+    int32_t bias = (calData.freqAdjustMid * 4) + 0x600;
+    #ifdef CONFIG_REF_TRIM
+    bias += state.settings.refTrim;
+    #endif
+    #ifdef CONFIG_C5000_PROBE
+    bias += c5000Probe_refOffset();
+    #endif
+
+    DAC->DHR12R2 = std::max< int32_t >(0, std::min< int32_t >(bias, 4095));
+}
 
 void _setBandwidth(const enum bandwidth bw)
 {
@@ -123,11 +164,18 @@ void radio_init(const rtxStatus_t *rtxState)
     gpio_setPin(PLL_PWR);
     SKY73210_init(&pll, 31);
     C5000.init();
+    #ifdef CONFIG_M17_CHIP_MODEM
+    C6000symbols_init(&C5000);
+    C5000speaker_init(&C5000);
+    #ifdef CONFIG_C5000_PROBE
+    c5000Probe_init(&C5000);
+    #endif
+    #endif
 
     /*
      * Modulation bias settings, as per TYT firmware.
      */
-    DAC->DHR12R2 = (calData.freqAdjustMid)*4 + 0x600;
+    setReference();
     C5000.setModOffset(calData.freqAdjustMid);
 }
 
@@ -150,6 +198,11 @@ void radio_terminate()
 
 void radio_setOpmode(const enum opmode mode)
 {
+    // Speech or a voice prompt may still be playing through the chip
+    #ifdef CONFIG_C5000_SPEAKER
+    C5000speaker_release();
+    #endif
+
     switch(mode)
     {
         case OPMODE_FM:
@@ -181,7 +234,50 @@ void radio_setOpmode(const enum opmode mode)
 
 bool radio_checkRxDigitalSquelch()
 {
-    return false;
+    if(radioStatus != RX)
+        return false;
+
+    fmTones_update();
+    return fmTones_ctcssDetected();
+}
+
+char radio_readRxDtmf()
+{
+    if(radioStatus != RX)
+        return 0;
+
+    fmTones_update();
+    return fmTones_readDtmf();
+}
+
+void radio_startTxTail(const uint8_t shift)
+{
+    if((radioStatus != TX) || (config->txToneEn == 0))
+        return;
+
+    // 1 to 3 for 120, 180 and 240 degrees, see enum ctcssTail
+    toneGen_shiftTone(60 * (shift + 1));
+}
+
+uint8_t radio_checkRxTail()
+{
+    return (radioStatus == RX) ? fmTones_ctcssTail() : 0;
+}
+
+void radio_rearmRxTail()
+{
+    fmTones_rearmTail();
+}
+
+uint16_t radio_rxTailFlags()
+{
+    // No chip flags here: the level of the tone in ADC steps in the upper byte
+    // and its share of the sub-audio band, in percent, in the lower one
+    uint16_t amplitude;
+    uint8_t  percent;
+    fmTones_ctcssLevel(&amplitude, &percent);
+
+    return (std::min< uint16_t >(amplitude, 255) << 8) | percent;
 }
 
 void radio_enableAfOutput()
@@ -197,6 +293,7 @@ void radio_disableAfOutput()
 
 void radio_enableRx()
 {
+    setReference();
     gpio_clearPin(TX_STG_EN);          // Disable TX PA
 
     gpio_clearPin(RF_APC_SW);          // APC/TV used for RX filter tuning
@@ -219,13 +316,149 @@ void radio_enableRx()
 
     gpio_setPin(RX_STG_EN);            // Enable RX LNA
     radioStatus = RX;
+
+    // CTCSS and DTMF decoders. M17 needs the ADC for its baseband
+    if(config->opMode == OPMODE_FM)
+        fmTones_start(config->rxFrequency, config->rxToneEn ? config->rxTone : 0);
+    else
+        fmTones_stop();
+}
+
+/**
+ * Stop the tones to the line input of the HR_C5000.
+ */
+static void stopLineTone()
+{
+    if(lineTone == false)
+        return;
+
+    lineTone = false;
+    toneGen_beepOff();
+    gpio_setMode(BEEP_OUT, INPUT);
+}
+
+/**
+ * FM microphone gain of the HR_C5000 for the settings "Gain NFM" and "Gain FM"
+ * (0 to -15 dB). Their defaults, -9 and -6 dB, stand for the +3 dB of the TYT
+ * firmware on both bandwidths. The chip has steps of 1.5 dB.
+ */
+static int8_t fmMicGain()
+{
+    if(config->bandwidth == BW_25)
+        return 9 - state.settings.fmMicAttFm;
+
+    return 12 - state.settings.fmMicAttNfm;
+}
+
+/**
+ * Select what modulates an FM transmission: the microphone or, through the line
+ * input, one or two tones from the tone generator. Can be called while
+ * transmitting, the carrier is not interrupted.
+ *
+ * The modulation factor of 0x1E gives a full scale tone 3.3kHz of deviation
+ * (measured at 1750Hz), half of it is meant for 12.5kHz channels. Test signals
+ * have the factor of the microphone instead, to see how far the limiter lets
+ * the deviation go. Of two tones each has half of the amplitude.
+ *
+ * @return the audio source, for HR_C5000::startAnalogTx().
+ */
+static TxAudioSource setupTxAudio()
+{
+    const bool narrow = (config->bandwidth == BW_12_5);
+    const uint8_t micFactor = narrow ? 0x1E : 0x3C;
+    uint8_t factor = narrow ? 0x0F : 0x1E;
+    float   tone1  = 0.0f;
+    float   tone2  = 0.0f;
+    bool    lineIn = true;
+
+    if(testSignalIsFm(config->testSignal))
+    {
+        factor = micFactor;
+        if(config->testSignal == TEST_FM_1K)
+        {
+            tone1 = 1000.0f;
+        }
+        else if(config->testSignal == TEST_FM_2TONE)
+        {
+            tone1 = 700.0f;
+            tone2 = 1900.0f;
+        }
+        else
+        {
+            factor = 0;     // Carrier only
+        }
+    }
+    else if(config->dtmfLow != 0)
+    {
+        tone1 = config->dtmfLow;
+        tone2 = config->dtmfHigh;
+    }
+    else if(config->toneEn)
+    {
+        tone1 = 1750.0f;
+    }
+    else
+    {
+        factor = micFactor;
+        lineIn = false;
+    }
+
+    C5000.setModFactor(factor);
+
+    #ifdef CONFIG_USB_TEST
+    // Test bench: another value for the FM limiter
+    int32_t  trimHz;
+    uint16_t regAddr[8];
+    uint16_t regVal[8];
+    uint8_t  regCount;
+    usbTest_rxTweaks(&trimHz, regAddr, regVal, &regCount);
+    for(uint8_t i = 0; i < regCount; i++)
+        C5000.writeCfgRegister(regAddr[i], regVal[i]);
+    #endif
+
+    C5000.setInputGain(lineIn ? 3 : fmMicGain());
+
+    if(tone1 > 0.0f)
+    {
+        gpio_setMode(BEEP_OUT, ALTERNATE | ALTERNATE_FUNC(2));
+        toneGen_setSecondBeep(tone2);
+        toneGen_beepOn(tone1, 255, 0);
+        lineTone = true;
+    }
+    else
+    {
+        stopLineTone();
+    }
+
+    return lineIn ? TxAudioSource::LINE_IN : TxAudioSource::MIC;
+}
+
+/**
+ * @return true if the configuration differs from the one the transmission was
+ * started with in more than the tone burst, DTMF and test signal.
+ */
+static bool txConfigChanged()
+{
+    return (txStarted.frequency != config->txFrequency)
+        || (txStarted.power     != config->txPower)
+        || (txStarted.txTone    != config->txTone)
+        || (txStarted.opMode    != config->opMode)
+        || (txStarted.bandwidth != config->bandwidth)
+        || (txStarted.txToneEn  != config->txToneEn);
 }
 
 void radio_enableTx()
 {
     if(config->txDisable == 1) return;
 
+    #ifdef CONFIG_C5000_PROBE
+    // Chip registers were changed for a measurement: no transmission
+    if(c5000Probe_txLocked()) return;
+    #endif
+
+    setReference();
     gpio_clearPin(RX_STG_EN);   // Disable RX LNA
+    fmTones_stop();
 
     gpio_setPin(RF_APC_SW);     // APC/TV in power control mode
     gpio_clearPin(VCOVCC_SW);   // Enable TX VCO
@@ -241,31 +474,55 @@ void radio_enableTx()
     float pwrHi  = static_cast< float >(txpwr_hi);
     float pwrLo  = static_cast< float >(txpwr_lo);
     float apc    = pwrLo + (pwrHi - pwrLo)/4.0f*(power - 1.0f);
-    DAC->DHR12L1 = static_cast< uint8_t >(apc) * 0xFF;
+    uint16_t dacVal = static_cast< uint8_t >(apc) * 0xFF;
+
+    #ifdef CONFIG_USB_TEST
+    // Test bench: raw 12 bit DAC value, never above the 1W point
+    int8_t  testDrive;
+    int16_t testApc;
+    int16_t testDac;
+    usbTest_paRaw(&testDrive, &testApc, &testDac);
+    if(testDac >= 0)
+    {
+        const uint16_t maxDac = txpwr_lo * 0xFF;
+        dacVal = std::min(static_cast< uint16_t >(testDac << 4), maxDac);
+    }
+    #endif
+
+    DAC->DHR12L1 = dacVal;
 
     switch(config->opMode)
     {
         case OPMODE_FM:
         {
-            TxAudioSource source = TxAudioSource::MIC;
             FmConfig cfg = (config->bandwidth == BW_12_5) ? FmConfig::BW_12p5kHz
                                                           : FmConfig::BW_25kHz;
+            // The only pre-emphasis of this radio
+            if(state.settings.fmPreEmph != FM_PREEMPH_OFF)
+                cfg = cfg | FmConfig::PREEMPH_EN;
 
-            // Setup 1750Hz tone, if enabled
-            if(config->toneEn)
+            if(state.settings.fmCompressor)
             {
-                source = TxAudioSource::LINE_IN;    // HR_C5000 audio input is tone generator
-                C5000.setModFactor(0x1E);           // Set correct modulation factor
-                gpio_setMode(BEEP_OUT, ALTERNATE | ALTERNATE_FUNC(2));
-                toneGen_beepOn(1750.0f, 255, 0);    // Enable 1750Hz tone, always on
+                C5000.writeCfgRegister(0x2D, state.settings.fmCompPoint);
+                cfg = cfg | FmConfig::COMP_EN;
             }
 
-            C5000.startAnalogTx(source, cfg | FmConfig::PREEMPH_EN);
+            // A key beep still sounding would keep on running
+            toneGen_beepOff();
+            C5000.startAnalogTx(setupTxAudio(), cfg);
         }
             break;
 
         case OPMODE_M17:
-            C5000.startAnalogTx(TxAudioSource::LINE_IN, FmConfig::BW_25kHz);
+            // Baseband from the PWM, unless the chip's own modem sends M17,
+            // which takes the chip from a voice prompt itself
+            if(config->m17Chip == false)
+            {
+                #ifdef CONFIG_C5000_SPEAKER
+                C5000speaker_release();
+                #endif
+                C5000.startAnalogTx(TxAudioSource::LINE_IN, FmConfig::BW_25kHz);
+            }
             break;
 
         default:
@@ -276,8 +533,19 @@ void radio_enableTx()
 
     if(config->txToneEn == 1)
     {
+        // Full scale gives 2.2kHz of deviation, 75 gives 640Hz (measured on a
+        // UHF MD-380 at 435MHz). The modulation factor does not act on it, so
+        // 12.5kHz channels need a lower level.
+        toneGen_setToneLevel((config->bandwidth == BW_12_5) ? 40 : 75);
         toneGen_toneOn();       // Enable CTSS
     }
+
+    txStarted.frequency = config->txFrequency;
+    txStarted.power     = config->txPower;
+    txStarted.txTone    = config->txTone;
+    txStarted.opMode    = config->opMode;
+    txStarted.bandwidth = config->bandwidth;
+    txStarted.txToneEn  = config->txToneEn;
 
     radioStatus = TX;
 }
@@ -289,13 +557,10 @@ void radio_disableRtx()
         C5000.stopAnalogTx();   // Stop HR_C5000 tx
         toneGen_toneOff();      // Stop CTCSS tone
 
-        // Stop 1750Hz tone
-        if(config->toneEn)
-        {
-            toneGen_beepOff();
-            gpio_setMode(BEEP_OUT, INPUT);
-        }
+        stopLineTone();
     }
+
+    fmTones_stop();
 
     gpio_clearPin(TX_STG_EN);   // Disable TX PA
     gpio_clearPin(RX_STG_EN);   // Disable RX LNA
@@ -330,10 +595,25 @@ void radio_updateConfiguration()
     uint8_t I = interpCalParameter(config->txFrequency, calData.txFreq, Ical, 9);
     uint8_t Q = interpCalParameter(config->txFrequency, calData.txFreq, Qcal, 9);
 
+    #ifdef CONFIG_M17_CHIP_MODEM
+    // The chip's modem sends M17 symbols as DMR ones: scale the DMR
+    // calibration from DMR's outer deviation (1944 Hz) to M17's (2400 Hz)
+    const bool chip = (config->opMode == OPMODE_M17) && config->m17Chip;
+    if(chip)
+    {
+        const uint32_t dev = usbTest_m17ChipDev();
+        I = std::min< uint32_t >((I * dev + 500) / 1000, UINT8_MAX);
+        Q = std::min< uint32_t >((Q * dev + 500) / 1000, UINT8_MAX);
+    }
+    C6000modem_useChipMic(chip && config->m17ChipMic);
+    #endif
+
     C5000.setModAmplitude(I, Q);
 
-    // Set bandwidth, only for analog FM mode
-    if(config->opMode == OPMODE_FM)
+    // Set bandwidth, only for analog FM mode. It writes the modulation factor
+    // of the microphone: not while a tone is being sent
+    if((config->opMode == OPMODE_FM)
+       && ((radioStatus != TX) || txConfigChanged()))
     {
         enum bandwidth bw = static_cast< enum bandwidth >(config->bandwidth);
         _setBandwidth(bw);
@@ -350,7 +630,20 @@ void radio_updateConfiguration()
      * to do and avoids code duplication.
      */
     if(radioStatus == RX) radio_enableRx();
-    if(radioStatus == TX) radio_enableTx();
+
+    if(radioStatus == TX)
+    {
+        if(txConfigChanged())
+        {
+            radio_enableTx();
+        }
+        else if(config->opMode == OPMODE_FM)
+        {
+            // Audio input of the HR_C5000 as in startAnalogTx()
+            const bool mic = (setupTxAudio() == TxAudioSource::MIC);
+            C5000.writeCfgRegister(0x0E, mic ? 0x44 : 0x42);
+        }
+    }
 }
 
 rssi_t radio_getRssi()
@@ -359,18 +652,12 @@ rssi_t radio_getRssi()
      * On MD3x0 devices, RSSI value is get by reading the analog RSSI output
      * from second IF stage (GT3136 IC).
      * The corresponding power value is obtained through the linear correlation
-     * existing between measured voltage in mV and power in dBm. While gain is
-     * constant, offset depends from the rx frequency.
+     * existing between measured voltage in mV and power in dBm.
      */
 
-    freq_t rxFreq = config->rxFrequency;
-    uint32_t offset_index = (rxFreq - 400035000)/10000000;
-
-    if(rxFreq < 401035000) offset_index = 0;
-    if(rxFreq > 479995000) offset_index = 8;
-
     float rssi_mv  = ((float) adc_getVoltage(&adc1, ADC_RSSI_CH)) / 1000.0f;
-    float rssi_dbm = (rssi_mv - rssi_offset[offset_index]) / rssi_gain;
+    float offset   = isVhfBand ? rssi_offset_vhf : rssi_offset_uhf;
+    float rssi_dbm = (rssi_mv - offset) / rssi_gain;
     return static_cast< rssi_t >(rssi_dbm);
 }
 
