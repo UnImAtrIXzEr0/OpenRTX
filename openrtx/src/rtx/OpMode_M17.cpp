@@ -744,6 +744,7 @@ void OpMode_M17::txState(rtxStatus_t *const status)
             lsf.setDestination(dst);
 
         streamType_t type;
+        type.value = 0; // Unused and reserved bits shall be zero
         type.fields.dataMode = DATAMODE_STREAM; // Stream
         type.fields.dataType = DATATYPE_VOICE;  // Voice data
         type.fields.CAN = status->m17_can;      // Channel access number
@@ -995,6 +996,7 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
             lsf.setDestination(dst);
 
         streamType_t type;
+        type.value = 0; // Unused and reserved bits shall be zero
         type.fields.dataMode = DATAMODE_PACKET;
         // The Data Type field is reserved in Packet Mode
         type.fields.dataType = 0;

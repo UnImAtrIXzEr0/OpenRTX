@@ -538,13 +538,16 @@ TEST_CASE("Only Codec 2 3200 voice streams are played as voice", "[m17][lsf]")
     lsf.setType(type);
     REQUIRE(lsf.isVoiceStream() == false);
 
-    // Spec version 3 TYPE (draft): payload in the four top bits, 0x2 voice.
-    // Its other bits must not be read as a version 2 data type.
-    type.value = 0x2000 | 0x0005;
-    lsf.setType(type);
-    REQUIRE(lsf.isVoiceStream());
+    // The reserved bits are ignored: the values are those M17Gateway was seen
+    // to send with its voice announcements
+    for (uint16_t value : { 0xE005, 0x7805, 0x1005, 0xF805 }) {
+        type.value = value;
+        lsf.setType(type);
+        REQUIRE(lsf.isVoiceStream());
+    }
 
-    type.value = 0x1000 | 0x0004;
+    // Nor do they turn a data stream into voice
+    type.value = 0x2000 | 0x0003;
     lsf.setType(type);
     REQUIRE(lsf.isVoiceStream() == false);
 }
