@@ -226,7 +226,7 @@ multimeter.
 | Feature | Status | Evidence |
 | --- | --- | --- |
 | TX audio chain: exact mic sample rate, decimation filters, PWM/DAC buffer sync | ✅ | IQ recordings 13-14 Dec: own TX decoded without errors (406/406 frames), M17 cal deviation 3.22-3.37 kHz (spec 3394 Hz ±5 %), symbol rate 4799.97 Bd |
-| M17 mic gain (6-42 dB, default 36 on the MD-UV3x0) with soft limiter, and mic filter | ✅ | 21 Dec, one voice, RT3S by cable into a USRP B210: 36 dB is about 4 dB louder than 30 dB, no clipping; 22 Dec (test74): four voice transmissions without clipping. Gains above 36 dB not tested |
+| M17 mic gain (6-42 dB, default 30 on the MD-UV3x0, MD-3x0 and DM-1701) with soft limiter, and mic filter | ✅ | 21 Dec, one voice, RT3S by cable into a USRP B210: 36 dB is about 4 dB louder than 30 dB, no clipping; 22 Dec (test74): four voice transmissions without clipping. Gains above 36 dB not tested |
 | Transmit equalizer for the analog path (`m17_tx_eq`, on by default) | ✅ | 21 Dec, by cable into a USRP B210: symbol EVM 9.0-9.8 % without, 5.2-6.3 % with. Values measured on **one** radio |
 | TX LED: red, yellow only on strong microphone overdrive | 🔧 | test75. Yellow not triggered on the test bench |
 | M17 carrier correction (`m17_dc`, default -33) | ✅ | test61, 20 Dec, M17 carrier vs FM carrier: +4/+5/+7 Hz at 435 MHz, 0/+5/-14 Hz at 145.5 MHz (before: about +330..+380 Hz). Default measured on **one** radio only |

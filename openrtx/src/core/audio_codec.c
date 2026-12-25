@@ -626,12 +626,14 @@ static void *decodeFunc(void *arg)
                     dsp_eqInit(&eq, rxBass, rxTreble);
                 }
 
-                const float gain = (float)decodeGain * rxGain;
+                float gain = (float)decodeGain * rxGain;
 #ifdef CONFIG_SW_VOLUME
                 float outGain = 1.0f;
 #ifdef CONFIG_C5000_SPEAKER
-                if (C5000speaker_active())
+                if (C5000speaker_active()) {
+                    gain /= C5000_SPEAKER_GAIN_DIV;
                     outGain = 1.0f / C5000_SPEAKER_LEVEL_DIV;
+                }
 #endif
 #endif
                 for (size_t i = 0; i < CODEC2_FRAME_SAMPLES; i++) {
