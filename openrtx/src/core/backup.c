@@ -465,7 +465,7 @@ void eflash_restore()
  *  HEARD the M17 Last Heard log is kept in the flash at CONFIG_LASTHEARD_ADDR
  *       (core/lastheard.h), readable with RANGE
  */
-#if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_DM1701)
+#if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_MD3x0) || defined(PLATFORM_DM1701)
 #define USB_CAP_RTXC " RTXC"
 #else
 #define USB_CAP_RTXC ""
