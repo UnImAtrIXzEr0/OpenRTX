@@ -110,6 +110,9 @@ extern const struct Adc adc1;
 /* FM TX mic level from the AT1846S, for the level bar */
 #define CONFIG_FM_MIC_LEVEL
 
+/* Volume knob also lowers the AT1846S RX audio gain at the low end in FM */
+#define CONFIG_FM_RX_VOLUME
+
 /* Raw RSSI and noise of the AT1846S in the Info menu, for calibration */
 #define CONFIG_RSSI_MEASURE
 
