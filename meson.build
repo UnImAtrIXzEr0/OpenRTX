@@ -1550,6 +1550,13 @@ ctcss_tail_rx_test = executable('ctcss_tail_rx_test',
                                 sources : ['tests/unit/ctcss_tail_rx.cpp'],
                                 kwargs  : unit_test_opts)
 
+# CTCSS detector for receivers that decode in software; ctcss_tone[] comes
+# with unit_test_src
+ctcss_rx_test = executable('ctcss_rx_test',
+                           sources : unit_test_src + ['openrtx/src/rtx/ctcss_rx.cpp',
+                                                      'tests/unit/ctcss_rx.cpp'],
+                           kwargs  : unit_test_opts)
+
 usb_sms_test = executable('usb_sms_test',
                           sources : ['openrtx/src/core/usb_sms.c',
                                      'tests/unit/usb_sms.cpp'],
@@ -1608,3 +1615,4 @@ test('USB Test Mode Test, M17 analog', usb_test_analog_test)
 test('USB SMS Test', usb_sms_test)
 test('CTCSS Tail RX Test', ctcss_tail_rx_test)
 test('Data Conversion Test', data_conversion_test)
+test('CTCSS RX Test', ctcss_rx_test, timeout : 600) # ~2 min without optimisation
