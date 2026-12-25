@@ -190,6 +190,7 @@ private:
 
     bool startRx;                    ///< Flag for RX management.
     bool startTx;                    ///< Flag for TX management.
+    bool txFailed = false;           ///< Output died, PTT not yet released.
     bool locked;                     ///< Demodulator locked on data stream.
     bool chipModem = false;          ///< M17 through the baseband chip.
     bool dataValid;                  ///< Demodulated data is valid

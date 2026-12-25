@@ -84,11 +84,11 @@ public:
 
     /**
      * Check whether the stream carries Codec 2 voice at 3200 bit/s, the only
-     * payload played as voice. In a TYPE field of spec version 2 that is the
-     * Voice data type; Voice+Data (Codec 2 at 1600 bit/s) and Data are not
-     * played. Version 3 of the spec, still a draft, moves the payload to the
-     * four most significant bits, which version 2 keeps at zero: there the
-     * voice payload is 0x2.
+     * payload played as voice: that is the Voice data type. Voice+Data
+     * (Codec 2 at 1600 bit/s) and Data are not played. The reserved bits of
+     * the TYPE field are ignored, as the M17 spec asks receivers to do: some
+     * transmitters, such as the voice announcements of M17Gateway, leave
+     * them at random values.
      *
      * @return true if the stream payload is 3200 bit/s Codec 2 voice.
      */

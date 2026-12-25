@@ -61,10 +61,6 @@ bool LinkSetupFrame::isVoiceStream() const
     streamType_t type = data.type;
     type.value = __builtin_bswap16(type.value);
 
-    uint8_t payload = type.value >> 12;
-    if(payload != 0)
-        return payload == 0x2;
-
     return type.fields.dataType == DATATYPE_VOICE;
 }
 

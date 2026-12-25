@@ -60,3 +60,58 @@ TEST_CASE("Codec queue empties as the decoded frames play", "[codec]")
     codec_terminate();
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
+
+TEST_CASE("Codec starts again after every kind of stop", "[codec]")
+{
+    SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+    REQUIRE(SDL_InitSubSystem(SDL_INIT_AUDIO) == 0);
+
+    codec_init();
+    const uint8_t frame[8] = { 0 };
+
+    // Stopped on request, also right after the start
+    for (int i = 0; i < 20; i++) {
+        pathId path = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_RX);
+        REQUIRE(path > 0);
+        REQUIRE(codec_startDecode(path, 1, (i % 2) == 0));
+        REQUIRE(codec_running());
+
+        if ((i % 4) == 0) {
+            REQUIRE(codec_pushFrame(frame, true) == 0);
+            REQUIRE(waitQueueEmpty(path));
+        }
+
+        codec_stop(path);
+        REQUIRE_FALSE(codec_running());
+        audioPath_release(path);
+    }
+
+    // Ended by itself, as its path was closed, then started at once
+    for (int i = 0; i < 5; i++) {
+        pathId path = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_RX);
+        REQUIRE(path > 0);
+        REQUIRE(codec_startDecode(path, 1, false));
+        audioPath_release(path);
+
+        for (int j = 0; (j < 1000) && codec_running(); j++)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+
+        REQUIRE_FALSE(codec_running());
+    }
+
+    // A path of higher priority takes the codec over from a running one
+    pathId low = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_RX);
+    REQUIRE(codec_startDecode(low, 1, false));
+    pathId high = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_TX);
+    REQUIRE(high > 0);
+    REQUIRE(codec_startDecode(high, 1, false));
+    REQUIRE(codec_pushFrame(frame, true) == 0);
+    REQUIRE(waitQueueEmpty(high));
+    codec_stop(high);
+    REQUIRE_FALSE(codec_running());
+
+    audioPath_release(high);
+    audioPath_release(low);
+    codec_terminate();
+    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+}

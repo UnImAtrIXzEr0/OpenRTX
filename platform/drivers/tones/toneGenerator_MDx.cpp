@@ -37,8 +37,12 @@ static const uint32_t baseSineFreq = 35;
 static uint32_t toneTableIndex = 0; // Current sine table index for CTCSS generator
 static uint32_t toneTableIncr  = 0; // CTCSS sine table index increment per tick
 
+static uint8_t  toneLevel      = 255; // CTCSS amplitude, 255 is full scale
+
 static uint32_t beepTableIndex = 0; // Current sine table index for "beep" generator
 static uint32_t beepTableIncr  = 0; // "beep" sine table index increment per tick
+static uint32_t beep2Index     = 0; // The same for a second "beep" tone
+static uint32_t beep2Incr      = 0; // Zero without a second tone
 static uint32_t beepTimerCount = 0; // Downcounter for timed "beep"
 static uint8_t  beepVolume     = 0; // "beep" volume level
 static uint8_t  beepLockCount  = 0; // Counter for management of "beep" generation locking
@@ -53,11 +57,20 @@ void __attribute__((used)) TIM8_TRG_COM_TIM14_IRQHandler()
     toneTableIndex += toneTableIncr;
     beepTableIndex += beepTableIncr;
 
-    TIM3->CCR2 = sineTable[(toneTableIndex >> 16) & 0xFF];
+    // Scaled around mid-scale: the DC level does not depend on the amplitude
+    int32_t tone = sineTable[(toneTableIndex >> 16) & 0xFF] - 128;
+    TIM3->CCR2   = 128 + ((tone * toneLevel) / 255);
 
     if(beepLockCount == 0)
     {
-        TIM3->CCR3 = (sineTable[(beepTableIndex >> 16) & 0xFF] * beepVolume) >> 8;
+        uint32_t sample = sineTable[(beepTableIndex >> 16) & 0xFF];
+        if(beep2Incr != 0)
+        {
+            beep2Index += beep2Incr;
+            sample = (sample + sineTable[(beep2Index >> 16) & 0xFF]) / 2;
+        }
+
+        TIM3->CCR3 = (sample * beepVolume) >> 8;
     }
 
     if(beepTimerCount > 0)
@@ -148,6 +161,18 @@ void toneGen_setToneFreq(float toneFreq)
     toneTableIncr = ((uint32_t) dividend)/baseSineFreq;
 }
 
+void toneGen_setToneLevel(const uint8_t level)
+{
+    toneLevel = level;
+}
+
+void toneGen_shiftTone(const uint16_t degrees)
+{
+    // The interrupt advances the same index
+    FastInterruptDisableLock dLock;
+    toneTableIndex += (((uint32_t) degrees) << 24)/360;
+}
+
 void toneGen_toneOn()
 {
     TIM3->CCER |= TIM_CCER_CC2E;
@@ -158,6 +183,11 @@ void toneGen_toneOn()
 void toneGen_toneOff()
 {
     TIM3->CCER &= ~TIM_CCER_CC2E;
+}
+
+void toneGen_setSecondBeep(const float freq)
+{
+    beep2Incr = ((uint32_t) (freq * 65536.0f))/baseSineFreq;
 }
 
 void toneGen_beepOn(const float beepFreq, const uint8_t volume,
@@ -193,6 +223,7 @@ void toneGen_beepOff()
     FastInterruptDisableLock dLock;
     if(beepLockCount > 0) return;
     TIM3->CCER &= ~TIM_CCER_CC3E;
+    beep2Incr = 0;
 }
 
 void toneGen_lockBeep()

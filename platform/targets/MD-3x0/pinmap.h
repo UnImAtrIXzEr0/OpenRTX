@@ -85,6 +85,12 @@
 #define DMR_MISO  GPIOE,3
 #define DMR_SLEEP GPIOE,6
 #define V_CS      GPIOB,12
+#define DMR_TS_INT  GPIOC,0 /* Timeslot interrupt */
+#define DMR_SYS_INT GPIOC,1 /* System interrupt */
+#define I2S3_WS GPIOA,15
+#define I2S3_CK GPIOC,10
+#define I2S3_SD GPIOC,12    /* Microphone, codec to MCU */
+#define I2S3EXT_SD GPIOC,11 /* Speaker, MCU to codec    */
 
 /* RTX control */
 #define PLL_PWR   GPIOA,8

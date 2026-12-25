@@ -48,6 +48,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/datetime.c',
                'openrtx/src/core/openrtx.c',
                'openrtx/src/core/audio_codec.c',
+               'openrtx/src/core/codec2_mem.c',
                'openrtx/src/core/audio_stream.c',
                'openrtx/src/core/audio_path.cpp',
                'openrtx/src/core/data_conversion.c',
@@ -328,7 +329,6 @@ stm32f405_src = ['platform/mcu/STM32F4xx/boot/startup.cpp',
                  'platform/drivers/SPI/spi_stm32f4.c',
                  'platform/drivers/GPIO/gpio_stm32.c',
                  'platform/drivers/NVM/flash_stm32f4.c',
-                 'platform/drivers/audio/stm32_dac.cpp',
                  'platform/drivers/audio/stm32_adc.cpp',
                  'platform/drivers/audio/stm32_pwm.cpp',
                  'platform/drivers/keyboard/cap1206.c',
@@ -514,10 +514,24 @@ endif
 ##
 ## TYT MD-3x0 family
 ##
-md3x0_src = ['platform/drivers/CPS/cps_io_native_MD3x0.c',
+md3x0_src = ['openrtx/src/core/backup.c',
+             'openrtx/src/core/usb_test.c',
+             'openrtx/src/core/usb_sms.c',
+             'openrtx/src/core/xmodem.c',
+             'platform/drivers/CPS/cps_io_native_MD3x0.c',
+             'platform/drivers/baseband/c5000_probe.cpp',
              'platform/drivers/baseband/SKY72310.c',
              'platform/drivers/baseband/radio_MD3x0.cpp',
+             'platform/drivers/baseband/HR_C5000.cpp',
              'platform/drivers/baseband/HR_C5000_MDx.cpp',
+             'platform/drivers/audio/C6000_symbols.cpp',
+             'platform/drivers/audio/C6000_modem.cpp',
+             'platform/drivers/audio/stm32_i2s.cpp',
+             'platform/drivers/audio/rx_pair_MD3x0.cpp',
+             'platform/drivers/audio/fm_tones_MD3x0.cpp',
+             'openrtx/src/rtx/ctcss_rx.cpp',
+             'openrtx/src/rtx/dtmf_rx.cpp',
+             'platform/drivers/audio/C5000_speaker.cpp',
              'platform/drivers/keyboard/keyboard_MD3x.c',
              'platform/drivers/display/HX8353_MD3x.cpp',
              'platform/drivers/backlight/backlight_MDx.c',
@@ -612,7 +626,8 @@ dm1801_def += openrtx_def + mk22fn512_def
 ##
 ## Module 17
 ##
-mod17_src = ['platform/targets/Module17/platform.c',
+mod17_src = ['platform/drivers/audio/stm32_dac.cpp',
+             'platform/targets/Module17/platform.c',
              'platform/drivers/display/display_Mod17.c',
              'platform/drivers/display/SH110x_Mod17.c',
              'platform/drivers/display/SSD1309_Mod17.c',
@@ -635,7 +650,8 @@ mod17_def += openrtx_def + stm32f405_def
 ##
 ## Connect Systems CS70000
 ##
-cs7000_src = ['platform/drivers/NVM/nvmem_CS7000.c',
+cs7000_src = ['platform/drivers/audio/stm32_dac.cpp',
+              'platform/drivers/NVM/nvmem_CS7000.c',
              'platform/drivers/NVM/W25Qx.c',
              'platform/drivers/NVM/eeep.c',
              'platform/drivers/stubs/cps_io_stub.c',
@@ -1531,6 +1547,7 @@ data_conversion_test = executable('data_conversion_test',
 
 usb_test_test = executable('usb_test_test',
                            sources : ['openrtx/src/core/usb_test.c',
+                                      'openrtx/src/core/memory_profiling.cpp',
                                       'tests/unit/usb_test.cpp'],
                            kwargs  : unit_test_opts + {
                              'c_args'   : linux_c_args + usb_test_defs,
@@ -1539,6 +1556,7 @@ usb_test_test = executable('usb_test_test',
 # The same where the analog M17 paths are the default, as on the DM-1701
 usb_test_analog_test = executable('usb_test_analog_test',
                                   sources : ['openrtx/src/core/usb_test.c',
+                                             'openrtx/src/core/memory_profiling.cpp',
                                              'tests/unit/usb_test.cpp'],
                                   kwargs  : unit_test_opts + {
                                     'c_args'   : linux_c_args + usb_test_defs
@@ -1549,6 +1567,27 @@ usb_test_analog_test = executable('usb_test_analog_test',
 ctcss_tail_rx_test = executable('ctcss_tail_rx_test',
                                 sources : ['tests/unit/ctcss_tail_rx.cpp'],
                                 kwargs  : unit_test_opts)
+
+carrier_drop_test = executable('carrier_drop_test',
+                               sources : ['tests/unit/carrier_drop.cpp'],
+                               kwargs  : unit_test_opts)
+
+# CTCSS detector for receivers that decode in software; ctcss_tone[] comes
+# with unit_test_src
+ctcss_rx_test = executable('ctcss_rx_test',
+                           sources : unit_test_src + ['openrtx/src/rtx/ctcss_rx.cpp',
+                                                      'tests/unit/ctcss_rx.cpp'],
+                           kwargs  : unit_test_opts,
+                          # Hours of signal: too slow with the debug build's -O0
+                          override_options : ['optimization=2'])
+
+# DTMF decoder for the same receivers
+dtmf_rx_test = executable('dtmf_rx_test',
+                          sources : ['openrtx/src/rtx/dtmf_rx.cpp',
+                                     'tests/unit/dtmf_rx.cpp'],
+                          kwargs  : unit_test_opts,
+                          # Hours of signal: too slow with the debug build's -O0
+                          override_options : ['optimization=2'])
 
 usb_sms_test = executable('usb_sms_test',
                           sources : ['openrtx/src/core/usb_sms.c',
@@ -1586,7 +1625,8 @@ test('DSP Mic Filter Test',  dsp_micfilter_test)
 test('GFX Text Test',        gfx_text_test)
 test('S-Level Test', slevel_test)
 test('Audio Codec Test',     audio_codec_test)
-test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI with coverage
+# 43 to 115 s in CI with coverage, depending on the runner
+test('M17 Baseband Replay Test', m17_replay_test, timeout : 300)
 test('Ring Buffer Test', ringbuf_test)
 test('RTX TX Disable Test', rtx_tx_disable_test)
 test('M17 Packet Disassembly Test', m17_packet_disassembly_test)
@@ -1607,4 +1647,7 @@ test('USB Test Mode Test', usb_test_test)
 test('USB Test Mode Test, M17 analog', usb_test_analog_test)
 test('USB SMS Test', usb_sms_test)
 test('CTCSS Tail RX Test', ctcss_tail_rx_test)
+test('Carrier Drop Test', carrier_drop_test)
 test('Data Conversion Test', data_conversion_test)
+test('CTCSS RX Test', ctcss_rx_test, timeout : 300)
+test('DTMF RX Test', dtmf_rx_test, timeout : 300)

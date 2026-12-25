@@ -387,7 +387,7 @@ void OpMode_M17::offState(rtxStatus_t *const status)
         return;
     }
 
-    if (pttTxRequest(status)) {
+    if (pttTxRequest(status) && (txFailed == false)) {
         startTx = true;
         status->opStatus = TX;
         return;
@@ -667,6 +667,11 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
     // Leave RX to transmit: on PTT, unless it is blocked, or for a packet
     // once the channel is free
     bool pttTx = pttTxRequest(status);
+    if (pttTx == false)
+        txFailed = false;
+    else if (txFailed)
+        pttTx = false;
+
     bool pktTx = false;
     if ((pttTx == false) && (currTxPkt != nullptr)) {
         pktTx = pktChannelAccess(lock);
@@ -744,6 +749,7 @@ void OpMode_M17::txState(rtxStatus_t *const status)
             lsf.setDestination(dst);
 
         streamType_t type;
+        type.value = 0; // Unused and reserved bits shall be zero
         type.fields.dataMode = DATAMODE_STREAM; // Stream
         type.fields.dataType = DATATYPE_VOICE;  // Voice data
         type.fields.CAN = status->m17_can;      // Channel access number
@@ -799,7 +805,13 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         modulator.outputSymbols(status->m17Chip);
         modulator.invertPhase(invertTxPhase && (status->m17Chip == false));
         modulator.setTxEq(txEqEnabled());
-        modulator.start();
+        if (modulator.start() == false) {
+            // Nothing to send: do not key the transmitter
+            txFailed = true;
+            startRx = true;
+            status->opStatus = OFF;
+            return;
+        }
 
         // The baseband chip's codec clocks its samples out by itself: start
         // on it only after the chip was set up to send, which writes its I2S
@@ -831,6 +843,18 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         txOverdrivenFrames = codec_overdrivenFrames();
         txClipTicks = 0;
     }
+
+    // The output has died: without this the loop would no longer wait for
+    // anything, with the transmitter on. The PTT has to be released first
+    // before it starts again.
+    if (modulator.stalled()) {
+        modulator.stop();
+        txFailed = true;
+        startRx = true;
+        status->opStatus = OFF;
+        return;
+    }
+
     payload_t dataFrame;
     bool lastFrame = false;
 
@@ -995,6 +1019,7 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
             lsf.setDestination(dst);
 
         streamType_t type;
+        type.value = 0; // Unused and reserved bits shall be zero
         type.fields.dataMode = DATAMODE_PACKET;
         // The Data Type field is reserved in Packet Mode
         type.fields.dataType = 0;
@@ -1010,7 +1035,13 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
         modulator.outputSymbols(status->m17Chip);
         modulator.invertPhase(invertTxPhase && (status->m17Chip == false));
         modulator.setTxEq(txEqEnabled());
-        modulator.start();
+        if (modulator.start() == false) {
+            setPktError(pkt, -EIO);
+            currTxPkt.store(nullptr, std::memory_order_release);
+            startRx = true;
+            status->opStatus = OFF;
+            return;
+        }
         radio_enableTx();
         // A packet is short, often a single frame right after the LSF:
         // a longer preamble lets the transmitter frequency and the power
@@ -1022,6 +1053,18 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
 
         pktTxStarted = true;
         pktTxLastSent = false;
+        return;
+    }
+
+    // The output has died: the packet did not go out
+    if (modulator.stalled()) {
+        modulator.stop();
+        setPktError(pkt, -EIO);
+        currTxPkt.store(nullptr, std::memory_order_release);
+        pktTxStarted = false;
+        pktTxLastSent = false;
+        startRx = true;
+        status->opStatus = OFF;
         return;
     }
 

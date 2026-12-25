@@ -65,6 +65,15 @@ extern const struct Adc adc1;
 #define CONFIG_MIC_OVERSAMPLE 6
 
 /*
+ * Bytes of static memory for Codec2, see codec2_mem.c: a failed allocation
+ * restarts the radio, and M17 needs most of the heap.
+ */
+#define CONFIG_CODEC2_ARENA 28672
+
+/* Keep one codec thread instead of one per voice stream, see audio_codec.c */
+#define CONFIG_CODEC_KEEP_THREAD
+
+/*
  * Display backlight dimming. The backlight is on PD8, as on the MD-UV3x0: the
  * PWM is generated in hardware by USART3 (PD8 is its TX pin) fed by DMA, at
  * about 24kHz (platform/drivers/backlight/backlight_MDx.c). The DM-1701 has
@@ -117,6 +126,9 @@ extern const struct Adc adc1;
 
 /* FM TX mic level from the AT1846S, for the level bar */
 #define CONFIG_FM_MIC_LEVEL
+
+/* Volume knob also lowers the AT1846S RX audio gain at the low end in FM */
+#define CONFIG_FM_RX_VOLUME
 
 /* Raw RSSI and noise of the AT1846S in the Info menu, for calibration */
 #define CONFIG_RSSI_MEASURE

@@ -5,6 +5,7 @@
  */
 
 #include "core/audio_path.h"
+#include <pthread.h>
 #include <map>
 #include <set>
 
@@ -99,6 +100,28 @@ static std::set< int >        activePaths;      // IDs of currently active paths
 static std::map< int, Route > routes;           // Route data of currently active paths.
 static int                    pathCounter = 1;  // Counter for path ID generation.
 
+/*
+ * The RTX, codec, UI and voice prompt threads all use the route data, and a
+ * lookup must not run while another thread is changing the containers: at the
+ * start of an M17 transmission, for instance, the codec thread checks its
+ * microphone path while the RTX thread opens the one to the modulator.
+ */
+static pthread_mutex_t pathMutex = PTHREAD_MUTEX_INITIALIZER;
+
+/**
+ * \internal
+ * Holds the lock on the route data for as long as it is in scope.
+ */
+class PathLock
+{
+public:
+    PathLock()  { pthread_mutex_lock(&pathMutex); }
+    ~PathLock() { pthread_mutex_unlock(&pathMutex); }
+
+    PathLock(const PathLock&) = delete;
+    PathLock& operator=(const PathLock&) = delete;
+};
+
 
 pathId audioPath_request(enum AudioSource source, enum AudioSink sink,
                          enum AudioPriority prio)
@@ -107,6 +130,7 @@ pathId audioPath_request(enum AudioSource source, enum AudioSink sink,
     if (!path.isValid())
         return -1;
 
+    const PathLock lock;
     std::set< int > pathsToSuspend;
 
     // Check if this new path can be activated, otherwise return -1
@@ -150,6 +174,7 @@ pathInfo_t audioPath_getInfo(const pathId id)
 {
     pathInfo_t info = {0, 0, 0, 0};
 
+    const PathLock lock;
     const auto it = routes.find(id);
     if(it == routes.end())
     {
@@ -170,6 +195,7 @@ pathInfo_t audioPath_getInfo(const pathId id)
 
 enum PathStatus audioPath_getStatus(const pathId id)
 {
+    const PathLock lock;
     const auto it = routes.find(id);
 
     if(it == routes.end())
@@ -183,6 +209,7 @@ enum PathStatus audioPath_getStatus(const pathId id)
 
 void audioPath_release(const pathId id)
 {
+    const PathLock lock;
     auto it = routes.find(id);
     if(it == routes.end())  // Does not exists
         return;

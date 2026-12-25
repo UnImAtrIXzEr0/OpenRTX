@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include <stdbool.h>
 #include "interfaces/platform.h"
 #include "peripherals/gpio.h"
 #include "hwconfig.h"
@@ -12,82 +13,110 @@
 #if (defined(PLATFORM_MDUV3x0) || defined(PLATFORM_DM1701)) \
     && defined(CONFIG_SCREEN_BRIGHTNESS)
 
-#if defined(CONFIG_GPS_STM32_USART3)
-#error "Backlight dimming on MD-UV3x0/DM-1701 needs USART3, which is assigned to the GPS"
-#endif
-
 /*
- * Hardware backlight dimming for MD-UV3x0.
+ * Hardware backlight dimming for MD-UV3x0 and DM-1701.
  *
  * The backlight control pin (PD8) is not connected to any timer output compare
- * channel, but its alternate function 7 is the TX line of USART3. The USART is
- * used as a PWM generator: one 9-bit word is sent over and over by DMA1
- * Stream 3 (channel 4, USART3_TX) in circular mode, with no CPU involvement.
+ * channel. TIM1 is used only as a time base: its update event triggers DMA2
+ * Stream 5 (channel 6), which writes the "set PD8" word to GPIOD->BSRR, and
+ * its channel 1 compare event triggers DMA2 Stream 3 (channel 6), which writes
+ * the "reset PD8" word. Both streams run in circular mode, so the PWM needs no
+ * CPU time once started. Fully off and fully on are done by driving the pin as
+ * a plain GPIO with the timer stopped.
  *
- * Every frame is 11 bits long: a start bit (low), nine data bits sent LSB
- * first and a stop bit (high). Setting the (k - 1) most significant data bits
- * gives a single high pulse of k bits right before the next start bit, that
- * is a duty cycle of k/11 with k = 1 ... 10. Fully off and fully on are done
- * by driving the pin as a plain GPIO with the USART stopped.
+ * TIM1 is clocked at 168MHz: PSC = 655 and ARR = 255 give a PWM frequency of
+ * 1.0kHz with 256 steps, the same as TIM8 on the MD-3x0. A first version ran
+ * at 24kHz: there the shortest pulse was about 2us, and the backlight driver
+ * stage stretches short pulses, so the lowest levels stayed far too bright.
+ * At 1kHz the lowest level is a 47us pulse, like on the MD-3x0.
  *
- * USART3 is clocked by APB1 (42MHz): BRR = 159 gives 264.15kbit/s, that is a
- * PWM frequency of 24.01kHz. This is above the audio band, unlike the 256Hz
- * software PWM used before, which was heard as a continuous tone. It is also
- * three times the 8kHz audio sample rate within 14Hz, so any ripple reaching
- * the microphone ADC folds down to a few hertz instead of an audible tone.
+ * The level is mapped to the duty cycle in the same way as on the MD-3x0
+ * (TIM8, 0 - 255), so both radios get the same brightness for the same
+ * setting: the lowest menu level (5) gives about 4.7%.
  */
 
-#define BKLIGHT_USART_BRR   159U
-#define BKLIGHT_PWM_STEPS   11U
+#define BKLIGHT_TIM_PSC     655U
+#define BKLIGHT_TIM_ARR     255U
+#define BKLIGHT_PIN_NUM     8U
 
 /*
  * The DMA cannot reach the CCM RAM, where .data and .bss live on this target:
- * keep the PWM word in the main SRAM. The section is not initialised, the word
- * is always written before the DMA is started.
+ * keep the two BSRR words in the main SRAM. The section is not initialised,
+ * the words are always written before the DMA is started.
  */
-static volatile uint16_t __attribute__((section(".bss2"))) pwmWord;
+static volatile uint32_t __attribute__((section(".bss2"))) bsrrSet;
+static volatile uint32_t __attribute__((section(".bss2"))) bsrrReset;
 
-static void pwm_start()
+static void dma_setup(DMA_Stream_TypeDef *stream, volatile uint32_t *word)
 {
-    if((USART3->CR1 & USART_CR1_UE) != 0)
+    stream->CR = 0;
+    while((stream->CR & DMA_SxCR_EN) != 0) ;
+
+    stream->PAR  = (uint32_t) &(GPIOD->BSRR);
+    stream->M0AR = (uint32_t) word;
+    stream->NDTR = 1;
+    stream->FCR  = 0;                       /* Direct mode                */
+    stream->CR   = DMA_SxCR_CHSEL_2         /* Channel 6                  */
+                 | DMA_SxCR_CHSEL_1
+                 | DMA_SxCR_MSIZE_1         /* 32 bit memory reads        */
+                 | DMA_SxCR_PSIZE_1         /* 32 bit peripheral writes   */
+                 | DMA_SxCR_CIRC            /* Repeat forever             */
+                 | DMA_SxCR_DIR_0           /* Memory to peripheral       */
+                 | DMA_SxCR_EN;
+}
+
+static bool pwm_running()
+{
+    return (TIM1->CR1 & TIM_CR1_CEN) != 0;
+}
+
+static void pwm_start(uint32_t ccr)
+{
+    if(pwm_running())
+    {
+        /* Preloaded: takes effect at the next update, no glitch */
+        TIM1->CCR1 = ccr;
         return;
+    }
 
-    DMA1_Stream3->CR = 0;
-    while((DMA1_Stream3->CR & DMA_SxCR_EN) != 0) ;
+    bsrrSet   = (1U << BKLIGHT_PIN_NUM);
+    bsrrReset = (1U << (BKLIGHT_PIN_NUM + 16));
 
-    DMA1->LIFCR = DMA_LIFCR_CFEIF3  | DMA_LIFCR_CDMEIF3
+    DMA2->LIFCR = DMA_LIFCR_CFEIF3  | DMA_LIFCR_CDMEIF3
                 | DMA_LIFCR_CTEIF3  | DMA_LIFCR_CHTIF3
                 | DMA_LIFCR_CTCIF3;
+    DMA2->HIFCR = DMA_HIFCR_CFEIF5  | DMA_HIFCR_CDMEIF5
+                | DMA_HIFCR_CTEIF5  | DMA_HIFCR_CHTIF5
+                | DMA_HIFCR_CTCIF5;
 
-    DMA1_Stream3->PAR  = (uint32_t) &(USART3->DR);
-    DMA1_Stream3->M0AR = (uint32_t) &pwmWord;
-    DMA1_Stream3->NDTR = 1;
-    DMA1_Stream3->FCR  = 0;                 /* Direct mode                */
-    DMA1_Stream3->CR   = DMA_SxCR_CHSEL_2   /* Channel 4: USART3_TX       */
-                       | DMA_SxCR_MSIZE_0   /* 16 bit memory reads        */
-                       | DMA_SxCR_PSIZE_0   /* 16 bit peripheral writes   */
-                       | DMA_SxCR_CIRC      /* Repeat forever             */
-                       | DMA_SxCR_DIR_0     /* Memory to peripheral       */
-                       | DMA_SxCR_EN;
+    dma_setup(DMA2_Stream5, &bsrrSet);      /* TIM1_UP  */
+    dma_setup(DMA2_Stream3, &bsrrReset);    /* TIM1_CH1 */
 
-    USART3->BRR = BKLIGHT_USART_BRR;
-    USART3->CR2 = 0;                        /* One stop bit               */
-    USART3->CR3 = USART_CR3_DMAT;           /* TX requests go to the DMA  */
-    USART3->CR1 = USART_CR1_UE              /* 9 data bits, no parity     */
-                | USART_CR1_M
-                | USART_CR1_TE;
+    TIM1->CR1   = TIM_CR1_ARPE;
+    TIM1->PSC   = BKLIGHT_TIM_PSC;
+    TIM1->ARR   = BKLIGHT_TIM_ARR;
+    TIM1->CCMR1 = TIM_CCMR1_OC1PE;          /* Frozen mode, only the event */
+    TIM1->CCER  = 0;                        /* No timer output pin         */
+    TIM1->CCR1  = ccr;
+    TIM1->CNT   = 0;
+    TIM1->EGR   = TIM_EGR_UG;               /* Load preloaded registers    */
+    TIM1->SR    = 0;
+    TIM1->DIER  = TIM_DIER_UDE              /* Update -> set pin           */
+                | TIM_DIER_CC1DE;           /* Compare -> reset pin        */
 
-    gpio_setMode(LCD_BKLIGHT, ALTERNATE | ALTERNATE_FUNC(7));
+    gpio_setPin(LCD_BKLIGHT);               /* Period starts with pin high */
+    TIM1->CR1  |= TIM_CR1_CEN;
 }
 
 static void pwm_stop()
 {
-    /* Hand the pin back to the GPIO first, its level has already been set */
-    gpio_setMode(LCD_BKLIGHT, OUTPUT);
+    TIM1->CR1  &= ~TIM_CR1_CEN;
+    TIM1->DIER  = 0;
 
-    USART3->CR1 = 0;
-    USART3->CR3 = 0;
-    DMA1_Stream3->CR = 0;
+    DMA2_Stream5->CR = 0;
+    DMA2_Stream3->CR = 0;
+    while((DMA2_Stream5->CR & DMA_SxCR_EN) != 0) ;
+    while((DMA2_Stream3->CR & DMA_SxCR_EN) != 0) ;
 }
 
 void backlight_init()
@@ -95,17 +124,17 @@ void backlight_init()
     gpio_clearPin(LCD_BKLIGHT);
     gpio_setMode(LCD_BKLIGHT, OUTPUT);
 
-    RCC->AHB1ENR |= RCC_AHB1ENR_DMA1EN;
-    RCC->APB1ENR |= RCC_APB1ENR_USART3EN;
+    RCC->AHB1ENR |= RCC_AHB1ENR_DMA2EN;
+    RCC->APB2ENR |= RCC_APB2ENR_TIM1EN;
     __DSB();
 }
 
 void backlight_terminate()
 {
-    gpio_clearPin(LCD_BKLIGHT);
     pwm_stop();
+    gpio_clearPin(LCD_BKLIGHT);
 
-    RCC->APB1ENR &= ~RCC_APB1ENR_USART3EN;
+    RCC->APB2ENR &= ~RCC_APB2ENR_TIM1EN;
     __DSB();
 }
 
@@ -116,27 +145,24 @@ void display_setBacklightLevel(uint8_t level)
 {
     if(level == 0)
     {
-        gpio_clearPin(LCD_BKLIGHT);
         pwm_stop();
+        gpio_clearPin(LCD_BKLIGHT);
         return;
     }
 
     if(level >= 100)
     {
-        gpio_setPin(LCD_BKLIGHT);
         pwm_stop();
+        gpio_setPin(LCD_BKLIGHT);
         return;
     }
 
-    /* Number of high bits per frame, 1 to 10 */
-    uint32_t high = ((level * BKLIGHT_PWM_STEPS) + 50) / 100;
-    if(high < 1)
-        high = 1;
-    if(high > BKLIGHT_PWM_STEPS - 1)
-        high = BKLIGHT_PWM_STEPS - 1;
+    /* Same curve as the MD-3x0: level 0 - 100 to 0 - 255 */
+    uint32_t pwmLevel = (2 * level) + (level * 55) / 100;
+    if(pwmLevel < 1)
+        pwmLevel = 1;
 
-    pwmWord = (0x1FFU << (BKLIGHT_PWM_STEPS - 1 - high)) & 0x1FFU;
-    pwm_start();
+    pwm_start(pwmLevel);
 }
 
 #else /* PLATFORM_MDUV3x0 && CONFIG_SCREEN_BRIGHTNESS */

@@ -10,6 +10,7 @@
 #include "core/audio_path.h"
 #include "OpMode.hpp"
 #include "rtx/ctcss_tail_rx.h"
+#include "rtx/carrier_drop.h"
 
 /**
  * Specialisation of the OpMode class for the management of analog FM operating
@@ -102,6 +103,7 @@ private:
     bool   sqlOpen;     ///< Flag for squelch status.
     bool   enterRx;     ///< Flag for RX management.
     long long toneSeen; ///< Last time the CTCSS tone was detected.
+    struct carrierDrop rxDrop; ///< Mute on the end of the carrier.
     pathId rxAudioPath; ///< Audio path ID for RX
     pathId txAudioPath; ///< Audio path ID for TX
 };
