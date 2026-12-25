@@ -338,6 +338,7 @@ const char *backup_restore_items[] =
 const char *info_items[] =
 {
     "Build",
+    "Commit",
     "Built",
     "Used heap",
     "Band",

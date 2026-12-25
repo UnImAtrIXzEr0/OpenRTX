@@ -179,6 +179,8 @@ subdir('lib/miosix-kernel')
 #                 first beta)
 #  - GIT_VERSION  shown in Info > Build: FORK_VERSION ("-dirty" for a modified
 #                 tree), or GIT_SHA without tag
+#  - GIT_COMMIT   8-character commit shown in Info > Commit, "-dirty" for a
+#                 modified tree
 #  - USB_VERSION  one word for the USB identification ("ORTX?"), always with
 #                 the commit: "1.0.0-beta.1+1cb2c05", "1.0.0-beta.1+3.1cb2c05"
 #
@@ -220,11 +222,22 @@ else
   endif
 endif
 
-message('Fork version: ' + git_version_str + ' (USB: ' + usb_version_str + ')')
+# Full 8-character commit for its own row in Info > Commit
+r = run_command(git_cmd + ['rev-parse', '--short=8', 'HEAD'], check : false)
+git_commit_str = r.stdout().strip()
+if r.returncode() != 0 or git_commit_str == ''
+  git_commit_str = 'unknown'
+elif git_sha_str.endswith('-dirty')
+  git_commit_str += '-dirty'
+endif
+
+message('Fork version: ' + git_version_str + ' (USB: ' + usb_version_str
+        + ', commit ' + git_commit_str + ')')
 openrtx_def += {'GIT_VERSION':  '"' + git_version_str + '"',
                 'GIT_SHA':      '"' + git_sha_str + '"',
                 'FORK_VERSION': '"' + fork_version_str + '"',
-                'USB_VERSION':  '"' + usb_version_str + '"'}
+                'USB_VERSION':  '"' + usb_version_str + '"',
+                'GIT_COMMIT':   '"' + git_commit_str + '"'}
 
 ## Time of the built commit, German local time (CET/CEST), shown next to the
 ## version in Info > Build so test builds of the same day can be told apart.

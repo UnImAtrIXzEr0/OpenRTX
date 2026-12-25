@@ -361,7 +361,7 @@ This fork only exists because of the work of others:
 - **Wojciech Kaczmarski SP5WWP** and the [M17 Project](https://m17project.org) for the open M17
   protocol. The M17 logo on the boot splash is from the M17 Foundation wiki (Creative Commons
   Attribution, see `openrtx/include/ui/m17_logo.h`).
-- **David Rowe VK5DGR** and contributors for [Codec 2](https://github.com/drowe67/codec2-dev).
+- **David Rowe VK5DGR** and contributors for [Codec 2](https://github.com/drowe67/codec2).
 - **Travis Goodspeed** and the contributors of
   [md380tools](https://github.com/travisgoodspeed/md380tools) for reverse engineering these
   radios.
