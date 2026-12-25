@@ -226,7 +226,8 @@ Fixes for bugs that only existed in test builds of this fork are not listed.
 **Status as of 1.0.0-beta.3 (`95f53fd`, 25 Dec 2026).** The bench tests and the test of both radios
 against each other were made on 25 Dec with the test builds `d117b70` and `8b2f756`. The beta adds
 two level changes to `8b2f756` (M17 microphone gain default 30 dB on the MD-UV3x0, quieter received
-M17 speech on the MD-380), checked by ear. Older rows keep the build and date of their test.
+M17 speech on the MD-380), checked by ear. The published files were checked on both radios: version
+shown, M17 voice in both directions and a message. Older rows keep the build and date of their test.
 
 At a glance (rows of the tables below):
 
@@ -234,7 +235,7 @@ At a glance (rows of the tables below):
 | --- | :---: | :---: | :---: | :---: |
 | M17 | 11 | 6 | 0 | 4 |
 | FM | 8 | 1 | 2 | 3 |
-| Radio, display, battery | 12 | 4 | 0 | 1 |
+| Radio, display, battery | 13 | 3 | 0 | 1 |
 | MD-380 / MD-390 / RT3 | 8 | 1 | 0 | 1 |
 | Measuring and USB | 8 | 1 | 0 | 2 |
 
@@ -312,7 +313,7 @@ tinySA Ultra and a multimeter.
 | PTT inside a menu leaves the menu and transmits | ✅ | Reported 23 Dec on the RT3S (owner's check, build not noted) |
 | Calm main screen, macro tiles, menus regrouped, knob changes values in settings | ✅ | Daily use, test24-test66 (14-20 Dec; owner's check, no single dated test) |
 | Boot splash and About screen of this fork | ✅ | Shown on every test build, test17-test71 |
-| Fork version from the release tag (`1.0.0-beta.N`) in Info > Build, About and the `ORTX?` ident | ✅ / 🔧 | `ORTX?` checked on the test bench (test72, 21 Dec). Display on the radio: emulator only |
+| Fork version from the release tag (`1.0.0-beta.N`) in Info > Build, About and the `ORTX?` ident | ✅ | `ORTX?` checked on the test bench (test72, 21 Dec). Info > Build on both radios with 1.0.0-beta.3, 25 Dec |
 | Main menu sorted by use, entries of the other mode hidden, `*` shortcuts (short: scan, long: Save Channel) | ✅ | test71, 21 Dec: owner's check, regression run passed |
 
 ### MD-380 / MD-390 / RT3
