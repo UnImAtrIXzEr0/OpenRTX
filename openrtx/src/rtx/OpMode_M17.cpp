@@ -387,7 +387,7 @@ void OpMode_M17::offState(rtxStatus_t *const status)
         return;
     }
 
-    if (pttTxRequest(status)) {
+    if (pttTxRequest(status) && (txFailed == false)) {
         startTx = true;
         status->opStatus = TX;
         return;
@@ -667,6 +667,11 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
     // Leave RX to transmit: on PTT, unless it is blocked, or for a packet
     // once the channel is free
     bool pttTx = pttTxRequest(status);
+    if (pttTx == false)
+        txFailed = false;
+    else if (txFailed)
+        pttTx = false;
+
     bool pktTx = false;
     if ((pttTx == false) && (currTxPkt != nullptr)) {
         pktTx = pktChannelAccess(lock);
@@ -801,6 +806,7 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         modulator.setTxEq(txEqEnabled());
         if (modulator.start() == false) {
             // Nothing to send: do not key the transmitter
+            txFailed = true;
             startRx = true;
             status->opStatus = OFF;
             return;
@@ -838,9 +844,11 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     }
 
     // The output has died: without this the loop would no longer wait for
-    // anything, with the transmitter on. A PTT still pressed starts again.
+    // anything, with the transmitter on. The PTT has to be released first
+    // before it starts again.
     if (modulator.stalled()) {
         modulator.stop();
+        txFailed = true;
         startRx = true;
         status->opStatus = OFF;
         return;

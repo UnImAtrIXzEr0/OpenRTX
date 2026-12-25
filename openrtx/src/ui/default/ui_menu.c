@@ -529,6 +529,11 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
             return false;
 
 #ifdef CONFIG_AUDIO_MENU
+#ifdef CONFIG_NO_FM_DEEMPH_SWITCH
+        case SETTINGS_AUDIO:        // Nothing for FM in the speaker list
+            return (item == AU_SPEAKER) && fm;
+#endif
+
         case SETTINGS_AUDIO_MIC:
 #ifdef CONFIG_NO_FM_MIC_AGC
             if((item == AM_AGC) || (item == AM_AGC_LEVEL))

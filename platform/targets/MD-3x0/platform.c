@@ -8,6 +8,7 @@
 #include "interfaces/nvmem.h"
 #include "interfaces/platform.h"
 #include "interfaces/delays.h"
+#include "interfaces/radio.h"
 #include "hwconfig.h"
 #include <string.h>
 #include "drivers/ADC/adc_stm32.h"
@@ -200,6 +201,10 @@ void platform_ledOff(led_t led)
 
 void platform_beepStart(uint16_t freq)
 {
+    // The generator sends DTMF and the 1750 Hz tone, on the same output
+    if (radio_getStatus() == TX)
+        return;
+
     // calculate appropriate volume.
     uint8_t vol = platform_getVolumeLevel();
     // Since beeps have been requested, we do not want to have 0 volume.
@@ -213,6 +218,9 @@ void platform_beepStart(uint16_t freq)
 
 void platform_beepStop()
 {
+    if (radio_getStatus() == TX)
+        return;
+
     toneGen_beepOff();
 }
 

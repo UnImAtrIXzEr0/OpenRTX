@@ -507,14 +507,22 @@ void radio_enableTx()
                 cfg = cfg | FmConfig::COMP_EN;
             }
 
+            // A key beep still sounding would keep on running
+            toneGen_beepOff();
             C5000.startAnalogTx(setupTxAudio(), cfg);
         }
             break;
 
         case OPMODE_M17:
-            // Baseband from the PWM, unless the chip's own modem sends M17
+            // Baseband from the PWM, unless the chip's own modem sends M17,
+            // which takes the chip from a voice prompt itself
             if(config->m17Chip == false)
+            {
+                #ifdef CONFIG_C5000_SPEAKER
+                C5000speaker_release();
+                #endif
                 C5000.startAnalogTx(TxAudioSource::LINE_IN, FmConfig::BW_25kHz);
+            }
             break;
 
         default:
@@ -602,8 +610,10 @@ void radio_updateConfiguration()
 
     C5000.setModAmplitude(I, Q);
 
-    // Set bandwidth, only for analog FM mode
-    if(config->opMode == OPMODE_FM)
+    // Set bandwidth, only for analog FM mode. It writes the modulation factor
+    // of the microphone: not while a tone is being sent
+    if((config->opMode == OPMODE_FM)
+       && ((radioStatus != TX) || txConfigChanged()))
     {
         enum bandwidth bw = static_cast< enum bandwidth >(config->bandwidth);
         _setBandwidth(bw);
