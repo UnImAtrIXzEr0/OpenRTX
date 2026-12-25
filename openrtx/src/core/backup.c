@@ -10,6 +10,7 @@
 #include "core/nvmem_access.h"
 #include "core/state.h"
 #include "core/audio_codec.h"
+#include "core/memory_profiling.h"
 #include "rtx/rtx.h"
 #include "interfaces/platform.h"
 #include "interfaces/radio.h"
@@ -1249,7 +1250,7 @@ static void usbSendStatus()
     else if(opMode == OPMODE_DMR)
         mode = "dmr";
 
-    char   line[640];
+    char   line[704];
     size_t len = 0;
     #define STAT_ADD(...) \
         do { \
@@ -1328,6 +1329,11 @@ static void usbSendStatus()
     STAT_ADD(" vol=%u", (unsigned) volume);
     #if defined(BOOTLOADER_ENTRY)
     STAT_ADD(" rst=0x%02x", (unsigned) resetFlags);
+    #endif
+    #ifdef _MIOSIX
+    // Free heap now and the lowest so far: at zero the radio restarts
+    STAT_ADD(" heap=%u heap_min=%u", getCurrentFreeHeap(),
+             getAbsoluteFreeHeap());
     #endif
     #ifdef CONFIG_USB_TEST
     if(len < sizeof(line))
