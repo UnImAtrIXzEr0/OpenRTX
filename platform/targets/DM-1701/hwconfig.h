@@ -70,6 +70,9 @@ extern const struct Adc adc1;
  */
 #define CONFIG_CODEC2_ARENA 28672
 
+/* Keep one codec thread instead of one per voice stream, see audio_codec.c */
+#define CONFIG_CODEC_KEEP_THREAD
+
 /*
  * Display backlight dimming. The backlight is on PD8, as on the MD-UV3x0: the
  * PWM is generated in hardware by USART3 (PD8 is its TX pin) fed by DMA, at

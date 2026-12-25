@@ -142,7 +142,7 @@ static volatile int8_t m17ChipMic = -1;
 #define MIC_REC_SAMPLES 8000
 #define MIC_REC_SKIP 4000
 #define MIC_REC_LINE 32
-#define MIC_REC_MIN_HEAP (48 * 1024)
+#define MIC_REC_MIN_HEAP (32 * 1024)
 
 static int16_t *micRec = NULL;
 static volatile bool micRecArmed = false;

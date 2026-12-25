@@ -27,6 +27,9 @@ enum Mod17Flags {
 /* Device supports M17 mode */
 #define CONFIG_M17
 
+/* Keep one codec thread instead of one per voice stream, see audio_codec.c */
+#define CONFIG_CODEC_KEEP_THREAD
+
 /*
  * As on the MD-UV3x0: in settings lists the knob changes the value of the
  * selected entry, up/down move the cursor (left/right work as well).
