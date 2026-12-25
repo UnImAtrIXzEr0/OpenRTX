@@ -1568,6 +1568,10 @@ ctcss_tail_rx_test = executable('ctcss_tail_rx_test',
                                 sources : ['tests/unit/ctcss_tail_rx.cpp'],
                                 kwargs  : unit_test_opts)
 
+carrier_drop_test = executable('carrier_drop_test',
+                               sources : ['tests/unit/carrier_drop.cpp'],
+                               kwargs  : unit_test_opts)
+
 # CTCSS detector for receivers that decode in software; ctcss_tone[] comes
 # with unit_test_src
 ctcss_rx_test = executable('ctcss_rx_test',
@@ -1643,6 +1647,7 @@ test('USB Test Mode Test', usb_test_test)
 test('USB Test Mode Test, M17 analog', usb_test_analog_test)
 test('USB SMS Test', usb_sms_test)
 test('CTCSS Tail RX Test', ctcss_tail_rx_test)
+test('Carrier Drop Test', carrier_drop_test)
 test('Data Conversion Test', data_conversion_test)
 test('CTCSS RX Test', ctcss_rx_test, timeout : 300)
 test('DTMF RX Test', dtmf_rx_test, timeout : 300)
