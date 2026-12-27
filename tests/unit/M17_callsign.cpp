@@ -43,3 +43,23 @@ TEST_CASE("Decode callsign AB1CD", "[m17][callsign]")
     const char *actual = test;
     REQUIRE(strcmp(expected, actual) == 0);
 }
+
+TEST_CASE("Decode all-zero callsign as the default one", "[m17][callsign]")
+{
+    M17::call_t callsign = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+
+    REQUIRE(M17::Callsign(callsign) == M17::Callsign());
+    REQUIRE_FALSE(M17::Callsign("DB2OE") == M17::Callsign());
+}
+
+TEST_CASE("Tell reflectors from other callsigns", "[m17][callsign]")
+{
+    // As received: encoded, then decoded
+    M17::call_t encoded = M17::Callsign("M17-D22 C");
+    REQUIRE(M17::Callsign(encoded).isReflector());
+    REQUIRE_FALSE(M17::Callsign(encoded).isSpecial());
+
+    for (const char *call : { "DB2OE", "ALL", "ECHO", "INFO", "UNLINK", "M17",
+                              "M17AB", "DB2OE-M17", "" })
+        REQUIRE_FALSE(M17::Callsign(call).isReflector());
+}

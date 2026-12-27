@@ -504,8 +504,15 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
                     switch (streamType.fields.encSubType) {
                         case META_EXTD_CALLSIGN: {
-                            extendedCall = true;
                             Callsign exCall1(meta.extended_call_sign.call1);
+                            // The first callsign is always present (M17 spec).
+                            // MMDVMHost sends it all-zero when a network
+                            // stream ends during an RF one: keep the callsign
+                            // already known
+                            if (exCall1 == Callsign())
+                                break;
+
+                            extendedCall = true;
                             Callsign exCall2(meta.extended_call_sign.call2);
 
                             // The source callsign only contains the last link when
@@ -552,9 +559,11 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                              || (status->canRxEn == false);
 
                 // Check if the destination callsign of the incoming transmission
-                // matches with ours
+                // matches with ours. A transmission to a reflector is meant
+                // for everybody listening to it: a repeater sends it out again
+                // with the reflector still as destination
                 bool callMatch = (Callsign(status->source_address) == dst)
-                              || dst.isSpecial();
+                              || dst.isSpecial() || dst.isReflector();
 
                 // Open audio path only for stream frames of a voice stream
                 // (M17 spec: Data and Voice+Data streams are not played as

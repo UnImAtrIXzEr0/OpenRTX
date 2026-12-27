@@ -11,6 +11,7 @@ using namespace M17;
 
 static const char BROADCAST_CALL[] = "ALL";
 static const char INVALID_CALL[] = "INVALID";
+static const char REFLECTOR_PREFIX[] = "M17-";
 static const char charMap[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/.";
 
 Callsign::Callsign() : Callsign(INVALID_CALL)
@@ -71,6 +72,11 @@ bool Callsign::isSpecial() const
         return true;
 
     return false;
+}
+
+bool Callsign::isReflector() const
+{
+    return std::strncmp(call, REFLECTOR_PREFIX, strlen(REFLECTOR_PREFIX)) == 0;
 }
 
 Callsign::operator std::string() const
