@@ -69,14 +69,14 @@ TEST_CASE("Default microphone values are marked", "[ui][audio]")
     CHECK(value(AM_GAIN_M17) == "20 dB");
 
 #ifdef CONFIG_DTMF
-    const uint8_t items[] = {AM_GAIN_NFM, AM_GAIN_FM, AM_COMPRESSOR};
-    for(uint8_t item : items)
+    const uint8_t items[] = { AM_GAIN_NFM, AM_GAIN_FM, AM_COMPRESSOR };
+    for (uint8_t item : items)
         CHECK(value(item).find(" (Std)") != std::string::npos);
 
-    state.settings.fmMicAttNfm  ^= 1;
-    state.settings.fmMicAttFm   ^= 1;
+    state.settings.fmMicAttNfm ^= 1;
+    state.settings.fmMicAttFm ^= 1;
     state.settings.fmCompressor ^= 1;
-    for(uint8_t item : items)
+    for (uint8_t item : items)
         CHECK(value(item).find("(Std)") == std::string::npos);
 #endif
 }
