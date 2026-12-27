@@ -65,6 +65,13 @@ extern const struct Adc adc1;
 /* Microphone audio input: the driver oversamples it, see audio_MDx.cpp */
 #define CONFIG_MIC_GAIN 32
 
+/*
+ * FM mic gain on 12.5 kHz channels -4 dB, taken over from the MD-UV3x0. Not
+ * measured on this radio: 4.5 dB above the TYT firmware, see fmMicGain() in
+ * radio_MD3x0.cpp.
+ */
+#define FM_MIC_ATT_NFM_DEFAULT 4
+
 /* M17 decoded voice gain, as M17 audio is quite low on this radio */
 #define CONFIG_M17_DECODE_GAIN 4
 

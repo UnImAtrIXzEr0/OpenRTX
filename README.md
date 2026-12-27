@@ -283,7 +283,7 @@ tinySA Ultra and a multimeter.
 
 | Feature | Status | Evidence |
 | --- | --- | --- |
-| Mic gain NFM / FM (0 to -15 dB, defaults -9 / -6) | ✅ / ⚠️ | test61, 20 Dec, speech sample at 6-7 cm, peak (p99.9) deviation: NFM -9 dB 1.36 kHz, -3 dB 2.70 kHz (limiter at 2.5 kHz reached); FM 25 kHz -6 dB 1.63 kHz, 0 dB 3.48 kHz. Recommendation for NFM: -6 to -4 dB. FM 25 kHz never reaches 5 kHz |
+| Mic gain NFM / FM (0 to -15 dB, defaults -4 / -6 on the MD-UV3x0 and MD-3x0, -9 / -6 on the DM-1701; NFM was -9 up to 1.0.0-beta.4, stored values are kept) | ✅ / ⚠️ | test61, 20 Dec, speech sample at 6-7 cm, peak (p99.9) deviation: NFM -9 dB 1.36 kHz, -3 dB 2.70 kHz (limiter at 2.5 kHz reached); FM 25 kHz -6 dB 1.63 kHz, 0 dB 3.48 kHz. 27 Dec, compressor off: NFM -4 dB 2.65 kHz. All on an RT3S, the -4 dB are not measured on the MD-3x0. FM 25 kHz never reaches 5 kHz |
 | 200 ms TX pre-roll + mic band-pass (TX start) | ✅ | IQ test39/40, 16 Dec |
 | CTCSS | ✅ | IQ test34, 15 Dec: 67.0 Hz, 363 Hz deviation, clean |
 | DTMF send (A-D on keys, stored sequences) | ✅ | IQ test34, 15 Dec: tone frequencies exact. DTMF receive display: not verified |

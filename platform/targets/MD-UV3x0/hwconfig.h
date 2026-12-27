@@ -81,6 +81,14 @@ extern const struct Adc adc1;
 #define CONFIG_MIC_GAIN 32
 
 /*
+ * FM mic gain on 12.5 kHz channels -4 dB. Speech deviation measured on one
+ * MD-UV380 (RT3S) with one speaker, compressor off: peaks 2.65 kHz and 90 % of
+ * the time below 0.56 kHz, against about 1.3 kHz peak at -9 dB, which was too
+ * quiet. 25 kHz channels keep their default until measured.
+ */
+#define FM_MIC_ATT_NFM_DEFAULT 4
+
+/*
  * Bytes of static memory for Codec2, see codec2_mem.c: a failed allocation
  * restarts the radio, and M17 needs most of the heap.
  */

@@ -1386,12 +1386,14 @@ ui_menu_hidden_test = executable('ui_menu_hidden_test',
                                  sources : unit_test_src + ['tests/unit/ui_menu_hidden.cpp'],
                                  kwargs  : unit_test_opts)
 
-# With the M17 mic gain default of the MD-UV3x0
+# With the mic gain defaults of the MD-UV3x0
 ui_mic_default_test = executable('ui_mic_default_test',
                                  sources : unit_test_src + ['tests/unit/ui_mic_default.cpp'],
                                  kwargs  : unit_test_opts + {
-                                   'c_args'   : linux_c_args + ['-DCONFIG_MIC_GAIN=32', '-DCONFIG_DTMF'],
-                                   'cpp_args' : linux_cpp_args + ['-DCONFIG_MIC_GAIN=32', '-DCONFIG_DTMF']})
+                                   'c_args'   : linux_c_args + ['-DCONFIG_MIC_GAIN=32', '-DCONFIG_DTMF',
+                                                                  '-DFM_MIC_ATT_NFM_DEFAULT=4'],
+                                   'cpp_args' : linux_cpp_args + ['-DCONFIG_MIC_GAIN=32', '-DCONFIG_DTMF',
+                                                                  '-DFM_MIC_ATT_NFM_DEFAULT=4']})
 
 # The same for a radio that lacks everything the menus can hide
 ui_menu_none_defs = ['-DCONFIG_NO_HW_VERSION', '-DCONFIG_NO_LED',
