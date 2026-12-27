@@ -144,6 +144,13 @@ jobs:
             const lines = [
               `### Firmware builds for \`${run.head_sha.slice(0, 7)}\``,
               '',
+              // Fork only: these are builds of an open pull request, so
+              // nobody should mistake them for a release.
+              '> [!CAUTION]',
+              '> **Untested build of an open pull request, not released.** Only install it if we',
+              '> asked you to test it. For your radio, use the newest version from',
+              '> [openrtx-releases](https://github.com/UnImAtrIXzEr0/openrtx-releases#downloads).',
+              '',
             ];
             // The build jobs are independent, so firmware can exist even
             // when the unit tests (or another job) failed. Don't let the
