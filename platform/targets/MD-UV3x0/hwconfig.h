@@ -197,6 +197,13 @@ extern const struct Adc adc1;
 #define M17_CHIP_MIC_LEVEL_DB 32
 
 /*
+ * FM deviation limiter of the HR_C6000 while transmitting FM, see setModLimit()
+ * in HR_Cx000.h. "ORTX-TEST fmlimit" changes it for a test until power-off. Not
+ * measured on this radio yet: the audio goes through the AT1846S behind it.
+ */
+#define CONFIG_FM_LIMITER
+
+/*
  * RX frequency correction per band (settings "rx_trim_vhf", "rx_trim_uhf"
  * over USB, Hz, default 0), and the CTCSS hold time over USB ("ctcss_hold",
  * ms). One RT3S had its NFM receive filter centred about 0.7 kHz above its

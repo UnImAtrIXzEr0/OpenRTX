@@ -54,6 +54,12 @@ static struct
 }
 txStarted;
 
+#ifdef CONFIG_FM_LIMITER
+// FM limiter of the HR_C6000 (register 0x3F) as the chip starts: valid outside
+// of FM transmissions, as the M17 baseband goes through the same modulator
+static uint8_t modLimitReset = 0;
+#endif
+
 void radio_init(const rtxStatus_t *rtxState)
 {
     config      = rtxState;
@@ -100,6 +106,10 @@ void radio_init(const rtxStatus_t *rtxState)
      */
     at1846s.init();
     radio_disableAfOutput();
+
+    #ifdef CONFIG_FM_LIMITER
+    modLimitReset = C6000.readCfgRegister(0x3F);
+    #endif
 }
 
 void radio_terminate()
@@ -280,6 +290,34 @@ static bool fmCompressor()
     return state.settings.fmCompressor != 0;
     #else
     return false;
+    #endif
+}
+
+/*
+ * FM deviation limiter for the bandwidth of the channel, on for the time of an
+ * FM transmission. A test bench can turn it off or set another value.
+ */
+static void fmLimiter(const bool on, const FmConfig cfg)
+{
+    #ifdef CONFIG_FM_LIMITER
+    if(on == false)
+    {
+        C6000.writeCfgRegister(0x3F, modLimitReset);
+        return;
+    }
+
+    C6000.setModLimit(cfg);
+
+    #ifdef CONFIG_USB_TEST
+    const int16_t limit = usbTest_fmLimit();
+    if(limit == FM_LIMIT_OFF)
+        C6000.writeCfgRegister(0x3F, modLimitReset);
+    else if(limit >= 0)
+        C6000.writeCfgRegister(0x3F, static_cast< uint8_t >(limit));
+    #endif
+    #else
+    (void) on;
+    (void) cfg;
     #endif
 }
 
@@ -731,6 +769,7 @@ void radio_enableTx()
                 cfg = cfg | FmConfig::COMP_EN;
             }
             fmMicAgc(true);
+            fmLimiter(true, cfg);
             C6000.startAnalogTx(TxAudioSource::MIC, cfg);
         }
             break;
@@ -837,6 +876,7 @@ void radio_disableRtx()
     if(radioStatus == TX)
     {
         C6000.stopAnalogTx();
+        fmLimiter(false, FmConfig::BW_25kHz);
     }
 
     at1846s.disableTone();

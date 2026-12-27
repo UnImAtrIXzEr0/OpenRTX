@@ -1551,7 +1551,7 @@ lastheard_test = executable('lastheard_test',
 usb_test_defs = ['-DCONFIG_USB_TEST', '-DCONFIG_TX_PWR_SUB_1W',
                  '-DCONFIG_FM_TEST_SIGNALS', '-DCONFIG_FM_MIC_LEVEL',
                  '-DCONFIG_USB_BUS_EVENTS', '-DCONFIG_M17_CHIP_MODEM',
-                 '-DCONFIG_M17_CHIP_MIC']
+                 '-DCONFIG_M17_CHIP_MIC', '-DCONFIG_FM_LIMITER']
 data_conversion_test = executable('data_conversion_test',
                                   sources : ['openrtx/src/core/data_conversion.c',
                                              'tests/unit/data_conversion.cpp'],
