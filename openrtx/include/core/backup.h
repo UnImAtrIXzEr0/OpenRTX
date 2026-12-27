@@ -76,6 +76,10 @@ void eflash_restore();
  *  "ORTX-WRITE"   start a flash restore (XMODEM receive), like the menu entry.
  *  "ORTX-GET"     list the radio settings, one "key=value" line each, then
  *                 "END" (capability "SET").
+ *  "ORTX-DEFAULTS" list the default values of this firmware on this radio,
+ *                 in the format of "ORTX-GET" (capability "DEF"). Texts are
+ *                 left out; m17_mic_db is the gain in dB used when the
+ *                 setting is 0. Read only.
  *  "ORTX-SET key=value" change one radio setting, reply "OK", "ERR KEY",
  *                 "ERR VALUE" or "ERR SYNTAX". The radio stores the change
  *                 like a change made in the menu. Keys: callsign, locator,

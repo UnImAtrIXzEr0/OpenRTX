@@ -464,6 +464,7 @@ void eflash_restore()
  *       the inbox (core/usb_sms.h)
  *  HEARD the M17 Last Heard log is kept in the flash at CONFIG_LASTHEARD_ADDR
  *       (core/lastheard.h), readable with RANGE
+ *  DEF  "ORTX-DEFAULTS" reports the default values of the settings
  */
 #if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_MD3x0) || defined(PLATFORM_DM1701)
 #define USB_CAP_RTXC " RTXC"
@@ -504,11 +505,11 @@ void eflash_restore()
 #if SECREG_NUM > 0
 #define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW " SET RANGE" \
                          USB_CAP_BOOT " BATT STAT" USB_CAP_HEARD USB_CAP_TEST \
-                         USB_CAP_SMS
+                         USB_CAP_SMS " DEF"
 #else
 #define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET RANGE" USB_CAP_BOOT \
                          " BATT STAT" USB_CAP_HEARD USB_CAP_TEST \
-                         USB_CAP_SMS
+                         USB_CAP_SMS " DEF"
 #endif
 
 #define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " USB_VERSION " ORTXSEG1" \
@@ -632,7 +633,8 @@ static const struct usbSetting usbSettings[] =
 #endif
 };
 
-#define USB_SETTING_META 20
+#define USB_SETTING_META    20
+#define USB_SETTING_M17_MIC 17
 
 #define USB_SETTINGS_NUM (sizeof(usbSettings) / sizeof(usbSettings[0]))
 
@@ -843,6 +845,30 @@ static void usbSendSettings()
         else
             snprintf(line, sizeof(line), "%s=%d", usbSettings[i].key,
                      usbSettingGet(i, &s));
+        usbReply(line);
+    }
+
+    usbReply("END");
+}
+
+/*
+ * Default values of the settings, in the format of "ORTX-GET". Texts have
+ * none. The M17 mic gain is the one in dB that its default 0 stands for.
+ */
+static void usbSendDefaults()
+{
+    char line[80];
+
+    for(size_t i = 0; i < USB_SETTINGS_NUM; i++)
+    {
+        if((usbSettingAvailable(i) == false) || (usbSettings[i].kind == US_TEXT))
+            continue;
+
+        int value = usbSettingGet(i, &default_settings);
+        if(i == USB_SETTING_M17_MIC)
+            value = codec_micGainDefaultDb();
+
+        snprintf(line, sizeof(line), "%s=%d", usbSettings[i].key, value);
         usbReply(line);
     }
 
@@ -1372,6 +1398,12 @@ static void usbHandleCommand(const char *cmd)
     if(strcmp(cmd, "ORTX-GET") == 0)
     {
         usbSendSettings();
+        return;
+    }
+
+    if(strcmp(cmd, "ORTX-DEFAULTS") == 0)
+    {
+        usbSendDefaults();
         return;
     }
 
