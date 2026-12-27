@@ -237,7 +237,8 @@ jobs:
   #
   # Assets carry no branch name, so a client finds them by radio:
   # openrtx_<radio>.<ext>, plus SHA256SUMS and build-info.json. Only the
-  # newest KEEP_TEST_RELEASES test releases are kept.
+  # newest KEEP_TEST_RELEASES test releases are kept, and each is marked as not
+  # released, with a link to the newest version release.
   #
   # A pushed version tag (v1.0.0-beta.1) is built and published the same way,
   # as a beta candidate: the firmware then already shows the version. After it
@@ -309,17 +310,32 @@ jobs:
           COMMIT_TIME: ${{ github.event.head_commit.timestamp }}
         run: |
           when="$(TZ='CET-1CEST,M3.5.0,M10.5.0/3' date -d "${COMMIT_TIME:-now}" '+%Y-%m-%d %H:%M %Z')"
+          # Marked as not released in the title and at the top of the notes, so
+          # nobody installs a test build by mistake: they point to the newest
+          # version release (beta or stable) instead.
           if [ -n "$VERSION" ]; then
-            title="Beta candidate ${VERSION} (${GITHUB_SHA::8}, ${when})"
+            title="UNTESTED beta candidate ${VERSION}, not released (${GITHUB_SHA::8}, ${when})"
             what="version tag ${GITHUB_REF_NAME}. Beta candidate, not yet tested on a radio, not a release"
           else
-            title="Test build ${GITHUB_SHA::8} (${when})"
-            what="branch ${GITHUB_REF_NAME}. Test firmware, not a stable release"
+            title="UNTESTED test build ${GITHUB_SHA::8}, not released (${when})"
+            what="branch ${GITHUB_REF_NAME}. Test firmware, not a release"
           fi
+          latest="$(gh api "repos/$GH_REPO/releases?per_page=100" \
+            --jq '[.[] | select(.draft | not) | select(.tag_name | test("^v[1-9][0-9]*\\."))] | sort_by(.published_at) | last | .tag_name // empty')"
+          if [ -n "$latest" ]; then
+            use="Please install the released version [${latest}](${GITHUB_SERVER_URL}/${GH_REPO}/releases/tag/${latest}) instead."
+          else
+            use="Please wait for a released version."
+          fi
+          notes="> [!WARNING]
+          > **Not released. Do not install this unless we asked you to test it.** It is built
+          > automatically and has not been tested on a radio. ${use}
+
+          Automatic build of ${GITHUB_REPOSITORY}@${GITHUB_SHA} (${what}). Build log: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           gh release create "$TAG" release/* \
             --prerelease --latest=false \
             --title "$title" \
-            --notes "Automatic build of ${GITHUB_REPOSITORY}@${GITHUB_SHA} (${what}). Build log: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            --notes "$notes"
       - name: Prune old test releases
         if: env.SKIP != '1'
         # Sort by tag name, not created_at: GitHub sets created_at to the date
