@@ -205,7 +205,7 @@ struct settings
     uint8_t  m17MicDb        : 5,  ///< M17 mic gain in dB, 0 = platform default
              fmCompressor    : 1,  ///< FM TX: HR_C6000 2:1 compressor on
              fmMicAgc        : 1,  ///< FM TX: HR_C6000 mic AGC on
-             _reserved3      : 1;  ///< Reserved for future use, keep set to 0
+             m17KeepReflDest : 1;  ///< M17: keep a reflector as destination after an over (1) or go back to ALL
     uint8_t  fmCompPoint     : 4,  ///< FM compressor 0 dB point, HR_C6000 0x2D[3:0]
              m17RxLevel      : 4;  ///< M17 RX audio level, 0 to +15 dB
     uint8_t  m17TxBass       : 4,  ///< M17 TX bass shelf, dB + AUDIO_EQ_ZERO
@@ -279,7 +279,7 @@ static const struct settings default_settings =
     0,                            // M17 mic gain: platform default
     false,                        // FM compressor off
     false,                        // FM mic AGC off
-    0,                            // not used
+    0,                            // M17 reflector destination for one over
     11,                           // FM compressor point: HR_C6000 default
     0,                            // M17 RX level: +0 dB
     AUDIO_EQ_ZERO,                // M17 TX bass 0 dB

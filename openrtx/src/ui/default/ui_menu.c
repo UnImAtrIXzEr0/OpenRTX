@@ -281,7 +281,8 @@ static bool _ui_knobChangesValue(uint8_t index)
             return true;
 #ifdef CONFIG_M17
         case SETTINGS_M17:
-            return (index == M17_SEND_LOCATOR) || (index == M17_CAN_RX);
+            return (index == M17_SEND_LOCATOR) || (index == M17_CAN_RX)
+                   || (index == M17_REFL_DEST);
 #endif
         case MENU_TEST_PAGE:
             return index == TP_TEST_SIGNAL;
@@ -971,6 +972,10 @@ int _ui_getM17ValueName(char *buf, uint8_t max_len, uint8_t index)
             sniprintf(buf, max_len, "%s", (last_state.settings.m17SendLocator) ?
                                                            currentLanguage->on :
                                                            currentLanguage->off);
+            break;
+        case M17_REFL_DEST:
+            sniprintf(buf, max_len, "%s",
+                      last_state.settings.m17KeepReflDest ? "Keep" : "1 Over");
             break;
     }
 

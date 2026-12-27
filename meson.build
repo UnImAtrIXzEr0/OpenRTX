@@ -1378,6 +1378,10 @@ ui_macro_keys_test = executable('ui_macro_keys_test',
                                 sources : unit_test_src + ['tests/unit/ui_macro_keys.cpp'],
                                 kwargs  : unit_test_opts)
 
+ui_m17_reflector_dest_test = executable('ui_m17_reflector_dest_test',
+                                        sources : unit_test_src + ['tests/unit/ui_m17_reflector_dest.cpp'],
+                                        kwargs  : unit_test_opts)
+
 ui_menu_hidden_test = executable('ui_menu_hidden_test',
                                  sources : unit_test_src + ['tests/unit/ui_menu_hidden.cpp'],
                                  kwargs  : unit_test_opts)
@@ -1616,6 +1620,7 @@ test('Codeplug Test',         cps_test)
 test('minmea conversion Test', minmea_conversion_test)
 test('UI Check Standby Test', ui_check_standby_test)
 test('UI Macro Keys Test', ui_macro_keys_test)
+test('UI M17 Reflector Destination Test', ui_m17_reflector_dest_test)
 test('M17 Packet Frame Test', m17_packet_test)
 test('M17 Frame Decoder Test', m17_decoder_test)
 test('M17 BERT Test', m17_bert_test)

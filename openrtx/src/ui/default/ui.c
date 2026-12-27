@@ -267,6 +267,7 @@ const char * settings_m17_items[] =
     "Send Locator",
     "Meta Text",
     "CAN RX Check",
+    "Refl. Dest",
 };
 
 #ifdef CONFIG_DTMF
@@ -2351,6 +2352,44 @@ static void _ui_m17CheckCommandDone(bool txOngoing, bool *sync_rtx)
     m17CommandPending = false;
     m17CommandSent    = false;
 }
+
+/*
+ * A reflector as destination applies to one transmission, which links the
+ * gateway to it, then broadcast is set. If kept, the reflector would mute the
+ * transmission on radios which only play broadcast ones, and would link the
+ * repeater back after somebody else has changed the reflector.
+ */
+static void _ui_m17CheckReflectorDone(bool txOngoing, bool *sync_rtx)
+{
+    static char sentDest[10] = "";  // Reflector of the current transmission
+    char *dest = state.channel.m17_dest;
+
+    if(txOngoing)
+    {
+        if((sentDest[0] == '\0') && (state.channel.mode == OPMODE_M17)
+           && (state.settings.m17KeepReflDest == 0)
+           && (state.channel.rx_only == false) && (state.txTimeout == false)
+           && (state.pttDisable == false) && _ui_m17IsReflector(dest))
+        {
+            strncpy(sentDest, dest, sizeof(sentDest) - 1);
+        }
+
+        return;
+    }
+
+    if(sentDest[0] == '\0')
+        return;
+
+    // Only if nobody changed the destination in the meantime
+    if(strncmp(dest, sentDest, sizeof(sentDest)) == 0)
+    {
+        strncpy(dest, "ALL", sizeof(state.channel.m17_dest));
+        *sync_rtx = true;
+        _ui_m17ShowDest();
+    }
+
+    sentDest[0] = '\0';
+}
 #endif // CONFIG_M17
 
 /*
@@ -4206,6 +4245,7 @@ void ui_updateFSM(bool *sync_rtx)
 
 #ifdef CONFIG_M17
     _ui_m17CheckCommandDone(txOngoing, sync_rtx);
+    _ui_m17CheckReflectorDone(txOngoing, sync_rtx);
 #endif
 
     // Monitor ends when transmitting
@@ -5336,6 +5376,8 @@ void ui_updateFSM(bool *sync_rtx)
                         state.settings.m17_can_rx = !state.settings.m17_can_rx;
                     else if(ui_state.menu_selected == M17_SEND_LOCATOR)
                         state.settings.m17SendLocator = !state.settings.m17SendLocator;
+                    else if(ui_state.menu_selected == M17_REFL_DEST)
+                        state.settings.m17KeepReflDest = !state.settings.m17KeepReflDest;
                 }
                 else if((msg.keys & KEY_ENTER) && _ui_m17TextEntry(ui_state.menu_selected))
                 {
