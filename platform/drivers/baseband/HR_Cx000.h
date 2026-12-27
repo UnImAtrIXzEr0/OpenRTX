@@ -181,6 +181,15 @@ public:
     }
 
     /**
+     * Set the FM TX soft limiter, which caps the peak deviation, for the
+     * bandwidth selected in a TX configuration.
+     *
+     * @param cfg: TX configuration parameters, of which only the bandwidth
+     * is used.
+     */
+    void setModLimit(const FmConfig cfg);
+
+    /**
      * Set the value of a configuration register.
      *
      * @param reg: register number.
@@ -302,15 +311,6 @@ private:
         ScopedChipSelect cs(uSpi, uCs);
         spi_send(uSpi, seq, len);
     }
-
-    /**
-     * Set the FM TX soft limiter, which caps the peak deviation, for the
-     * bandwidth selected in a TX configuration.
-     *
-     * @param cfg: TX configuration parameters, of which only the bandwidth
-     * is used.
-     */
-    void setModLimit(const FmConfig cfg);
 
     /*
      * FM TX limiter values, register 0x3F (HR_C6000 datasheet, pages 54 and
