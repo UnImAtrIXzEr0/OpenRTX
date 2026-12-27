@@ -206,6 +206,7 @@ enum settingsM17Items
     M17_SEND_LOCATOR,
     M17_METATEXT,
     M17_CAN_RX,
+    M17_REFL_DEST,
 };
 
 #ifdef CONFIG_DTMF

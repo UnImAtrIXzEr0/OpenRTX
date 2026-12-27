@@ -71,6 +71,13 @@ public:
     bool isSpecial() const;
 
     /**
+     * Test if callsign is the module of an M17 reflector, e.g. "M17-M17 C".
+     *
+     * @return true if the callsign starts with "M17-"
+     */
+    bool isReflector() const;
+
+    /**
      * Type-conversion operator to retrieve the callsign in encoded format
      *
      * @return the base-40 encoded version of the callsign
