@@ -1386,6 +1386,13 @@ ui_menu_hidden_test = executable('ui_menu_hidden_test',
                                  sources : unit_test_src + ['tests/unit/ui_menu_hidden.cpp'],
                                  kwargs  : unit_test_opts)
 
+# With the M17 mic gain default of the MD-UV3x0
+ui_mic_default_test = executable('ui_mic_default_test',
+                                 sources : unit_test_src + ['tests/unit/ui_mic_default.cpp'],
+                                 kwargs  : unit_test_opts + {
+                                   'c_args'   : linux_c_args + ['-DCONFIG_MIC_GAIN=32', '-DCONFIG_DTMF'],
+                                   'cpp_args' : linux_cpp_args + ['-DCONFIG_MIC_GAIN=32', '-DCONFIG_DTMF']})
+
 # The same for a radio that lacks everything the menus can hide
 ui_menu_none_defs = ['-DCONFIG_NO_HW_VERSION', '-DCONFIG_NO_LED',
                      '-DCONFIG_NO_VOICE_OUTPUT', '-DCONFIG_NO_CTCSS_RX',
@@ -1638,6 +1645,7 @@ test('RTX TX Disable Test', rtx_tx_disable_test)
 test('M17 Packet Disassembly Test', m17_packet_disassembly_test)
 test('M17 Packet Framing Test', m17_packet_framing_test)
 test('UI Hidden Menu Entries Test', ui_menu_hidden_test)
+test('UI Default Mic Values Test', ui_mic_default_test)
 test('UI Hidden Menu Entries Test, nothing fitted', ui_menu_hidden_none_test)
 test('M17 SMS Packet Test', m17_sms_packet_test)
 test('M17 Packet OpMode Test', m17_packet_opmode_test)
