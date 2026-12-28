@@ -197,11 +197,15 @@ extern const struct Adc adc1;
 #define M17_CHIP_MIC_LEVEL_DB 32
 
 /*
- * FM deviation limiter of the HR_C6000 while transmitting FM, see setModLimit()
- * in HR_Cx000.h. "ORTX-TEST fmlimit" changes it for a test until power-off. Not
- * measured on this radio yet: the audio goes through the AT1846S behind it.
+ * FM deviation limiter of the HR_C6000 while transmitting FM (register 0x3F),
+ * for 12.5 and 25 kHz channels. The pre-emphasis of the AT1846S comes behind
+ * it, so the values are lower than those of a radio modulated by the HR_C6000
+ * itself, see FM_LIMIT_12P5 in HR_Cx000.h. "ORTX-TEST fmlimit" changes them for
+ * a test until power-off.
  */
 #define CONFIG_FM_LIMITER
+#define FM_LIMITER_12P5 3
+#define FM_LIMITER_25 6
 
 /*
  * RX frequency correction per band (settings "rx_trim_vhf", "rx_trim_uhf"

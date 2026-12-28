@@ -583,10 +583,19 @@ static void cmdM17Eq(const char *arg, char *reply, size_t len)
 #ifdef CONFIG_FM_LIMITER
 /*
  * "fmlimit <on|off|0..255>": FM deviation limiter as in the firmware, off or
- * with another register value, from the next transmission on.
+ * with another register value, from the next transmission on. "fmlimit state"
+ * tells which.
  */
 static void cmdFmLimit(const char *arg, char *reply, size_t len)
 {
+    if (strcmp(arg, "state") == 0) {
+        if (fmLimit == FM_LIMIT_DEFAULT)
+            snprintf(reply, len, "OK fmlimit on");
+        else
+            snprintf(reply, len, "OK fmlimit %d", (int)fmLimit);
+        return;
+    }
+
     char *end;
     long val = strtol(arg, &end, 10);
 

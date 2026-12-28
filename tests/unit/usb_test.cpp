@@ -598,7 +598,9 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
     REQUIRE(usbTest_fmLimit() == FM_LIMIT_DEFAULT);
     REQUIRE(cmd("fmlimit 256") == "ERR VALUE");
     REQUIRE(cmd("fmlimit -1") == "ERR VALUE");
+    REQUIRE(cmd("fmlimit state") == "OK fmlimit on");
     REQUIRE(cmd("fmlimit 5") == "OK fmlimit 5");
+    REQUIRE(cmd("fmlimit state") == "OK fmlimit 5");
     REQUIRE(usbTest_fmLimit() == 5);
     REQUIRE(cmd("fmlimit on") == "OK fmlimit on");
     REQUIRE(usbTest_fmLimit() == FM_LIMIT_DEFAULT);
