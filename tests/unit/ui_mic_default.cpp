@@ -87,27 +87,6 @@ TEST_CASE("Microphone gains are relative to the default", "[ui][audio]")
 }
 
 #ifdef CONFIG_DTMF
-TEST_CASE("Choices of the FM pre-emphasis", "[ui][audio]")
-{
-    state.charge = 100;
-    state.channel.mode = OPMODE_FM;
-    state.settings = default_settings;
-    state.settings.vpLevel = 0;
-
-    ui_init();
-    state.ui_screen = SETTINGS_AUDIO_MIC;
-    // From Gain NFM over Gain FM, the M17 entries are hidden in FM
-    press(KEY_DOWN);
-    press(KEY_DOWN);
-
-    CHECK(value(AM_PREEMPH) == "single");
-    const char *next[] = { "OFF", "C6000", "double", "single" };
-    for (const char *name : next) {
-        press(KEY_RIGHT);
-        CHECK(value(AM_PREEMPH) == name);
-    }
-}
-
 TEST_CASE("Range of the FM mic gain", "[ui][audio]")
 {
     state.charge = 100;

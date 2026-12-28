@@ -85,18 +85,15 @@ enum txTimeout
 enum fmPreEmph
 {
     FM_PREEMPH_DOUBLE = 0,   ///< HR_C6000 and AT1846S (original behaviour)
-    FM_PREEMPH_SINGLE = 1,   ///< AT1846S only
+    FM_PREEMPH_SINGLE = 1,   ///< One stage: CONFIG_FM_PREEMPH_C6000, or AT1846S
     FM_PREEMPH_OFF    = 2,   ///< No pre-emphasis
-    FM_PREEMPH_C6000  = 3,   ///< HR_C6000 only, for tests
 };
 
-/** Choices of enum fmPreEmph: radios with a single stage only have it on or off */
+/** First choice of enum fmPreEmph: radios with a single stage have no double */
 #ifdef CONFIG_FM_PREEMPH_ONE_STAGE
 #define FM_PREEMPH_FIRST FM_PREEMPH_SINGLE
-#define FM_PREEMPH_LAST FM_PREEMPH_OFF
 #else
 #define FM_PREEMPH_FIRST FM_PREEMPH_DOUBLE
-#define FM_PREEMPH_LAST FM_PREEMPH_C6000
 #endif
 
 /**
@@ -279,7 +276,7 @@ static const struct settings default_settings =
     1,                            // FM mic gain on 25 kHz channels: -6 dB
 #if defined(CONFIG_DTMF) && !defined(CONFIG_DTMF_SETTINGS_LAST)
     0,                            // not used
-    FM_PREEMPH_SINGLE,            // FM pre-emphasis in the AT1846S only
+    FM_PREEMPH_SINGLE,            // FM pre-emphasis in one stage
     false,                        // FM de-emphasis on
     2,                            // FM mic gain: -9 dB (NFM), see radio driver
     { "", "", "", "" },           // No stored DTMF sequences
@@ -322,7 +319,7 @@ static const struct settings default_settings =
     0,                            // RX frequency correction UHF: none
 #if defined(CONFIG_DTMF) && defined(CONFIG_DTMF_SETTINGS_LAST)
     0,                            // not used
-    FM_PREEMPH_SINGLE,            // FM pre-emphasis in the AT1846S only
+    FM_PREEMPH_SINGLE,            // FM pre-emphasis in one stage
     false,                        // FM de-emphasis on
     2,                            // FM mic gain: -9 dB (NFM), see radio driver
     { "", "", "", "" },           // No stored DTMF sequences

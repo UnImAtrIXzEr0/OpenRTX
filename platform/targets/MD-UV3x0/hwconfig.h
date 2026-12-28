@@ -207,6 +207,14 @@ extern const struct Adc adc1;
 #define M17_CHIP_MIC_LEVEL_DB 32
 
 /*
+ * FM pre-emphasis "single" in the HR_C6000 instead of the AT1846S. Tones on an
+ * RT3S, 2.5 against 1 kHz: the stage of the HR_C6000 lifts by 10.2 dB (6.7 dB
+ * in an earlier run at higher level), the one of the AT1846S only by 3.2 to
+ * 3.7 dB. 750 us would be 8 dB.
+ */
+#define CONFIG_FM_PREEMPH_C6000
+
+/*
  * FM deviation limiter of the HR_C6000 while transmitting FM (register 0x3F),
  * for 12.5 and 25 kHz channels. The pre-emphasis of the AT1846S comes behind
  * it, so the values are lower than those of a radio modulated by the HR_C6000

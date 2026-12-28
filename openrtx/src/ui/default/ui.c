@@ -2913,7 +2913,7 @@ static void _ui_changeAudio(bool mic, uint8_t item, int dir)
                 // A list of choices: wraps around
                 st->fmPreEmph = FM_PREEMPH_FIRST
                               + _ui_wrapStep(st->fmPreEmph - FM_PREEMPH_FIRST,
-                                             dir, FM_PREEMPH_LAST + 1
+                                             dir, FM_PREEMPH_OFF + 1
                                                   - FM_PREEMPH_FIRST);
                 break;
             case AM_COMPRESSOR:
