@@ -138,6 +138,11 @@ static void updatePersistentStorage()
     if (debouncer_update(&settingsDb, &settings, sizeof(settings)))
         settings_save(&settings);
 
+    // The channel of the USB test mode is not the user's: a radio that loses
+    // its power meanwhile must not start with it
+    if (usbTest_active())
+        return;
+
     if (debouncer_update(&vfoDb, &vfo, sizeof(vfo)))
         vfo_save(&vfo);
 }
