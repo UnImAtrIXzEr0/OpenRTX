@@ -297,7 +297,7 @@ tinySA Ultra and a multimeter.
 | CTCSS tail elimination, RX (mute on the shift of the received tone, max 400 ms) | ✅ / ⚠️ | test66, 20 Dec, B210 as station: squelch closes 170-290 ms before the carrier ends at 180° and 120°, following transmissions normal, 435 and 145.5 MHz. On a real repeater (438.450 MHz, which sends no phase shift but drops CTCSS ~0.4 s before the carrier) no noise tail with Off/180/240. A repeater that really sends a phase shift is not tested |
 | Squelch off opens the squelch | ✅ | 25 Dec (4d10f25), by ear |
 | Tone squelch mutes when the carrier ends | ✅ | 25 Dec (8b2f756), CTCSS 88.5 Hz between RT3S and MD-380, tail elimination off, by ear |
-| Mic level bar while transmitting | 🔧 | FM bar fix not confirmed on hardware |
+| Mic level bar while transmitting | ✅ M17 | Not in FM: the level the AT1846S reports on the MD-UV3x0 does not change with speech (RT3S, 28 Dec) |
 
 ### Radio, display, battery
 

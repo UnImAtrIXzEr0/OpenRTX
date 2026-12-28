@@ -126,8 +126,11 @@ extern const struct Adc adc1;
 /* CTCSS squelch tail elimination (phase shift at the end of TX) */
 #define CONFIG_CTCSS_TAIL
 
-/* FM TX mic level from the AT1846S, for the level bar */
-#define CONFIG_FM_MIC_LEVEL
+/*
+ * No CONFIG_FM_MIC_LEVEL: the mic level of the AT1846S does not see the voice.
+ * It reads -46 dB on an RT3S, for loud speech as well as with the microphone
+ * cut off, and only a click at the start of the transmission.
+ */
 
 /* Volume knob also lowers the AT1846S RX audio gain at the low end in FM */
 #define CONFIG_FM_RX_VOLUME
