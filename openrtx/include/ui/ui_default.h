@@ -38,6 +38,13 @@
 #define FM_MIC_ATT_NFM_MIN 0
 #endif
 
+/**
+ * Settings > Audio > Microphone shows the mic gains relative to the default of
+ * the radio, 0 dB, and changes them by up to this many dB. The settings and the
+ * USB keys keep the values of the driver.
+ */
+#define MIC_GAIN_RANGE_DB 6
+
 enum uiScreen
 {
     MAIN_VFO = 0,

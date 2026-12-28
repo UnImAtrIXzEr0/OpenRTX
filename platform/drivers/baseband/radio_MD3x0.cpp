@@ -400,7 +400,7 @@ static void stopLineTone()
 /**
  * FM microphone gain of the HR_C5000 for the settings "Gain NFM" and "Gain FM"
  * (0 to -15 dB). -9 dB for NFM and -6 dB for FM stand for the +3 dB of the TYT
- * firmware on both bandwidths. The default for NFM is higher, see
+ * firmware on both bandwidths. The defaults are higher, see
  * FM_MIC_ATT_NFM_DEFAULT in hwconfig.h. The chip has steps of 1.5 dB.
  */
 static int8_t fmMicGain()

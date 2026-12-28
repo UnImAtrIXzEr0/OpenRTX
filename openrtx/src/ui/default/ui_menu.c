@@ -1798,14 +1798,19 @@ static void _ui_printOnOff(char *buf, uint8_t max_len, bool on)
                                      : currentLanguage->off);
 }
 
-// Equalizer value, stored as dB + AUDIO_EQ_ZERO
-static void _ui_printEq(char *buf, uint8_t max_len, uint8_t value)
+// Value with its sign
+static void _ui_printDb(char *buf, uint8_t max_len, int db)
 {
-    int db = (int) value - AUDIO_EQ_ZERO;
     if(db > 0)
         sniprintf(buf, max_len, "+%d dB", db);
     else
         sniprintf(buf, max_len, "%d dB", db);
+}
+
+// Equalizer value, stored as dB + AUDIO_EQ_ZERO
+static void _ui_printEq(char *buf, uint8_t max_len, uint8_t value)
+{
+    _ui_printDb(buf, max_len, (int) value - AUDIO_EQ_ZERO);
 }
 
 // Appended to a value which is the default of the firmware
@@ -1823,14 +1828,13 @@ int _ui_getAudioMicValueName(char *buf, uint8_t max_len, uint8_t index)
     {
 #ifdef CONFIG_DTMF
         case AM_GAIN_NFM:
-            sniprintf(buf, max_len, "%d dB%s", -(int) _ui_fmMicAttNfm(st),
-                      _ui_defaultMark(st->fmMicAttNfm
-                                      == default_settings.fmMicAttNfm));
+            // Mic gains relative to the default, see MIC_GAIN_RANGE_DB
+            _ui_printDb(buf, max_len,
+                        default_settings.fmMicAttNfm - _ui_fmMicAttNfm(st));
             break;
         case AM_GAIN_FM:
-            sniprintf(buf, max_len, "%d dB%s", -(int) st->fmMicAttFm,
-                      _ui_defaultMark(st->fmMicAttFm
-                                      == default_settings.fmMicAttFm));
+            _ui_printDb(buf, max_len,
+                        default_settings.fmMicAttFm - st->fmMicAttFm);
             break;
         case AM_PREEMPH:
         {
@@ -1863,10 +1867,10 @@ int _ui_getAudioMicValueName(char *buf, uint8_t max_len, uint8_t index)
 #ifdef CONFIG_M17
         case AM_GAIN_M17:
         {
-            const int def = codec_micGainDefaultDb();
-            int db = (settings_m17MicDb(st) == 0) ? def
-                                                  : (int) settings_m17MicDb(st);
-            sniprintf(buf, max_len, "%d dB%s", db, _ui_defaultMark(db == def));
+            // Stored as 0 for the default
+            const int db = settings_m17MicDb(st);
+            _ui_printDb(buf, max_len,
+                        (db == 0) ? 0 : (db - codec_micGainDefaultDb()));
             break;
         }
         case AM_FILTER_M17:

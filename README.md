@@ -108,8 +108,8 @@ Everything without a mark was tested on one RT3S; builds, dates and measured val
 - **Distance and direction** to stations that send a position; your own locator can be sent
   without GPS.
 - **Last Heard log** kept in flash: time, duration, level, destination. 🔧
-- **Microphone and speaker settings**: gain up to 42 dB with soft limiter, voice filter, bass and
-  treble for both directions. ✅ / 🔧 (microphone side tested, speaker side not)
+- **Microphone and speaker settings**: gains relative to the default (0 dB), soft limiter, voice
+  filter, bass and treble for both directions. ✅ / 🔧 (microphone side tested, speaker side not)
 - **BERT** (bit error test) for transmit and receive, as in the M17 specification.
 
 ### FM
@@ -258,7 +258,7 @@ tinySA Ultra and a multimeter.
 | Feature | Status | Evidence |
 | --- | --- | --- |
 | TX audio chain: exact mic sample rate, decimation filters, PWM/DAC buffer sync | ✅ | IQ recordings 13-14 Dec: own TX decoded without errors (406/406 frames), M17 cal deviation 3.22-3.37 kHz (spec 3394 Hz ±5 %), symbol rate 4799.97 Bd |
-| M17 mic gain (6-42 dB, default 30 on the MD-UV3x0, MD-3x0 and DM-1701) with soft limiter, and mic filter | ✅ | 21 Dec, one voice, RT3S by cable into a USRP B210: 36 dB is about 4 dB louder than 30 dB, no clipping; 22 Dec (test74): four voice transmissions without clipping. Gains above 36 dB not tested |
+| M17 mic gain with soft limiter, and mic filter. The menu shows the gain relative to the default, -6 to +6 dB; 0 dB is a gain of 30 dB on the MD-UV3x0, MD-3x0 and DM-1701 | ✅ | 21 Dec, one voice, RT3S by cable into a USRP B210: 36 dB is about 4 dB louder than 30 dB, no clipping; 22 Dec (test74): four voice transmissions without clipping. Gains above 36 dB not tested |
 | Transmit equalizer for the analog path (`m17_tx_eq`, on by default) | ✅ | 21 Dec, by cable into a USRP B210: symbol EVM 9.0-9.8 % without, 5.2-6.3 % with. Values measured on **one** radio |
 | TX LED: red, yellow only on strong microphone overdrive | 🔧 | test75. Yellow not triggered on the test bench |
 | M17 carrier correction (`m17_dc`, default -33) | ✅ | test61, 20 Dec, M17 carrier vs FM carrier: +4/+5/+7 Hz at 435 MHz, 0/+5/-14 Hz at 145.5 MHz (before: about +330..+380 Hz). Default measured on **one** radio only |
@@ -283,7 +283,8 @@ tinySA Ultra and a multimeter.
 
 | Feature | Status | Evidence |
 | --- | --- | --- |
-| Mic gain NFM / FM (0 to -15 dB, defaults -4 / -6 on the MD-UV3x0 and MD-3x0, -9 / -6 on the DM-1701; NFM was -9 up to 1.0.0-beta.4, stored values are kept) | ✅ / ⚠️ | test61, 20 Dec, speech sample at 6-7 cm, peak (p99.9) deviation: NFM -9 dB 1.36 kHz, -3 dB 2.70 kHz (limiter at 2.5 kHz reached); FM 25 kHz -6 dB 1.63 kHz, 0 dB 3.48 kHz. 27 Dec, compressor off: NFM -4 dB 2.65 kHz. All on an RT3S. FM 25 kHz never reaches 5 kHz. MD-380, 28 Dec, with its limiter: NFM -4 dB 2.27 kHz with normal and 2.31 kHz with loud speech |
+| Mic gain NFM / FM. The menu shows it relative to the default, -6 to +6 dB (NFM up to +4 on the MD-UV3x0 and +1 on the MD-3x0, FM up to +3). 0 dB is -4 / -3 dB of the driver on the MD-UV3x0 and MD-3x0, -9 / -6 on the DM-1701; it was -9 / -6 everywhere up to 1.0.0-beta.4, stored values are kept | ✅ / ⚠️ | Values of the driver, as over USB. test61, 20 Dec, speech sample at 6-7 cm, peak (p99.9) deviation: NFM -9 dB 1.36 kHz, -3 dB 2.70 kHz (limiter at 2.5 kHz reached); FM 25 kHz -6 dB 1.63 kHz, 0 dB 3.48 kHz. 27 Dec, compressor off: NFM -4 dB 2.65 kHz. 28 Dec, normal speech with the limiter, highest peak: FM 25 kHz -6 dB 1.87 kHz, -3 dB 3.70 kHz, 0 dB 4.10 kHz. All on an RT3S. MD-380, 28 Dec, with its limiter: NFM -4 dB 2.27 kHz with normal and 2.31 kHz with loud speech, FM 25 kHz -3 dB 4.42 kHz with normal speech |
+| FM deviation limiter: MD-UV3x0 (since after 1.0.0-beta.4) and MD-3x0 | ✅ | RT3S, 28 Dec, loud speech with the highest gain, highest peak: 12.5 kHz 9.95 kHz without and 2.74 kHz with it, 25 kHz 5.27 kHz with it |
 | 200 ms TX pre-roll + mic band-pass (TX start) | ✅ | IQ test39/40, 16 Dec |
 | CTCSS | ✅ | IQ test34, 15 Dec: 67.0 Hz, 363 Hz deviation, clean |
 | DTMF send (A-D on keys, stored sequences) | ✅ | IQ test34, 15 Dec: tone frequencies exact. DTMF receive display: not verified |
@@ -361,8 +362,6 @@ One UHF MD-380 without hardware modification, 24 and 25 Dec, at 435 MHz unless n
 - **Absolute frequency** is not verified against a calibrated reference. The RTL-SDR measurements
   only give differences; the settled carrier was ~75 Hz (0.17 ppm) below a Hytera DP4801e
   reference on 14 Dec.
-- **FM 25 kHz** reaches only about **3.5 kHz deviation**, not 5 kHz, even at 0 dB mic gain
-  (measured test61, 20 Dec).
 - **M17 receive fixes** for fading signals were measured only with a USRP B210 as the source; the
   voice concealment has not been listened to, and the stream-end fix has no hardware test of its
   own yet.

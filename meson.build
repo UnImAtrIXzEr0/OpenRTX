@@ -1391,9 +1391,9 @@ ui_mic_default_test = executable('ui_mic_default_test',
                                  sources : unit_test_src + ['tests/unit/ui_mic_default.cpp'],
                                  kwargs  : unit_test_opts + {
                                    'c_args'   : linux_c_args + ['-DCONFIG_MIC_GAIN=32', '-DCONFIG_DTMF',
-                                                                  '-DFM_MIC_ATT_NFM_DEFAULT=4'],
+                                                                  '-DFM_MIC_ATT_NFM_DEFAULT=4', '-DFM_MIC_ATT_FM_DEFAULT=3'],
                                    'cpp_args' : linux_cpp_args + ['-DCONFIG_MIC_GAIN=32', '-DCONFIG_DTMF',
-                                                                  '-DFM_MIC_ATT_NFM_DEFAULT=4']})
+                                                                  '-DFM_MIC_ATT_NFM_DEFAULT=4', '-DFM_MIC_ATT_FM_DEFAULT=3']})
 
 # The same for a radio that lacks everything the menus can hide
 ui_menu_none_defs = ['-DCONFIG_NO_HW_VERSION', '-DCONFIG_NO_LED',
@@ -1406,7 +1406,8 @@ ui_menu_hidden_none_test = executable('ui_menu_hidden_none_test',
                                         'cpp_args' : linux_cpp_args + ui_menu_none_defs})
 
 # With the lowest mic attenuation of the MD-3x0
-ui_mic_gain_max_defs = ['-DCONFIG_DTMF', '-DFM_MIC_ATT_NFM_MIN=3']
+ui_mic_gain_max_defs = ['-DCONFIG_DTMF', '-DFM_MIC_ATT_NFM_MIN=3',
+                        '-DFM_MIC_ATT_NFM_DEFAULT=4', '-DFM_MIC_ATT_FM_DEFAULT=3']
 ui_mic_gain_max_test = executable('ui_mic_gain_max_test',
                                   sources : unit_test_src + ['tests/unit/ui_mic_gain_max.cpp'],
                                   kwargs  : unit_test_opts + {

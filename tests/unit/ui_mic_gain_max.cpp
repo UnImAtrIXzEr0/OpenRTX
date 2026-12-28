@@ -6,7 +6,8 @@
 
 /*
  * On a radio that can't do the highest FM mic gains, Settings > Audio >
- * Microphone > Gain NFM ends below 0 dB and shows the gain that is in use.
+ * Microphone > Gain NFM ends at the highest one it can do and shows the gain
+ * that is in use, relative to the default of -4 dB.
  */
 
 #include <catch2/catch_test_macros.hpp>
@@ -68,15 +69,15 @@ TEST_CASE("Gain NFM ends at the highest gain of the radio", "[ui][audio]")
     CHECK(state.settings.fmMicAttNfm == 3);
     press(KEY_RIGHT);
     CHECK(state.settings.fmMicAttNfm == 3);
-    CHECK(value(AM_GAIN_NFM) == "-3 dB");
+    CHECK(value(AM_GAIN_NFM) == "+1 dB");
 
     // Stored by an older version or restored from another radio
     state.settings.fmMicAttNfm = 0;
-    CHECK(value(AM_GAIN_NFM) == "-3 dB");
+    CHECK(value(AM_GAIN_NFM) == "+1 dB");
     press(KEY_LEFT);
     CHECK(state.settings.fmMicAttNfm == 4);
 
     // 25 kHz channels have the whole range
     state.settings.fmMicAttFm = 0;
-    CHECK(value(AM_GAIN_FM) == "0 dB");
+    CHECK(value(AM_GAIN_FM) == "+3 dB");
 }
