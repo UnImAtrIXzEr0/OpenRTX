@@ -68,7 +68,7 @@ TEST_CASE("FM mic gain above 0 dB", "[ui][audio]")
     press(KEY_RIGHT);
     CHECK(settings_fmMicGain(&state.settings, false) == 1);
     CHECK(value(AM_GAIN_NFM) == "+2 dB");
-    // Older firmware reads 0 dB
+    // Above 0 dB there is no attenuation
     CHECK(state.settings.fmMicAttNfm == 0);
 
     for (int i = 0; i < 10; i++)

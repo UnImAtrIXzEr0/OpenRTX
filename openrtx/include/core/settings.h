@@ -342,8 +342,8 @@ static const struct settings default_settings =
 };
 
 /**
- * FM mic gain in dB. Above 0 dB it is in fields of its own, which firmware
- * without them does not know: it then uses 0 dB.
+ * FM mic gain in dB. Above 0 dB it is in fields of its own, as the ones of the
+ * attenuation have no room for it.
  *
  * @param s: settings.
  * @param wide: true for 25 kHz channels, false for 12.5 kHz.
