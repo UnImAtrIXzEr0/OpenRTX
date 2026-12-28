@@ -175,7 +175,7 @@ rssi_t rtx_getRssi();
 /**
  * FM TX mic level, measured by the radio while transmitting FM, on targets
  * defining CONFIG_FM_MIC_LEVEL: dB below full scale (0 = maximum), -90 when
- * not transmitting. Read by the RTX thread, safe to call from the UI.
+ * not transmitting and in the first 300 ms of a transmission. Read by the RTX thread, safe to call from the UI.
  *
  * @return mic level in dB.
  */

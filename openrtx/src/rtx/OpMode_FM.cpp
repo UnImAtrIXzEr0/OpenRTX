@@ -63,6 +63,15 @@ static constexpr long long CTCSS_TAIL_MS = 200;
 
 #endif
 
+#ifdef CONFIG_FM_MIC_LEVEL
+/*
+ * The level at the start of a transmission is the one of a click, up to -2 dB
+ * on an RT3S with the microphone cut off, and not the one of the voice.
+ */
+static constexpr long long FM_MIC_LEVEL_WAIT_MS = 300;
+static long long           fmMicLevelStart      = 0;
+#endif
+
 // FM TX mic level, written by the RTX thread, read by the UI
 static volatile int8_t fmMicLevelDb = -90;
 
@@ -251,6 +260,9 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         radio_enableTx();
 
         status->opStatus = TX;
+        #ifdef CONFIG_FM_MIC_LEVEL
+        fmMicLevelStart = getTick() + FM_MIC_LEVEL_WAIT_MS;
+        #endif
     }
 
     #ifdef CONFIG_CTCSS_TAIL
@@ -304,7 +316,8 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
     }
 
     #ifdef CONFIG_FM_MIC_LEVEL
-    fmMicLevelDb = (status->opStatus == TX) ? radio_getMicLevelDb() : -90;
+    fmMicLevelDb = ((status->opStatus == TX) && (getTick() >= fmMicLevelStart))
+                 ? radio_getMicLevelDb() : -90;
     #endif
 
     // Led control logic
