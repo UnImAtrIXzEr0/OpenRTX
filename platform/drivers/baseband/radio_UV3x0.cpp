@@ -238,9 +238,9 @@ static bool fmDeEmphasis()
 
 /*
  * FM microphone gain, Settings > Audio > Microphone > Gain NFM / Gain FM, in
- * 1 dB steps from 0 to -15 dB. Defaults for 12.5 kHz: -4 dB on the MD-UV3x0
- * (see FM_MIC_ATT_NFM_DEFAULT in its hwconfig.h), -9 dB on the DM-1701; -6 dB
- * for 25 kHz. The deviation does not scale with the channel bandwidth, hence
+ * 1 dB steps from 0 to -15 dB. Defaults for 12.5 / 25 kHz: -4 / -3 dB on the
+ * MD-UV3x0 (see FM_MIC_ATT_NFM_DEFAULT in its hwconfig.h), -9 / -6 dB on the
+ * DM-1701. The deviation does not scale with the channel bandwidth, hence
  * the separate 25 kHz value.
  *
  * The HR_C6000 mic input gain only has 3 dB steps, down to -12 dB. The rest

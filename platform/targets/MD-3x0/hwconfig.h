@@ -68,9 +68,11 @@ extern const struct Adc adc1;
 /*
  * FM mic gain on 12.5 kHz channels -4 dB, as on the MD-UV3x0: 2.3 kHz of peak
  * deviation, held by the limiter, for normal and loud speech. 4.5 dB above the
- * TYT firmware, see fmMicGain() in radio_MD3x0.cpp.
+ * TYT firmware, see fmMicGain() in radio_MD3x0.cpp. 25 kHz channels -3 dB, as on
+ * the MD-UV3x0: between the measured 3.1 kHz at -6 dB and 4.5 kHz at 0 dB.
  */
 #define FM_MIC_ATT_NFM_DEFAULT 4
+#define FM_MIC_ATT_FM_DEFAULT 3
 
 /* M17 decoded voice gain, as M17 audio is quite low on this radio */
 #define CONFIG_M17_DECODE_GAIN 4

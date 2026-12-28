@@ -283,7 +283,7 @@ tinySA Ultra and a multimeter.
 
 | Feature | Status | Evidence |
 | --- | --- | --- |
-| Mic gain NFM / FM. The menu shows it relative to the default, -6 to +6 dB (NFM up to +4 on the MD-UV3x0, +1 on the MD-3x0). 0 dB is -4 / -6 dB of the driver on the MD-UV3x0 and MD-3x0, -9 / -6 on the DM-1701; NFM was -9 up to 1.0.0-beta.4, stored values are kept | ✅ / ⚠️ | Values of the driver, as over USB. test61, 20 Dec, speech sample at 6-7 cm, peak (p99.9) deviation: NFM -9 dB 1.36 kHz, -3 dB 2.70 kHz (limiter at 2.5 kHz reached); FM 25 kHz -6 dB 1.63 kHz, 0 dB 3.48 kHz. 27 Dec, compressor off: NFM -4 dB 2.65 kHz. All on an RT3S. MD-380, 28 Dec, with its limiter: NFM -4 dB 2.27 kHz with normal and 2.31 kHz with loud speech |
+| Mic gain NFM / FM. The menu shows it relative to the default, -6 to +6 dB (NFM up to +4 on the MD-UV3x0 and +1 on the MD-3x0, FM up to +3). 0 dB is -4 / -3 dB of the driver on the MD-UV3x0 and MD-3x0, -9 / -6 on the DM-1701; it was -9 / -6 everywhere up to 1.0.0-beta.4, stored values are kept | ✅ / ⚠️ | Values of the driver, as over USB. test61, 20 Dec, speech sample at 6-7 cm, peak (p99.9) deviation: NFM -9 dB 1.36 kHz, -3 dB 2.70 kHz (limiter at 2.5 kHz reached); FM 25 kHz -6 dB 1.63 kHz, 0 dB 3.48 kHz. 27 Dec, compressor off: NFM -4 dB 2.65 kHz. 28 Dec, normal speech with the limiter, highest peak: FM 25 kHz -6 dB 1.87 kHz, -3 dB 3.70 kHz, 0 dB 4.10 kHz. All on an RT3S. MD-380, 28 Dec, with its limiter: NFM -4 dB 2.27 kHz with normal and 2.31 kHz with loud speech |
 | FM deviation limiter: MD-UV3x0 (since after 1.0.0-beta.4) and MD-3x0 | ✅ | RT3S, 28 Dec, loud speech with the highest gain, highest peak: 12.5 kHz 9.95 kHz without and 2.74 kHz with it, 25 kHz 5.27 kHz with it |
 | 200 ms TX pre-roll + mic band-pass (TX start) | ✅ | IQ test39/40, 16 Dec |
 | CTCSS | ✅ | IQ test34, 15 Dec: 67.0 Hz, 363 Hz deviation, clean |
@@ -362,8 +362,6 @@ One UHF MD-380 without hardware modification, 24 and 25 Dec, at 435 MHz unless n
 - **Absolute frequency** is not verified against a calibrated reference. The RTL-SDR measurements
   only give differences; the settled carrier was ~75 Hz (0.17 ppm) below a Hytera DP4801e
   reference on 14 Dec.
-- **FM 25 kHz** is quiet with the default gain: about **1.6 kHz deviation** with normal speech
-  (RT3S, 20 Dec). The highest gain gave 3.5 kHz.
 - **M17 receive fixes** for fading signals were measured only with a USRP B210 as the source; the
   voice concealment has not been listened to, and the stream-end fix has no hardware test of its
   own yet.

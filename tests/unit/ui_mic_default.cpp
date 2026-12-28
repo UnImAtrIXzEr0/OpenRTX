@@ -75,7 +75,7 @@ TEST_CASE("Microphone gains are relative to the default", "[ui][audio]")
     CHECK(value(AM_GAIN_NFM) == "0 dB");
     CHECK(value(AM_GAIN_FM) == "0 dB");
     state.settings.fmMicAttNfm = 9;
-    state.settings.fmMicAttFm = 3;
+    state.settings.fmMicAttFm = 0;
     CHECK(value(AM_GAIN_NFM) == "-5 dB");
     CHECK(value(AM_GAIN_FM) == "+3 dB");
 

@@ -79,5 +79,5 @@ TEST_CASE("Gain NFM ends at the highest gain of the radio", "[ui][audio]")
 
     // 25 kHz channels have the whole range
     state.settings.fmMicAttFm = 0;
-    CHECK(value(AM_GAIN_FM) == "+6 dB");
+    CHECK(value(AM_GAIN_FM) == "+3 dB");
 }
