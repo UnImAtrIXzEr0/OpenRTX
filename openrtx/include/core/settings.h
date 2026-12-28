@@ -247,6 +247,14 @@ __attribute__((packed));
 #define FM_MIC_ATT_FM_DEFAULT 6
 #endif
 
+/**
+ * Lowest FM mic attenuation on 12.5 kHz channels in dB, unless hwconfig.h sets
+ * what the radio can do.
+ */
+#ifndef FM_MIC_ATT_NFM_MIN
+#define FM_MIC_ATT_NFM_MIN 0
+#endif
+
 static const struct settings default_settings =
 {
     100,                          // Brightness

@@ -872,6 +872,11 @@ static void usbSendDefaults()
         usbReply(line);
     }
 
+    #if FM_MIC_ATT_NFM_MIN > 0
+    snprintf(line, sizeof(line), "fm_mic_att_nfm_min=%d", FM_MIC_ATT_NFM_MIN);
+    usbReply(line);
+    #endif
+
     usbReply("END");
 }
 
