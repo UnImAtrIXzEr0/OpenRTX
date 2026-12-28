@@ -69,6 +69,12 @@ extern const struct Adc adc1;
 #define CONFIG_M17_DECODE_GAIN 4
 
 /*
+ * The highest FM mic gain on 12.5 kHz channels is -3 dB: it stands for +9 dB in
+ * the HR_C5000, which mutes the microphone with more, see setInputGain().
+ */
+#define FM_MIC_ATT_NFM_MIN 3
+
+/*
  * Audio played by the MCU does not pass the volume knob: scale the samples
  */
 #define CONFIG_SW_VOLUME

@@ -48,8 +48,10 @@ void HR_Cx000< C5000_SpiOpModes >::setInputGain(int8_t value)
      * Its inverse is: reg = (gain + 34.5)/1.5 or, equivalently, reg = (gain/1.5) + 23
      */
 
-    // Keep gain value in range +12dB ... -34.5dB
-    if(value > 12)    value = 12;
+    // Keep gain value in range +9dB ... -34.5dB. The chip mutes the microphone
+    // at +12dB: measured on an MD-380, both in FM and in the codec samples.
+    // The step in between, +10.5dB, is not tested.
+    if(value > 9)     value = 9;
     if(value < -34.5) value = -34.5;
 
     // Apply the inverse equation to obtain gain register. Gain is multiplied

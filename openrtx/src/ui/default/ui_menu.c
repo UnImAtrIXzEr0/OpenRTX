@@ -1823,7 +1823,7 @@ int _ui_getAudioMicValueName(char *buf, uint8_t max_len, uint8_t index)
     {
 #ifdef CONFIG_DTMF
         case AM_GAIN_NFM:
-            sniprintf(buf, max_len, "%d dB%s", -(int) st->fmMicAttNfm,
+            sniprintf(buf, max_len, "%d dB%s", -(int) _ui_fmMicAttNfm(st),
                       _ui_defaultMark(st->fmMicAttNfm
                                       == default_settings.fmMicAttNfm));
             break;

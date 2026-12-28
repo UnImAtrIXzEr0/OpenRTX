@@ -2875,7 +2875,9 @@ static void _ui_changeAudio(bool mic, uint8_t item, int dir)
 #ifdef CONFIG_DTMF
             // Stored as attenuation: up = less attenuation
             case AM_GAIN_NFM:
-                st->fmMicAttNfm = _ui_stepValue(st->fmMicAttNfm, -dir, 0, 15);
+                // A stored value may be below the minimum of this radio
+                st->fmMicAttNfm = _ui_stepValue(_ui_fmMicAttNfm(st), -dir,
+                                                FM_MIC_ATT_NFM_MIN, 15);
                 break;
             case AM_GAIN_FM:
                 st->fmMicAttFm = _ui_stepValue(st->fmMicAttFm, -dir, 0, 15);
