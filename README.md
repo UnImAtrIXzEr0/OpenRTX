@@ -589,9 +589,9 @@ englischen Tabellen unter [Test status in detail](#test-status-in-detail).
 - **Entfernung und Richtung** zu Stationen, die ihre Position senden. Der eigene Locator lässt sich
   auch ohne GPS senden.
 - **Last-Heard-Liste** im Flash-Speicher: Zeit, Dauer, Pegel, Ziel. 🔧
-- **Einstellungen für Mikrofon und Lautsprecher**: Verstärkung bis 42 dB mit weichem Begrenzer,
-  Sprachfilter, Bässe und Höhen für beide Richtungen. ✅ / 🔧 (Mikrofonseite getestet,
-  Lautsprecherseite nicht)
+- **Einstellungen für Mikrofon und Lautsprecher**: Verstärkung relativ zum Standard (0 dB),
+  weicher Begrenzer, Sprachfilter, Bässe und Höhen für beide Richtungen. ✅ / 🔧 (Mikrofonseite
+  getestet, Lautsprecherseite nicht)
 - **BERT** (Bitfehlertest) für Senden und Empfang nach der M17-Spezifikation.
 
 ### FM-Funktionen
@@ -731,8 +731,8 @@ Die einzelnen Nachweise mit Build, Datum und Messwerten stehen nur im englischen
 - **Die absolute Frequenz** ist nicht gegen eine kalibrierte Referenz geprüft. Die Messungen mit dem
   RTL-SDR liefern nur Unterschiede. Der eingeschwungene Träger lag am 14.12. etwa 75 Hz (0,17 ppm)
   unter einem Hytera DP4801e als Vergleich.
-- **FM 25 kHz** erreicht nur etwa **3,5 kHz Hub** statt 5 kHz, auch bei 0 dB Mikrofonverstärkung
-  (gemessen mit test61, 20.12.).
+- **FM 25 kHz** erreicht mit normaler Sprache am RT3S etwa **3,7 kHz Spitzenhub** in der
+  Standardeinstellung (gemessen am 28.12.), vorgesehen sind bis zu 5 kHz.
 - **Die M17-Verbesserungen bei schwankendem Signal** wurden nur mit einem USRP B210 als Quelle
   gemessen. Die Überbrückung fehlender Sprache hat noch niemand angehört, und die Korrektur am Ende
   der Aussendung hat noch keinen eigenen Hardware-Test.

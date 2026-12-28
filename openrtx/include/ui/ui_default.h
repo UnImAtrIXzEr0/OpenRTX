@@ -32,12 +32,6 @@
 #define CONFIG_AUDIO_MENU
 #endif
 
-// Lowest FM mic attenuation on 12.5 kHz channels in dB, unless hwconfig.h sets
-// what the radio can do
-#ifndef FM_MIC_ATT_NFM_MIN
-#define FM_MIC_ATT_NFM_MIN 0
-#endif
-
 /**
  * Settings > Audio > Microphone shows the mic gains relative to the default of
  * the radio, 0 dB, and changes them by up to this many dB. The settings and the
