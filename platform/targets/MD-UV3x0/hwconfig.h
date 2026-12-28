@@ -216,14 +216,14 @@ extern const struct Adc adc1;
 
 /*
  * FM deviation limiter of the HR_C6000 while transmitting FM (register 0x3F),
- * for 12.5 and 25 kHz channels. The pre-emphasis of the AT1846S comes behind
- * it, so the values are lower than those of a radio modulated by the HR_C6000
- * itself, see FM_LIMIT_12P5 in HR_Cx000.h. "ORTX-TEST fmlimit" changes them for
- * a test until power-off.
+ * for 12.5 and 25 kHz channels. The pre-emphasis comes behind it. Loud speech
+ * with the highest gain and CONFIG_FM_PREEMPH_C6000 on an RT3S, highest peak:
+ * 12.5 kHz 3.05 kHz with 3 and 2.07 kHz with 2, 25 kHz 5.7 kHz with 6; 5 is an
+ * estimate. "ORTX-TEST fmlimit" changes them for a test until power-off.
  */
 #define CONFIG_FM_LIMITER
-#define FM_LIMITER_12P5 3
-#define FM_LIMITER_25 6
+#define FM_LIMITER_12P5 2
+#define FM_LIMITER_25 5
 
 /*
  * RX frequency correction per band (settings "rx_trim_vhf", "rx_trim_uhf"

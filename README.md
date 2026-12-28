@@ -284,7 +284,7 @@ tinySA Ultra and a multimeter.
 | Feature | Status | Evidence |
 | --- | --- | --- |
 | Mic gain NFM / FM. The menu shows it relative to the default, -6 to +6 dB (NFM up to +4 on the MD-UV3x0 and +1 on the MD-3x0, FM up to +3). 0 dB is -4 / -3 dB of the driver on the MD-UV3x0 and MD-3x0, -9 / -6 on the DM-1701; it was -9 / -6 everywhere up to 1.0.0-beta.4, stored values are kept | ✅ / ⚠️ | Values of the driver, as over USB. test61, 20 Dec, speech sample at 6-7 cm, peak (p99.9) deviation: NFM -9 dB 1.36 kHz, -3 dB 2.70 kHz (limiter at 2.5 kHz reached); FM 25 kHz -6 dB 1.63 kHz, 0 dB 3.48 kHz. 27 Dec, compressor off: NFM -4 dB 2.65 kHz. 28 Dec, normal speech with the limiter, highest peak: FM 25 kHz -6 dB 1.87 kHz, -3 dB 3.70 kHz, 0 dB 4.10 kHz. All on an RT3S. MD-380, 28 Dec, with its limiter: NFM -4 dB 2.27 kHz with normal and 2.31 kHz with loud speech, FM 25 kHz -3 dB 4.42 kHz with normal speech |
-| FM deviation limiter: MD-UV3x0 (since after 1.0.0-beta.4) and MD-3x0 | ✅ | RT3S, 28 Dec, loud speech with the highest gain, highest peak: 12.5 kHz 9.95 kHz without and 2.74 kHz with it, 25 kHz 5.27 kHz with it |
+| FM deviation limiter: MD-UV3x0 (since after 1.0.0-beta.4) and MD-3x0 | ✅ | RT3S, 28 Dec, loud speech with the highest gain, highest peak on 12.5 kHz channels 9.95 kHz without and 2.07 kHz with it. 25 kHz: 5.7 kHz with one step more than now, present value not measured |
 | 200 ms TX pre-roll + mic band-pass (TX start) | ✅ | IQ test39/40, 16 Dec |
 | CTCSS | ✅ | IQ test34, 15 Dec: 67.0 Hz, 363 Hz deviation, clean |
 | DTMF send (A-D on keys, stored sequences) | ✅ | IQ test34, 15 Dec: tone frequencies exact. DTMF receive display: not verified |
