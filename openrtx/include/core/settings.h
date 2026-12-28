@@ -236,6 +236,14 @@ struct settings
 }
 __attribute__((packed));
 
+/*
+ * Default FM mic attenuation on 12.5 kHz channels in dB, unless hwconfig.h
+ * sets one measured on that radio.
+ */
+#ifndef FM_MIC_ATT_NFM_DEFAULT
+#define FM_MIC_ATT_NFM_DEFAULT 9
+#endif
+
 static const struct settings default_settings =
 {
     100,                          // Brightness
@@ -274,7 +282,7 @@ static const struct settings default_settings =
     0,                            // Default VFO frequency step
     TX_TIMEOUT_3M,                // Transmit time limit: 3 minutes
     0,                            // not used
-    9,                            // FM mic gain 12.5 kHz: -9 dB
+    FM_MIC_ATT_NFM_DEFAULT,       // FM mic gain 12.5 kHz: -9 dB or per radio
     6,                            // FM mic gain 25 kHz: -6 dB
     0,                            // M17 mic gain: platform default
     false,                        // FM compressor off

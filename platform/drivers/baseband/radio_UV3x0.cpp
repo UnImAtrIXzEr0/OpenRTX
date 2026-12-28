@@ -229,10 +229,10 @@ static bool fmDeEmphasis()
 
 /*
  * FM microphone gain, Settings > Audio > Microphone > Gain NFM / Gain FM, in
- * 1 dB steps from 0 to -15 dB. Defaults -9 dB (12.5 kHz) and -6 dB (25 kHz):
- * IQ measurements on an MD-UV380 kept NFM speech peaks within 2.5 kHz at
- * -9 dB, while -3 dB (TYT firmware value) reached 8-12 kHz. The deviation
- * does not scale with the channel bandwidth, hence the separate 25 kHz value.
+ * 1 dB steps from 0 to -15 dB. Defaults for 12.5 kHz: -4 dB on the MD-UV3x0
+ * (see FM_MIC_ATT_NFM_DEFAULT in its hwconfig.h), -9 dB on the DM-1701; -6 dB
+ * for 25 kHz. The deviation does not scale with the channel bandwidth, hence
+ * the separate 25 kHz value.
  *
  * The HR_C6000 mic input gain only has 3 dB steps, down to -12 dB. The rest
  * is done by the AT1846S digital TX voice gain (register 0x41, 0x22 in FM
