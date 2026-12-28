@@ -81,13 +81,13 @@ extern const struct Adc adc1;
 #define CONFIG_MIC_GAIN 32
 
 /*
- * FM mic gain on 12.5 kHz channels -4 dB. Speech deviation measured on one
- * MD-UV380 (RT3S) with one speaker, compressor off: peaks 2.65 kHz and 90 % of
- * the time below 0.56 kHz, against about 1.3 kHz peak at -9 dB, which was too
- * quiet. 25 kHz channels -3 dB: peaks of normal speech 3.7 kHz, against 1.9 kHz
- * at -6 dB and 4.1 kHz at 0 dB, the highest gain.
+ * FM mic gain on 12.5 kHz channels -1 dB. The pre-emphasis in the HR_C6000 is 4
+ * to 5 dB quieter in a receiver than the one of the AT1846S was at -4 dB. Loud
+ * speech on one RT3S, one speaker, compressor off: highest peak 2.13 kHz, held
+ * by the limiter. 25 kHz channels -3 dB, loud speech at 0 dB, the highest gain:
+ * 4.56 kHz.
  */
-#define FM_MIC_ATT_NFM_DEFAULT 4
+#define FM_MIC_ATT_NFM_DEFAULT 1
 #define FM_MIC_ATT_FM_DEFAULT 3
 
 /*
@@ -221,8 +221,8 @@ extern const struct Adc adc1;
  * FM deviation limiter of the HR_C6000 while transmitting FM (register 0x3F),
  * for 12.5 and 25 kHz channels. The pre-emphasis comes behind it. Loud speech
  * with the highest gain and CONFIG_FM_PREEMPH_C6000 on an RT3S, highest peak:
- * 12.5 kHz 3.05 kHz with 3 and 2.07 kHz with 2, 25 kHz 5.7 kHz with 6; 5 is an
- * estimate. "ORTX-TEST fmlimit" changes them for a test until power-off.
+ * 12.5 kHz 3.05 kHz with 3 and 2.07 kHz with 2, 25 kHz 5.7 kHz with 6 and
+ * 4.56 kHz with 5. "ORTX-TEST fmlimit" changes them for a test until power-off.
  */
 #define CONFIG_FM_LIMITER
 #define FM_LIMITER_12P5 2
