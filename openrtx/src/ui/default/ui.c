@@ -2897,17 +2897,22 @@ static void _ui_changeAudio(bool mic, uint8_t item, int dir)
         switch(item)
         {
 #ifdef CONFIG_DTMF
-            // Stored as attenuation: up = less attenuation
             case AM_GAIN_NFM:
-                // A stored value may be below the minimum of this radio
-                st->fmMicAttNfm =
-                    -_ui_stepMicGain(-_ui_fmMicAttNfm(st), dir,
-                                     -default_settings.fmMicAttNfm, -15,
-                                     -FM_MIC_ATT_NFM_MIN);
+                // A stored value may be above the maximum of this radio
+                settings_setFmMicGain(
+                    st, false,
+                    _ui_stepMicGain(_ui_fmMicGain(st, false), dir,
+                                    settings_fmMicGain(&default_settings,
+                                                       false),
+                                    -15, -(FM_MIC_ATT_NFM_MIN)));
                 break;
             case AM_GAIN_FM:
-                st->fmMicAttFm = -_ui_stepMicGain(
-                    -st->fmMicAttFm, dir, -default_settings.fmMicAttFm, -15, 0);
+                settings_setFmMicGain(
+                    st, true,
+                    _ui_stepMicGain(_ui_fmMicGain(st, true), dir,
+                                    settings_fmMicGain(&default_settings,
+                                                       true),
+                                    -15, -(FM_MIC_ATT_FM_MIN)));
                 break;
             case AM_PREEMPH:
                 // A list of choices: wraps around

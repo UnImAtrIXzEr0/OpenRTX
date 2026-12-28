@@ -406,9 +406,9 @@ static void stopLineTone()
 static int8_t fmMicGain()
 {
     if(config->bandwidth == BW_25)
-        return 9 - state.settings.fmMicAttFm;
+        return 9 + settings_fmMicGain(&state.settings, true);
 
-    return 12 - state.settings.fmMicAttNfm;
+    return 12 + settings_fmMicGain(&state.settings, false);
 }
 
 /**

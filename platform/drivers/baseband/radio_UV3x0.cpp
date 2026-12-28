@@ -238,12 +238,12 @@ static bool fmDeEmphasis()
 
 /*
  * FM microphone gain, Settings > Audio > Microphone > Gain NFM / Gain FM, in
- * 1 dB steps from 0 to -15 dB. Defaults for 12.5 / 25 kHz: -4 / -3 dB on the
- * MD-UV3x0 (see FM_MIC_ATT_NFM_DEFAULT in its hwconfig.h), -9 / -6 dB on the
- * DM-1701. The deviation does not scale with the channel bandwidth, hence
- * the separate 25 kHz value.
+ * 1 dB steps from -15 dB up to 0 dB, or higher where hwconfig.h says so (see
+ * FM_MIC_ATT_NFM_MIN and FM_MIC_ATT_NFM_DEFAULT, also for 25 kHz channels). The
+ * deviation does not scale with the channel bandwidth, hence the separate
+ * 25 kHz value.
  *
- * The HR_C6000 mic input gain only has 3 dB steps, down to -12 dB. The rest
+ * The HR_C6000 mic input gain only has 3 dB steps, used from -12 dB on. The rest
  * is done by the AT1846S digital TX voice gain (register 0x41, 0x22 in FM
  * mode), which only ever attenuates here: -1 dB, -2 dB or, below -12 dB, up
  * to -3 dB.
@@ -257,22 +257,22 @@ struct fmMicSetting
 static struct fmMicSetting fmMicGain(const uint8_t bandwidth)
 {
     static const uint8_t voiceGain[] = { 0x22, 30, 27, 24 }; // 0..-3 dB
-    uint8_t att = 3;      // -3 dB, TYT firmware value
+    int8_t db = -3;       // TYT firmware value
 
     #ifdef CONFIG_DTMF
-    att = (bandwidth == BW_25) ? state.settings.fmMicAttFm
-                               : state.settings.fmMicAttNfm;
+    db = settings_fmMicGain(&state.settings, bandwidth == BW_25);
     #else
     (void) bandwidth;
     #endif
 
-    int8_t coarse = 3 * (att / 3);
-    if(coarse > 12)
-        coarse = 12;
+    // Steps of 3 dB at or above the gain, the AT1846S takes off the rest
+    int8_t coarse = (db > 0) ? 3 * ((db + 2) / 3) : -3 * (-db / 3);
+    if(coarse < -12)
+        coarse = -12;
 
     struct fmMicSetting gain;
-    gain.c6000Db     = -coarse;
-    gain.at1846sGain = voiceGain[att - coarse];
+    gain.c6000Db     = coarse;
+    gain.at1846sGain = voiceGain[coarse - db];
     return gain;
 }
 

@@ -79,9 +79,10 @@ void eflash_restore();
  *  "ORTX-DEFAULTS" list the default values of this firmware on this radio,
  *                 in the format of "ORTX-GET" (capability "DEF"). Texts are
  *                 left out; m17_mic_db is the gain in dB used when the
- *                 setting is 0. fm_mic_att_nfm_min is no setting: the lowest
- *                 fm_mic_att_nfm this radio can use, left out if 0. Read
- *                 only.
+ *                 setting is 0. fm_mic_att_nfm_min and fm_mic_att_fm_min
+ *                 are no settings: the lowest fm_mic_att_nfm and
+ *                 fm_mic_att_fm this radio can use, negative for a gain
+ *                 above 0 dB, left out if 0. Read only.
  *  "ORTX-SET key=value" change one radio setting, reply "OK", "ERR KEY",
  *                 "ERR VALUE" or "ERR SYNTAX". The radio stores the change
  *                 like a change made in the menu. Keys: callsign, locator,

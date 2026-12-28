@@ -90,6 +90,10 @@ extern const struct Adc adc1;
 #define FM_MIC_ATT_NFM_DEFAULT 1
 #define FM_MIC_ATT_FM_DEFAULT 3
 
+/* Highest FM mic gains, 6 dB above the default: +5 and +3 dB */
+#define FM_MIC_ATT_NFM_MIN (-5)
+#define FM_MIC_ATT_FM_MIN (-3)
+
 /*
  * Bytes of static memory for Codec2, see codec2_mem.c: a failed allocation
  * restarts the radio, and M17 needs most of the heap.
