@@ -81,14 +81,18 @@ extern const struct Adc adc1;
 #define CONFIG_MIC_GAIN 32
 
 /*
- * FM mic gain on 12.5 kHz channels -4 dB. Speech deviation measured on one
- * MD-UV380 (RT3S) with one speaker, compressor off: peaks 2.65 kHz and 90 % of
- * the time below 0.56 kHz, against about 1.3 kHz peak at -9 dB, which was too
- * quiet. 25 kHz channels -3 dB: peaks of normal speech 3.7 kHz, against 1.9 kHz
- * at -6 dB and 4.1 kHz at 0 dB, the highest gain.
+ * FM mic gain on 12.5 kHz channels -1 dB. The pre-emphasis in the HR_C6000 is 4
+ * to 5 dB quieter in a receiver than the one of the AT1846S was at -4 dB. Loud
+ * speech on one RT3S, one speaker, compressor off: highest peak 2.13 kHz, held
+ * by the limiter. 25 kHz channels -3 dB, loud speech at 0 dB, the highest gain:
+ * 4.56 kHz.
  */
-#define FM_MIC_ATT_NFM_DEFAULT 4
+#define FM_MIC_ATT_NFM_DEFAULT 1
 #define FM_MIC_ATT_FM_DEFAULT 3
+
+/* Highest FM mic gains, 6 dB above the default: +5 and +3 dB */
+#define FM_MIC_ATT_NFM_MIN (-5)
+#define FM_MIC_ATT_FM_MIN (-3)
 
 /*
  * Bytes of static memory for Codec2, see codec2_mem.c: a failed allocation
@@ -126,8 +130,11 @@ extern const struct Adc adc1;
 /* CTCSS squelch tail elimination (phase shift at the end of TX) */
 #define CONFIG_CTCSS_TAIL
 
-/* FM TX mic level from the AT1846S, for the level bar */
-#define CONFIG_FM_MIC_LEVEL
+/*
+ * No CONFIG_FM_MIC_LEVEL: the mic level of the AT1846S does not see the voice.
+ * It reads -46 dB on an RT3S, for loud speech as well as with the microphone
+ * cut off, and only a click at the start of the transmission.
+ */
 
 /* Volume knob also lowers the AT1846S RX audio gain at the low end in FM */
 #define CONFIG_FM_RX_VOLUME
@@ -207,15 +214,23 @@ extern const struct Adc adc1;
 #define M17_CHIP_MIC_LEVEL_DB 32
 
 /*
+ * FM pre-emphasis "single" in the HR_C6000 instead of the AT1846S. Tones on an
+ * RT3S, 2.5 against 1 kHz: the stage of the HR_C6000 lifts by 10.2 dB (6.7 dB
+ * in an earlier run at higher level), the one of the AT1846S only by 3.2 to
+ * 3.7 dB. 750 us would be 8 dB.
+ */
+#define CONFIG_FM_PREEMPH_C6000
+
+/*
  * FM deviation limiter of the HR_C6000 while transmitting FM (register 0x3F),
- * for 12.5 and 25 kHz channels. The pre-emphasis of the AT1846S comes behind
- * it, so the values are lower than those of a radio modulated by the HR_C6000
- * itself, see FM_LIMIT_12P5 in HR_Cx000.h. "ORTX-TEST fmlimit" changes them for
- * a test until power-off.
+ * for 12.5 and 25 kHz channels. The pre-emphasis comes behind it. Loud speech
+ * with the highest gain and CONFIG_FM_PREEMPH_C6000 on an RT3S, highest peak:
+ * 12.5 kHz 3.05 kHz with 3 and 2.07 kHz with 2, 25 kHz 5.7 kHz with 6 and
+ * 4.56 kHz with 5. "ORTX-TEST fmlimit" changes them for a test until power-off.
  */
 #define CONFIG_FM_LIMITER
-#define FM_LIMITER_12P5 3
-#define FM_LIMITER_25 6
+#define FM_LIMITER_12P5 2
+#define FM_LIMITER_25 5
 
 /*
  * RX frequency correction per band (settings "rx_trim_vhf", "rx_trim_uhf"

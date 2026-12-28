@@ -32,12 +32,6 @@
 #define CONFIG_AUDIO_MENU
 #endif
 
-// Lowest FM mic attenuation on 12.5 kHz channels in dB, unless hwconfig.h sets
-// what the radio can do
-#ifndef FM_MIC_ATT_NFM_MIN
-#define FM_MIC_ATT_NFM_MIN 0
-#endif
-
 /**
  * Settings > Audio > Microphone shows the mic gains relative to the default of
  * the radio, 0 dB, and changes them by up to this many dB. The settings and the
@@ -266,15 +260,15 @@ enum settingsAudioMicItems
 
 #ifdef CONFIG_DTMF
 /**
- * @return the FM mic attenuation on 12.5 kHz channels in dB, as used by the
- * radio: a stored value can be lower than it is able to.
+ * @return the FM mic gain in dB as used by the radio: a stored one can be
+ * higher than it is able to.
  */
-static inline uint8_t _ui_fmMicAttNfm(const struct settings *st)
+static inline int8_t _ui_fmMicGain(const struct settings *st, bool wide)
 {
-    const uint8_t att = st->fmMicAttNfm;
-    const uint8_t min = FM_MIC_ATT_NFM_MIN;
+    const int8_t gain = settings_fmMicGain(st, wide);
+    const int8_t max = wide ? -(FM_MIC_ATT_FM_MIN) : -(FM_MIC_ATT_NFM_MIN);
 
-    return (att > min) ? att : min;
+    return (gain < max) ? gain : max;
 }
 #endif
 

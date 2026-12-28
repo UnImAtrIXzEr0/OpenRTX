@@ -85,7 +85,7 @@ enum txTimeout
 enum fmPreEmph
 {
     FM_PREEMPH_DOUBLE = 0,   ///< HR_C6000 and AT1846S (original behaviour)
-    FM_PREEMPH_SINGLE = 1,   ///< AT1846S only
+    FM_PREEMPH_SINGLE = 1,   ///< One stage: CONFIG_FM_PREEMPH_C6000, or AT1846S
     FM_PREEMPH_OFF    = 2,   ///< No pre-emphasis
 };
 
@@ -233,6 +233,8 @@ struct settings
              fmMicGain       : 2;  ///< FM mic gain on 12.5 kHz: -3 dB - 3 dB * value
     char     dtmfMem[DTMF_MEM_NUM][DTMF_SEQ_LEN + 1]; ///< Stored DTMF sequences
 #endif
+    uint8_t  fmMicBoostNfm   : 4,  ///< FM mic gain 12.5 kHz above 0 dB, see settings_fmMicGain()
+             fmMicBoostFm    : 4;  ///< FM mic gain 25 kHz above 0 dB
 }
 __attribute__((packed));
 
@@ -245,6 +247,17 @@ __attribute__((packed));
 #endif
 #ifndef FM_MIC_ATT_FM_DEFAULT
 #define FM_MIC_ATT_FM_DEFAULT 6
+#endif
+
+/**
+ * Lowest FM mic attenuation on 12.5 and 25 kHz channels in dB, unless
+ * hwconfig.h sets what the radio can do. Negative for a gain above 0 dB.
+ */
+#ifndef FM_MIC_ATT_NFM_MIN
+#define FM_MIC_ATT_NFM_MIN 0
+#endif
+#ifndef FM_MIC_ATT_FM_MIN
+#define FM_MIC_ATT_FM_MIN 0
 #endif
 
 static const struct settings default_settings =
@@ -276,7 +289,7 @@ static const struct settings default_settings =
     1,                            // FM mic gain on 25 kHz channels: -6 dB
 #if defined(CONFIG_DTMF) && !defined(CONFIG_DTMF_SETTINGS_LAST)
     0,                            // not used
-    FM_PREEMPH_SINGLE,            // FM pre-emphasis in the AT1846S only
+    FM_PREEMPH_SINGLE,            // FM pre-emphasis in one stage
     false,                        // FM de-emphasis on
     2,                            // FM mic gain: -9 dB (NFM), see radio driver
     { "", "", "", "" },           // No stored DTMF sequences
@@ -319,12 +332,51 @@ static const struct settings default_settings =
     0,                            // RX frequency correction UHF: none
 #if defined(CONFIG_DTMF) && defined(CONFIG_DTMF_SETTINGS_LAST)
     0,                            // not used
-    FM_PREEMPH_SINGLE,            // FM pre-emphasis in the AT1846S only
+    FM_PREEMPH_SINGLE,            // FM pre-emphasis in one stage
     false,                        // FM de-emphasis on
     2,                            // FM mic gain: -9 dB (NFM), see radio driver
     { "", "", "", "" },           // No stored DTMF sequences
 #endif
+    0,                            // FM mic gain 12.5 kHz: not above 0 dB
+    0,                            // FM mic gain 25 kHz: not above 0 dB
 };
+
+/**
+ * FM mic gain in dB. Above 0 dB it is in fields of its own, as the ones of the
+ * attenuation have no room for it.
+ *
+ * @param s: settings.
+ * @param wide: true for 25 kHz channels, false for 12.5 kHz.
+ */
+static inline int8_t settings_fmMicGain(const struct settings *s, bool wide)
+{
+    if (wide)
+        return (int8_t)(s->fmMicBoostFm - s->fmMicAttFm);
+
+    return (int8_t)(s->fmMicBoostNfm - s->fmMicAttNfm);
+}
+
+/**
+ * Set the FM mic gain, see settings_fmMicGain().
+ *
+ * @param s: settings.
+ * @param wide: true for 25 kHz channels, false for 12.5 kHz.
+ * @param gain: gain in dB, -15 to 15.
+ */
+static inline void settings_setFmMicGain(struct settings *s, bool wide,
+                                         int8_t gain)
+{
+    const uint8_t att = (gain < 0) ? -gain : 0;
+    const uint8_t boost = (gain > 0) ? gain : 0;
+
+    if (wide) {
+        s->fmMicAttFm = att;
+        s->fmMicBoostFm = boost;
+    } else {
+        s->fmMicAttNfm = att;
+        s->fmMicBoostNfm = boost;
+    }
+}
 
 /*
  * M17 modem used unless the setting says otherwise: 1 for the baseband chip's

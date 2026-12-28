@@ -1830,11 +1830,13 @@ int _ui_getAudioMicValueName(char *buf, uint8_t max_len, uint8_t index)
         case AM_GAIN_NFM:
             // Mic gains relative to the default, see MIC_GAIN_RANGE_DB
             _ui_printDb(buf, max_len,
-                        default_settings.fmMicAttNfm - _ui_fmMicAttNfm(st));
+                        _ui_fmMicGain(st, false)
+                            - settings_fmMicGain(&default_settings, false));
             break;
         case AM_GAIN_FM:
             _ui_printDb(buf, max_len,
-                        default_settings.fmMicAttFm - st->fmMicAttFm);
+                        _ui_fmMicGain(st, true)
+                            - settings_fmMicGain(&default_settings, true));
             break;
         case AM_PREEMPH:
         {

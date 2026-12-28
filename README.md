@@ -283,8 +283,8 @@ tinySA Ultra and a multimeter.
 
 | Feature | Status | Evidence |
 | --- | --- | --- |
-| Mic gain NFM / FM. The menu shows it relative to the default, -6 to +6 dB (NFM up to +4 on the MD-UV3x0 and +1 on the MD-3x0, FM up to +3). 0 dB is -4 / -3 dB of the driver on the MD-UV3x0 and MD-3x0, -9 / -6 on the DM-1701; it was -9 / -6 everywhere up to 1.0.0-beta.4, stored values are kept | ✅ / ⚠️ | Values of the driver, as over USB. test61, 20 Dec, speech sample at 6-7 cm, peak (p99.9) deviation: NFM -9 dB 1.36 kHz, -3 dB 2.70 kHz (limiter at 2.5 kHz reached); FM 25 kHz -6 dB 1.63 kHz, 0 dB 3.48 kHz. 27 Dec, compressor off: NFM -4 dB 2.65 kHz. 28 Dec, normal speech with the limiter, highest peak: FM 25 kHz -6 dB 1.87 kHz, -3 dB 3.70 kHz, 0 dB 4.10 kHz. All on an RT3S. MD-380, 28 Dec, with its limiter: NFM -4 dB 2.27 kHz with normal and 2.31 kHz with loud speech, FM 25 kHz -3 dB 4.42 kHz with normal speech |
-| FM deviation limiter: MD-UV3x0 (since after 1.0.0-beta.4) and MD-3x0 | ✅ | RT3S, 28 Dec, loud speech with the highest gain, highest peak: 12.5 kHz 9.95 kHz without and 2.74 kHz with it, 25 kHz 5.27 kHz with it |
+| Mic gain NFM / FM. The menu shows it relative to the default, -6 to +6 dB (on the MD-3x0 up to +1 for NFM and +3 for FM). 0 dB is -1 / -3 dB of the driver on the MD-UV3x0, -4 / -3 on the MD-3x0, -9 / -6 on the DM-1701; it was -9 / -6 everywhere up to 1.0.0-beta.4, stored values are kept | ✅ / ⚠️ | Values of the driver, as over USB. test61, 20 Dec, speech sample at 6-7 cm, peak (p99.9) deviation: NFM -9 dB 1.36 kHz, -3 dB 2.70 kHz (limiter at 2.5 kHz reached); FM 25 kHz -6 dB 1.63 kHz, 0 dB 3.48 kHz. 27 Dec, compressor off: NFM -4 dB 2.65 kHz. 28 Dec, normal speech with the limiter, highest peak: FM 25 kHz -6 dB 1.87 kHz, -3 dB 3.70 kHz, 0 dB 4.10 kHz. All on an RT3S. MD-380, 28 Dec, with its limiter: NFM -4 dB 2.27 kHz with normal and 2.31 kHz with loud speech, FM 25 kHz -3 dB 4.42 kHz with normal speech |
+| FM deviation limiter: MD-UV3x0 (since after 1.0.0-beta.4) and MD-3x0 | ✅ | RT3S, 28 Dec, loud speech with the highest gain, highest peak on 12.5 kHz channels 9.95 kHz without and 2.07 kHz with it. 25 kHz channels: 4.56 kHz with it |
 | 200 ms TX pre-roll + mic band-pass (TX start) | ✅ | IQ test39/40, 16 Dec |
 | CTCSS | ✅ | IQ test34, 15 Dec: 67.0 Hz, 363 Hz deviation, clean |
 | DTMF send (A-D on keys, stored sequences) | ✅ | IQ test34, 15 Dec: tone frequencies exact. DTMF receive display: not verified |
@@ -297,7 +297,7 @@ tinySA Ultra and a multimeter.
 | CTCSS tail elimination, RX (mute on the shift of the received tone, max 400 ms) | ✅ / ⚠️ | test66, 20 Dec, B210 as station: squelch closes 170-290 ms before the carrier ends at 180° and 120°, following transmissions normal, 435 and 145.5 MHz. On a real repeater (438.450 MHz, which sends no phase shift but drops CTCSS ~0.4 s before the carrier) no noise tail with Off/180/240. A repeater that really sends a phase shift is not tested |
 | Squelch off opens the squelch | ✅ | 25 Dec (4d10f25), by ear |
 | Tone squelch mutes when the carrier ends | ✅ | 25 Dec (8b2f756), CTCSS 88.5 Hz between RT3S and MD-380, tail elimination off, by ear |
-| Mic level bar while transmitting | 🔧 | FM bar fix not confirmed on hardware |
+| Mic level bar while transmitting | ✅ M17 | Not in FM: the level the AT1846S reports on the MD-UV3x0 does not change with speech (RT3S, 28 Dec) |
 
 ### Radio, display, battery
 
@@ -589,9 +589,9 @@ englischen Tabellen unter [Test status in detail](#test-status-in-detail).
 - **Entfernung und Richtung** zu Stationen, die ihre Position senden. Der eigene Locator lässt sich
   auch ohne GPS senden.
 - **Last-Heard-Liste** im Flash-Speicher: Zeit, Dauer, Pegel, Ziel. 🔧
-- **Einstellungen für Mikrofon und Lautsprecher**: Verstärkung bis 42 dB mit weichem Begrenzer,
-  Sprachfilter, Bässe und Höhen für beide Richtungen. ✅ / 🔧 (Mikrofonseite getestet,
-  Lautsprecherseite nicht)
+- **Einstellungen für Mikrofon und Lautsprecher**: Verstärkung relativ zum Standard (0 dB),
+  weicher Begrenzer, Sprachfilter, Bässe und Höhen für beide Richtungen. ✅ / 🔧 (Mikrofonseite
+  getestet, Lautsprecherseite nicht)
 - **BERT** (Bitfehlertest) für Senden und Empfang nach der M17-Spezifikation.
 
 ### FM-Funktionen
@@ -731,8 +731,8 @@ Die einzelnen Nachweise mit Build, Datum und Messwerten stehen nur im englischen
 - **Die absolute Frequenz** ist nicht gegen eine kalibrierte Referenz geprüft. Die Messungen mit dem
   RTL-SDR liefern nur Unterschiede. Der eingeschwungene Träger lag am 14.12. etwa 75 Hz (0,17 ppm)
   unter einem Hytera DP4801e als Vergleich.
-- **FM 25 kHz** erreicht nur etwa **3,5 kHz Hub** statt 5 kHz, auch bei 0 dB Mikrofonverstärkung
-  (gemessen mit test61, 20.12.).
+- **FM 25 kHz** erreicht mit normaler Sprache am RT3S etwa **3,7 kHz Spitzenhub** in der
+  Standardeinstellung (gemessen am 28.12.), vorgesehen sind bis zu 5 kHz.
 - **Die M17-Verbesserungen bei schwankendem Signal** wurden nur mit einem USRP B210 als Quelle
   gemessen. Die Überbrückung fehlender Sprache hat noch niemand angehört, und die Korrektur am Ende
   der Aussendung hat noch keinen eigenen Hardware-Test.

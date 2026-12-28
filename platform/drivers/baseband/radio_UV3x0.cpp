@@ -238,12 +238,12 @@ static bool fmDeEmphasis()
 
 /*
  * FM microphone gain, Settings > Audio > Microphone > Gain NFM / Gain FM, in
- * 1 dB steps from 0 to -15 dB. Defaults for 12.5 / 25 kHz: -4 / -3 dB on the
- * MD-UV3x0 (see FM_MIC_ATT_NFM_DEFAULT in its hwconfig.h), -9 / -6 dB on the
- * DM-1701. The deviation does not scale with the channel bandwidth, hence
- * the separate 25 kHz value.
+ * 1 dB steps from -15 dB up to 0 dB, or higher where hwconfig.h says so (see
+ * FM_MIC_ATT_NFM_MIN and FM_MIC_ATT_NFM_DEFAULT, also for 25 kHz channels). The
+ * deviation does not scale with the channel bandwidth, hence the separate
+ * 25 kHz value.
  *
- * The HR_C6000 mic input gain only has 3 dB steps, down to -12 dB. The rest
+ * The HR_C6000 mic input gain only has 3 dB steps, used from -12 dB on. The rest
  * is done by the AT1846S digital TX voice gain (register 0x41, 0x22 in FM
  * mode), which only ever attenuates here: -1 dB, -2 dB or, below -12 dB, up
  * to -3 dB.
@@ -257,22 +257,22 @@ struct fmMicSetting
 static struct fmMicSetting fmMicGain(const uint8_t bandwidth)
 {
     static const uint8_t voiceGain[] = { 0x22, 30, 27, 24 }; // 0..-3 dB
-    uint8_t att = 3;      // -3 dB, TYT firmware value
+    int8_t db = -3;       // TYT firmware value
 
     #ifdef CONFIG_DTMF
-    att = (bandwidth == BW_25) ? state.settings.fmMicAttFm
-                               : state.settings.fmMicAttNfm;
+    db = settings_fmMicGain(&state.settings, bandwidth == BW_25);
     #else
     (void) bandwidth;
     #endif
 
-    int8_t coarse = 3 * (att / 3);
-    if(coarse > 12)
-        coarse = 12;
+    // Steps of 3 dB at or above the gain, the AT1846S takes off the rest
+    int8_t coarse = (db > 0) ? 3 * ((db + 2) / 3) : -3 * (-db / 3);
+    if(coarse < -12)
+        coarse = -12;
 
     struct fmMicSetting gain;
-    gain.c6000Db     = -coarse;
-    gain.at1846sGain = voiceGain[att - coarse];
+    gain.c6000Db     = coarse;
+    gain.at1846sGain = voiceGain[coarse - db];
     return gain;
 }
 
@@ -739,10 +739,19 @@ void radio_enableTx()
         {
             FmConfig cfg = (config->bandwidth == BW_12_5) ? FmConfig::BW_12p5kHz
                                                           : FmConfig::BW_25kHz;
-            // Pre-emphasis: HR_C6000 mic path and AT1846S, AT1846S only or
-            // none, see Settings > FM
-            uint8_t preEmph = fmPreEmphasis();
-            if(preEmph == FM_PREEMPH_DOUBLE)
+            // Pre-emphasis: HR_C6000 mic path and AT1846S, one of them or
+            // none, see Settings > Audio > Microphone
+            const uint8_t preEmph = fmPreEmphasis();
+            bool c6000Emph  = (preEmph == FM_PREEMPH_DOUBLE);
+            bool at1846Emph = (preEmph != FM_PREEMPH_OFF);
+            #ifdef CONFIG_FM_PREEMPH_C6000
+            if(preEmph == FM_PREEMPH_SINGLE)
+            {
+                c6000Emph  = true;
+                at1846Emph = false;
+            }
+            #endif
+            if(c6000Emph)
                 cfg = cfg | FmConfig::PREEMPH_EN;
             // Band-pass filter of the HR_C6000 on, as in RX. Without it a
             // DC component of the microphone path reached the modulator: the
@@ -750,7 +759,7 @@ void radio_enableTx()
             // (IQ captures of an RT3S, 2026-12-15), and speech below 150Hz
             // added up to ~150Hz of deviation next to the CTCSS tone.
             cfg = cfg | FmConfig::BPF_EN;
-            at1846s.setEmphasis(preEmph != FM_PREEMPH_OFF);
+            at1846s.setEmphasis(at1846Emph);
             struct fmMicSetting gain = fmMicGain(config->bandwidth);
             C6000.setInputGain(gain.c6000Db);
             at1846s.setMicGain(gain.at1846sGain);

@@ -560,6 +560,10 @@ struct usbSetting
     int                 max;
 };
 
+// Attenuations the radio cannot use are accepted from 0 dB on, as from older
+// host tools: it uses its lowest one instead
+#define USB_FM_MIC_ATT_MIN(min) (((min) < 0) ? (min) : 0)
+
 static const struct usbSetting usbSettings[] =
 {
     { "callsign",      US_TEXT, 0,   9  },
@@ -584,8 +588,8 @@ static const struct usbSetting usbSettings[] =
     { "m17_send_loc",  US_INT,  0,   1   },
     { "meta_text",     US_TEXT, 0,   52  },
     { "standby_led",   US_INT,  0,   1   },
-    { "fm_mic_att_nfm",US_INT,  0,   15  },
-    { "fm_mic_att_fm", US_INT,  0,   15  },
+    { "fm_mic_att_nfm",US_INT,  USB_FM_MIC_ATT_MIN(FM_MIC_ATT_NFM_MIN), 15 },
+    { "fm_mic_att_fm", US_INT,  USB_FM_MIC_ATT_MIN(FM_MIC_ATT_FM_MIN),  15 },
     { "m17_tx_bass",   US_INT,  0,   2 * AUDIO_EQ_ZERO },
     { "m17_tx_treble", US_INT,  0,   2 * AUDIO_EQ_ZERO },
     { "m17_rx_level",  US_INT,  0,   15  },
@@ -702,8 +706,8 @@ static int usbSettingGet(size_t idx, const struct settings *s)
         case 18: return s->m17MicFilter;
         case 19: return s->m17SendLocator;
         case 21: return (s->standbyLedOff == 0) ? 1 : 0;
-        case 22: return s->fmMicAttNfm;
-        case 23: return s->fmMicAttFm;
+        case 22: return -settings_fmMicGain(s, false);
+        case 23: return -settings_fmMicGain(s, true);
         case 24: return s->m17TxBass;
         case 25: return s->m17TxTreble;
         case 26: return s->m17RxLevel;
@@ -772,8 +776,8 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
         case 18: s->m17MicFilter    = v; break;
         case 19: s->m17SendLocator  = v; break;
         case 21: s->standbyLedOff   = (v == 0) ? 1 : 0; break;
-        case 22: s->fmMicAttNfm     = v; break;
-        case 23: s->fmMicAttFm      = v; break;
+        case 22: settings_setFmMicGain(s, false, -v); break;
+        case 23: settings_setFmMicGain(s, true, -v); break;
         case 24: s->m17TxBass       = v; break;
         case 25: s->m17TxTreble     = v; break;
         case 26: s->m17RxLevel      = v; break;
@@ -871,6 +875,15 @@ static void usbSendDefaults()
         snprintf(line, sizeof(line), "%s=%d", usbSettings[i].key, value);
         usbReply(line);
     }
+
+    #if FM_MIC_ATT_NFM_MIN != 0
+    snprintf(line, sizeof(line), "fm_mic_att_nfm_min=%d", FM_MIC_ATT_NFM_MIN);
+    usbReply(line);
+    #endif
+    #if FM_MIC_ATT_FM_MIN != 0
+    snprintf(line, sizeof(line), "fm_mic_att_fm_min=%d", FM_MIC_ATT_FM_MIN);
+    usbReply(line);
+    #endif
 
     usbReply("END");
 }

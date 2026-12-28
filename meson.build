@@ -1414,6 +1414,16 @@ ui_mic_gain_max_test = executable('ui_mic_gain_max_test',
                                     'c_args'   : linux_c_args + ui_mic_gain_max_defs,
                                     'cpp_args' : linux_cpp_args + ui_mic_gain_max_defs})
 
+# With the FM mic gains of the MD-UV3x0
+ui_mic_gain_boost_defs = ['-DCONFIG_DTMF', '-DFM_MIC_ATT_NFM_MIN=-5',
+                          '-DFM_MIC_ATT_FM_MIN=-3',
+                          '-DFM_MIC_ATT_NFM_DEFAULT=1', '-DFM_MIC_ATT_FM_DEFAULT=3']
+ui_mic_gain_boost_test = executable('ui_mic_gain_boost_test',
+                                    sources : unit_test_src + ['tests/unit/ui_mic_gain_boost.cpp'],
+                                    kwargs  : unit_test_opts + {
+                                      'c_args'   : linux_c_args + ui_mic_gain_boost_defs,
+                                      'cpp_args' : linux_cpp_args + ui_mic_gain_boost_defs})
+
 m17_packet_test = executable('m17_packet_test',
                               sources : unit_test_src + ['tests/unit/M17_packet.cpp'],
                               kwargs  : unit_test_opts)
@@ -1659,6 +1669,7 @@ test('UI Hidden Menu Entries Test', ui_menu_hidden_test)
 test('UI Default Mic Values Test', ui_mic_default_test)
 test('UI Hidden Menu Entries Test, nothing fitted', ui_menu_hidden_none_test)
 test('UI Highest Mic Gain Test', ui_mic_gain_max_test)
+test('UI Mic Gain Above 0 dB Test', ui_mic_gain_boost_test)
 test('M17 SMS Packet Test', m17_sms_packet_test)
 test('M17 Packet OpMode Test', m17_packet_opmode_test)
 test('Messages Test', messages_test)
