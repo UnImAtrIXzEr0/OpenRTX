@@ -54,6 +54,10 @@ static struct
 }
 txStarted;
 
+#ifdef CONFIG_FM_LIMITER
+static constexpr uint8_t FM_LIMITER_OPEN = 0xFF;  // No limit, see fmLimiter()
+#endif
+
 void radio_init(const rtxStatus_t *rtxState)
 {
     config      = rtxState;
@@ -100,6 +104,11 @@ void radio_init(const rtxStatus_t *rtxState)
      */
     at1846s.init();
     radio_disableAfOutput();
+
+    #ifdef CONFIG_FM_LIMITER
+    // The same for M17 before and after the first FM transmission
+    C6000.writeCfgRegister(0x3F, FM_LIMITER_OPEN);
+    #endif
 }
 
 void radio_terminate()
@@ -292,9 +301,7 @@ static bool fmCompressor()
 static void fmLimiter(const bool on, const uint8_t bandwidth)
 {
     #ifdef CONFIG_FM_LIMITER
-    static constexpr uint8_t LIMITER_OPEN = 0xFF;
-
-    uint8_t limit = LIMITER_OPEN;
+    uint8_t limit = FM_LIMITER_OPEN;
     if(on)
     {
         limit = (bandwidth == BW_25) ? FM_LIMITER_25 : FM_LIMITER_12P5;
