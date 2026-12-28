@@ -129,6 +129,10 @@ static int8_t m17TxEq = -1;
 static volatile int8_t m17Chip = -1;
 static volatile uint16_t m17ChipDev = M17_CHIP_DEV_DEFAULT;
 
+#ifdef CONFIG_FM_LIMITER
+static volatile int16_t fmLimit = FM_LIMIT_DEFAULT;
+#endif
+
 #ifdef CONFIG_M17_CHIP_MIC
 static volatile int8_t m17ChipMic = -1;
 #endif
@@ -576,6 +580,44 @@ static void cmdM17Eq(const char *arg, char *reply, size_t len)
     snprintf(reply, len, "OK m17eq %c", arg[0]);
 }
 
+#ifdef CONFIG_FM_LIMITER
+/*
+ * "fmlimit <on|off|0..255>": FM deviation limiter as in the firmware, off or
+ * with another register value, from the next transmission on. "fmlimit state"
+ * tells which.
+ */
+static void cmdFmLimit(const char *arg, char *reply, size_t len)
+{
+    if (strcmp(arg, "state") == 0) {
+        if (fmLimit == FM_LIMIT_DEFAULT)
+            snprintf(reply, len, "OK fmlimit on");
+        else
+            snprintf(reply, len, "OK fmlimit %d", (int)fmLimit);
+        return;
+    }
+
+    char *end;
+    long val = strtol(arg, &end, 10);
+
+    if (strcmp(arg, "on") == 0) {
+        val = FM_LIMIT_DEFAULT;
+    } else if (strcmp(arg, "off") == 0) {
+        val = FM_LIMIT_OFF;
+    } else if ((end == arg) || (*end != '\0') || (val < 0) || (val > 255)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    if (txState != TX_IDLE) {
+        snprintf(reply, len, "ERR BUSY");
+        return;
+    }
+
+    fmLimit = (int16_t)val;
+    snprintf(reply, len, "OK fmlimit %s", arg);
+}
+#endif
+
 #ifdef CONFIG_M17_CHIP_MODEM
 /*
  * "m17chip <0|1>": M17 through the analog paths or the baseband chip's modem.
@@ -736,6 +778,13 @@ void usbTest_countM17MicLost()
 {
     m17MicLost = m17MicLost + 1;
 }
+
+#ifdef CONFIG_FM_LIMITER
+int16_t usbTest_fmLimit()
+{
+    return fmLimit;
+}
+#endif
 
 bool usbTest_m17Chip(const bool stored)
 {
@@ -948,6 +997,10 @@ void usbTest_command(const char *arg, char *reply, size_t len)
         cmdPaRaw(arg + 4, 2, reply, len);
     } else if (strncmp(arg, "m17eq ", 6) == 0) {
         cmdM17Eq(arg + 6, reply, len);
+#ifdef CONFIG_FM_LIMITER
+    } else if (strncmp(arg, "fmlimit ", 8) == 0) {
+        cmdFmLimit(arg + 8, reply, len);
+#endif
 #ifdef CONFIG_M17_CHIP_MODEM
     } else if (strncmp(arg, "m17chip ", 8) == 0) {
         cmdM17Chip(arg + 8, reply, len);

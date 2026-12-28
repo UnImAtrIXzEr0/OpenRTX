@@ -54,6 +54,10 @@ static struct
 }
 txStarted;
 
+#ifdef CONFIG_FM_LIMITER
+static constexpr uint8_t FM_LIMITER_OPEN = 0xFF;  // No limit, see fmLimiter()
+#endif
+
 void radio_init(const rtxStatus_t *rtxState)
 {
     config      = rtxState;
@@ -100,6 +104,11 @@ void radio_init(const rtxStatus_t *rtxState)
      */
     at1846s.init();
     radio_disableAfOutput();
+
+    #ifdef CONFIG_FM_LIMITER
+    // The same for M17 before and after the first FM transmission
+    C6000.writeCfgRegister(0x3F, FM_LIMITER_OPEN);
+    #endif
 }
 
 void radio_terminate()
@@ -280,6 +289,34 @@ static bool fmCompressor()
     return state.settings.fmCompressor != 0;
     #else
     return false;
+    #endif
+}
+
+/*
+ * FM deviation limiter for the bandwidth of the channel, on for the time of an
+ * FM transmission. The analog M17 baseband goes through the same modulator and
+ * needs the limiter open. Reading the register at power-on and writing the value
+ * back is no way to do that: it halved the M17 deviation.
+ */
+static void fmLimiter(const bool on, const uint8_t bandwidth)
+{
+    #ifdef CONFIG_FM_LIMITER
+    uint8_t limit = FM_LIMITER_OPEN;
+    if(on)
+    {
+        limit = (bandwidth == BW_25) ? FM_LIMITER_25 : FM_LIMITER_12P5;
+
+        #ifdef CONFIG_USB_TEST
+        const int16_t testLimit = usbTest_fmLimit();
+        if(testLimit != FM_LIMIT_DEFAULT)
+            limit = static_cast< uint8_t >(testLimit);
+        #endif
+    }
+
+    C6000.writeCfgRegister(0x3F, limit);
+    #else
+    (void) on;
+    (void) bandwidth;
     #endif
 }
 
@@ -731,6 +768,7 @@ void radio_enableTx()
                 cfg = cfg | FmConfig::COMP_EN;
             }
             fmMicAgc(true);
+            fmLimiter(true, config->bandwidth);
             C6000.startAnalogTx(TxAudioSource::MIC, cfg);
         }
             break;
@@ -837,6 +875,7 @@ void radio_disableRtx()
     if(radioStatus == TX)
     {
         C6000.stopAnalogTx();
+        fmLimiter(false, config->bandwidth);
     }
 
     at1846s.disableTone();

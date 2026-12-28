@@ -56,6 +56,7 @@ extern "C" {
  *   power <mW> | ctcss <0 or Hz * 10> | rxctcss <0 or Hz * 10> |
  *   rxtrim <Hz> | reg <addr hex> <value hex> | reg clear | m17eq 0|1 |
  *   m17chip 0|1 | m17mic 0|1 | m17dev <500..1500> | m17stat |
+ *   fmlimit on|off|<0..255>|state |
  *   micrec 0|1|2 | micrec state | micpcm <first sample> |
  *   sig <name> | tx <s>
  * ("ctcss" is the TX tone, "rxctcss" the tone squelch of the receiver)
@@ -192,6 +193,18 @@ bool usbTest_m17Chip(const bool stored);
  * @return factor on the DMR modulation calibration, in thousandths.
  */
 uint16_t usbTest_m17ChipDev();
+
+/** Values of usbTest_fmLimit() for the firmware's limiter and for none */
+#define FM_LIMIT_DEFAULT -1
+#define FM_LIMIT_OFF 255
+
+/**
+ * FM deviation limiter of the baseband chip ("fmlimit"), kept like
+ * usbTest_m17Chip() because the microphone only works without the USB cable.
+ *
+ * @return register value or FM_LIMIT_DEFAULT for that of the firmware.
+ */
+int16_t usbTest_fmLimit();
 
 /**
  * M17 microphone from the baseband chip's codec instead of the ADC ("m17mic"),

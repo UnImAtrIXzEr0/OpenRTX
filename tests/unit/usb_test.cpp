@@ -595,6 +595,18 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
     REQUIRE(cmd("m17stat").find(" mic=0 lost=1") != std::string::npos);
     REQUIRE(cmd("m17chip 1") == "OK m17chip 1");
 
+    REQUIRE(usbTest_fmLimit() == FM_LIMIT_DEFAULT);
+    REQUIRE(cmd("fmlimit 256") == "ERR VALUE");
+    REQUIRE(cmd("fmlimit -1") == "ERR VALUE");
+    REQUIRE(cmd("fmlimit state") == "OK fmlimit on");
+    REQUIRE(cmd("fmlimit 5") == "OK fmlimit 5");
+    REQUIRE(cmd("fmlimit state") == "OK fmlimit 5");
+    REQUIRE(usbTest_fmLimit() == 5);
+    REQUIRE(cmd("fmlimit on") == "OK fmlimit on");
+    REQUIRE(usbTest_fmLimit() == FM_LIMIT_DEFAULT);
+    REQUIRE(cmd("fmlimit off") == "OK fmlimit off");
+    REQUIRE(usbTest_fmLimit() == FM_LIMIT_OFF);
+
     int8_t drive;
     int16_t apc;
     int16_t dac;
@@ -626,6 +638,7 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
     // but the modem, for transmissions with the PTT
     REQUIRE(usbTest_m17Chip(false));
     REQUIRE(usbTest_m17ChipDev() == 1210);
+    REQUIRE(usbTest_fmLimit() == FM_LIMIT_OFF);
     usbTest_paRaw(&drive, &apc, &dac);
     REQUIRE(apc == -1);
     REQUIRE(dac == -1);
