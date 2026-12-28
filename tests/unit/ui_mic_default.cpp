@@ -5,8 +5,8 @@
  */
 
 /*
- * Settings > Audio > Microphone marks the default values with "(Std)", and an
- * M17 gain set back to the default is stored as such.
+ * Settings > Audio > Microphone shows the gains relative to the default, up to
+ * 6 dB away from it, and an M17 gain set back to the default is stored as such.
  */
 
 #include <catch2/catch_test_macros.hpp>
@@ -55,34 +55,67 @@ static void press(keyboard_t k)
     ui_updateFSM(&sync);
 }
 
-TEST_CASE("Default microphone values are marked", "[ui][audio]")
+TEST_CASE("Microphone gains are relative to the default", "[ui][audio]")
 {
     state.settings = default_settings;
     const int def = codec_micGainDefaultDb();
-    const std::string gain = std::to_string(def) + " dB";
+    REQUIRE(def == 30);
 
-    CHECK(value(AM_GAIN_M17) == gain + " (Std)");
+    CHECK(value(AM_GAIN_M17) == "0 dB");
     // Set by hand to the same gain
     settings_setM17MicDb(&state.settings, def);
-    CHECK(value(AM_GAIN_M17) == gain + " (Std)");
+    CHECK(value(AM_GAIN_M17) == "0 dB");
+    settings_setM17MicDb(&state.settings, 33);
+    CHECK(value(AM_GAIN_M17) == "+3 dB");
+    // Out of the range, stored by an older version
     settings_setM17MicDb(&state.settings, 20);
-    CHECK(value(AM_GAIN_M17) == "20 dB");
+    CHECK(value(AM_GAIN_M17) == "-10 dB");
 
 #ifdef CONFIG_DTMF
-    CHECK(value(AM_GAIN_NFM) == "-4 dB (Std)");
-    CHECK(value(AM_GAIN_FM) == "-6 dB (Std)");
+    CHECK(value(AM_GAIN_NFM) == "0 dB");
+    CHECK(value(AM_GAIN_FM) == "0 dB");
+    state.settings.fmMicAttNfm = 9;
+    state.settings.fmMicAttFm = 3;
+    CHECK(value(AM_GAIN_NFM) == "-5 dB");
+    CHECK(value(AM_GAIN_FM) == "+3 dB");
 
-    const uint8_t items[] = { AM_GAIN_NFM, AM_GAIN_FM, AM_COMPRESSOR };
-    for (uint8_t item : items)
-        CHECK(value(item).find(" (Std)") != std::string::npos);
-
-    state.settings.fmMicAttNfm ^= 1;
-    state.settings.fmMicAttFm ^= 1;
+    // The compressor has no zero, its default is marked
+    CHECK(value(AM_COMPRESSOR).find(" (Std)") != std::string::npos);
     state.settings.fmCompressor ^= 1;
-    for (uint8_t item : items)
-        CHECK(value(item).find("(Std)") == std::string::npos);
+    CHECK(value(AM_COMPRESSOR).find("(Std)") == std::string::npos);
 #endif
 }
+
+#ifdef CONFIG_DTMF
+TEST_CASE("Range of the FM mic gain", "[ui][audio]")
+{
+    state.charge = 100;
+    state.channel.mode = OPMODE_FM;
+    state.settings = default_settings;
+    state.settings.vpLevel = 0;
+
+    ui_init();
+    state.ui_screen = SETTINGS_AUDIO_MIC;
+    // The cursor starts on Gain NFM
+
+    // The radio has no more gain than 4 dB above the default
+    for (int i = 0; i < 10; i++)
+        press(KEY_RIGHT);
+    CHECK(state.settings.fmMicAttNfm == 0);
+    CHECK(value(AM_GAIN_NFM) == "+4 dB");
+
+    for (int i = 0; i < 20; i++)
+        press(KEY_LEFT);
+    CHECK(state.settings.fmMicAttNfm == 10);
+    CHECK(value(AM_GAIN_NFM) == "-6 dB");
+
+    // Out of the range: shown as it is, a step goes to the end of the range
+    state.settings.fmMicAttNfm = 15;
+    CHECK(value(AM_GAIN_NFM) == "-11 dB");
+    press(KEY_RIGHT);
+    CHECK(state.settings.fmMicAttNfm == 10);
+}
+#endif
 
 TEST_CASE("M17 gain back on the default is stored as default", "[ui][audio]")
 {
@@ -104,4 +137,12 @@ TEST_CASE("M17 gain back on the default is stored as default", "[ui][audio]")
     CHECK(settings_m17MicDb(&state.settings) == def - 1);
     press(KEY_RIGHT);
     CHECK(settings_m17MicDb(&state.settings) == 0);
+
+    // Up to 6 dB away from the default
+    for (int i = 0; i < 10; i++)
+        press(KEY_RIGHT);
+    CHECK(settings_m17MicDb(&state.settings) == def + 6);
+    for (int i = 0; i < 20; i++)
+        press(KEY_LEFT);
+    CHECK(settings_m17MicDb(&state.settings) == def - 6);
 }

@@ -2861,6 +2861,30 @@ static uint8_t _ui_stepValue(uint8_t val, int dir, uint8_t min, uint8_t max)
 }
 
 /*
+ * Mic gain changed by one step, at most MIC_GAIN_RANGE_DB away from the default
+ * and within what the radio can do. A stored gain further away goes to the
+ * nearest end of the range. All values in dB, the default can be out of min to
+ * max.
+ */
+static int _ui_stepMicGain(int gain, int dir, int def, int min, int max)
+{
+    int low = def - MIC_GAIN_RANGE_DB;
+    int high = def + MIC_GAIN_RANGE_DB;
+
+    if(low < min)
+        low = (def < min) ? def : min;
+    if(high > max)
+        high = (def > max) ? def : max;
+
+    gain += dir;
+    if(gain < low)
+        return low;
+    if(gain > high)
+        return high;
+    return gain;
+}
+
+/*
  * Change a Settings > Audio entry by one step: dir > 0 is up (more gain,
  * next option), dir < 0 is down. Gains go in 1 dB steps.
  */
@@ -2876,11 +2900,14 @@ static void _ui_changeAudio(bool mic, uint8_t item, int dir)
             // Stored as attenuation: up = less attenuation
             case AM_GAIN_NFM:
                 // A stored value may be below the minimum of this radio
-                st->fmMicAttNfm = _ui_stepValue(_ui_fmMicAttNfm(st), -dir,
-                                                FM_MIC_ATT_NFM_MIN, 15);
+                st->fmMicAttNfm =
+                    -_ui_stepMicGain(-_ui_fmMicAttNfm(st), dir,
+                                     -default_settings.fmMicAttNfm, -15,
+                                     -FM_MIC_ATT_NFM_MIN);
                 break;
             case AM_GAIN_FM:
-                st->fmMicAttFm = _ui_stepValue(st->fmMicAttFm, -dir, 0, 15);
+                st->fmMicAttFm = -_ui_stepMicGain(
+                    -st->fmMicAttFm, dir, -default_settings.fmMicAttFm, -15, 0);
                 break;
             case AM_PREEMPH:
                 // A list of choices: wraps around
@@ -2910,13 +2937,8 @@ static void _ui_changeAudio(bool mic, uint8_t item, int dir)
                 int8_t db = settings_m17MicDb(st);
                 if(db == 0)
                     db = def;
-                // A default outside of the range starts from its nearest end
-                if(db < CODEC_MIC_GAIN_MIN_DB)
-                    db = CODEC_MIC_GAIN_MIN_DB;
-                if(db > CODEC_MIC_GAIN_MAX_DB)
-                    db = CODEC_MIC_GAIN_MAX_DB;
-                db = _ui_stepValue(db, dir, CODEC_MIC_GAIN_MIN_DB,
-                                   CODEC_MIC_GAIN_MAX_DB);
+                db = _ui_stepMicGain(db, dir, def, CODEC_MIC_GAIN_MIN_DB,
+                                     CODEC_MIC_GAIN_MAX_DB);
                 // Back on the default: store it as such
                 settings_setM17MicDb(st, (db == def) ? 0 : db);
                 break;
