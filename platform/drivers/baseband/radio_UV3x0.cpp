@@ -739,10 +739,10 @@ void radio_enableTx()
         {
             FmConfig cfg = (config->bandwidth == BW_12_5) ? FmConfig::BW_12p5kHz
                                                           : FmConfig::BW_25kHz;
-            // Pre-emphasis: HR_C6000 mic path and AT1846S, AT1846S only or
-            // none, see Settings > FM
+            // Pre-emphasis: HR_C6000 mic path and AT1846S, one of them or
+            // none, see enum fmPreEmph
             uint8_t preEmph = fmPreEmphasis();
-            if(preEmph == FM_PREEMPH_DOUBLE)
+            if((preEmph == FM_PREEMPH_DOUBLE) || (preEmph == FM_PREEMPH_C6000))
                 cfg = cfg | FmConfig::PREEMPH_EN;
             // Band-pass filter of the HR_C6000 on, as in RX. Without it a
             // DC component of the microphone path reached the modulator: the
@@ -750,7 +750,8 @@ void radio_enableTx()
             // (IQ captures of an RT3S, 2026-12-15), and speech below 150Hz
             // added up to ~150Hz of deviation next to the CTCSS tone.
             cfg = cfg | FmConfig::BPF_EN;
-            at1846s.setEmphasis(preEmph != FM_PREEMPH_OFF);
+            at1846s.setEmphasis((preEmph == FM_PREEMPH_DOUBLE)
+                                || (preEmph == FM_PREEMPH_SINGLE));
             struct fmMicSetting gain = fmMicGain(config->bandwidth);
             C6000.setInputGain(gain.c6000Db);
             at1846s.setMicGain(gain.at1846sGain);

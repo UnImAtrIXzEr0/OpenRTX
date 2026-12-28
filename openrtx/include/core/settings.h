@@ -87,13 +87,16 @@ enum fmPreEmph
     FM_PREEMPH_DOUBLE = 0,   ///< HR_C6000 and AT1846S (original behaviour)
     FM_PREEMPH_SINGLE = 1,   ///< AT1846S only
     FM_PREEMPH_OFF    = 2,   ///< No pre-emphasis
+    FM_PREEMPH_C6000  = 3,   ///< HR_C6000 only, for tests
 };
 
-/** First choice of enum fmPreEmph: radios with a single stage have no double */
+/** Choices of enum fmPreEmph: radios with a single stage only have it on or off */
 #ifdef CONFIG_FM_PREEMPH_ONE_STAGE
 #define FM_PREEMPH_FIRST FM_PREEMPH_SINGLE
+#define FM_PREEMPH_LAST FM_PREEMPH_OFF
 #else
 #define FM_PREEMPH_FIRST FM_PREEMPH_DOUBLE
+#define FM_PREEMPH_LAST FM_PREEMPH_C6000
 #endif
 
 /**

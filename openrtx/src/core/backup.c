@@ -598,7 +598,7 @@ static const struct usbSetting usbSettings[] =
 // The entries below have fixed indices, used in the functions that follow:
 // those a radio does not have leave a gap without a key
 #ifdef CONFIG_DTMF
-    [33] = { "fm_preemph",   US_INT, FM_PREEMPH_FIRST, FM_PREEMPH_OFF },
+    [33] = { "fm_preemph",   US_INT, FM_PREEMPH_FIRST, FM_PREEMPH_LAST },
 #ifndef CONFIG_NO_FM_DEEMPH_SWITCH
     [34] = { "fm_deemph",    US_INT, 0,   1   },
 #endif

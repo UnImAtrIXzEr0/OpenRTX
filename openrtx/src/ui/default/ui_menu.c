@@ -1839,12 +1839,12 @@ int _ui_getAudioMicValueName(char *buf, uint8_t max_len, uint8_t index)
         case AM_PREEMPH:
         {
 #ifdef CONFIG_FM_PREEMPH_ONE_STAGE
-            static const char *preEmph[] = {"ON", "ON", "OFF"};
+            static const char *preEmph[] = {"ON", "ON", "OFF", "ON"};
 #else
-            static const char *preEmph[] = {"double", "single", "OFF"};
+            static const char *preEmph[] = {"double", "single", "OFF", "C6000"};
 #endif
             uint8_t val = st->fmPreEmph;
-            sniprintf(buf, max_len, "%s", (val < 3) ? preEmph[val] : "?");
+            sniprintf(buf, max_len, "%s", (val < 4) ? preEmph[val] : "?");
             break;
         }
         case AM_COMPRESSOR:
