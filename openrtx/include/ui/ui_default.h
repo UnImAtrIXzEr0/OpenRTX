@@ -32,6 +32,12 @@
 #define CONFIG_AUDIO_MENU
 #endif
 
+// Lowest FM mic attenuation on 12.5 kHz channels in dB, unless hwconfig.h sets
+// what the radio can do
+#ifndef FM_MIC_ATT_NFM_MIN
+#define FM_MIC_ATT_NFM_MIN 0
+#endif
+
 enum uiScreen
 {
     MAIN_VFO = 0,
@@ -250,6 +256,20 @@ enum settingsAudioMicItems
     AM_AGC_LEVEL,
 #endif
 };
+
+#ifdef CONFIG_DTMF
+/**
+ * @return the FM mic attenuation on 12.5 kHz channels in dB, as used by the
+ * radio: a stored value can be lower than it is able to.
+ */
+static inline uint8_t _ui_fmMicAttNfm(const struct settings *st)
+{
+    const uint8_t att = st->fmMicAttNfm;
+    const uint8_t min = FM_MIC_ATT_NFM_MIN;
+
+    return (att > min) ? att : min;
+}
+#endif
 
 enum settingsAudioSpeakerItems
 {
