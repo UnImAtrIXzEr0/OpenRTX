@@ -128,7 +128,7 @@ TEST_CASE("Red goes back to the entry that was open", "[ui][menu]")
 TEST_CASE("Main menu entries come back as well", "[ui][menu]")
 {
     start(OPMODE_M17);
-    state.gpsDetected = true;   // All entries shown: position = item
+    state.gpsDetected = true; // All entries shown: position = item
     int tested = 0;
     for (int item = 0; item < menu_num; item++) {
         // Those need a codeplug
