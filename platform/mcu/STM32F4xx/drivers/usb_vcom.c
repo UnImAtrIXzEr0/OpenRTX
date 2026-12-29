@@ -408,7 +408,7 @@ static uint8_t  usbd_cdc_DataOut (void *pdev, uint8_t epnum)
     for(size_t i = 0; i < len; i++)
     {
         rxRingBuf.data[rxRingBuf.writePtr] = outEnpBuffer[i];
-        if((rxRingBuf.writePtr + 1) == rxRingBuf.readPtr)
+        if(((rxRingBuf.writePtr + 1) % RX_RING_BUF_SIZE) == rxRingBuf.readPtr)
         {
             // Buffer full, pop one byte from tail.
             rxRingBuf.readPtr = (rxRingBuf.readPtr + 1)%RX_RING_BUF_SIZE;
