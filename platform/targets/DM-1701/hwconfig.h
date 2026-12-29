@@ -126,9 +126,10 @@ extern const struct Adc adc1;
  * instead of the AT1846S, on or off only, with the deviation limiter of the
  * HR_C6000 for 12.5 and 25 kHz channels, and mic gains up to 6 dB above the
  * default. The values are those of the MD-UV3x0, not measured here yet. IQ
- * recordings of one DM-1701 before this change (firmware beta.4) show about the
- * same speech deviation as on an RT3S at the same gain, too quiet on average
- * and with single peaks above 2.5 kHz.
+ * recordings of one DM-1701 before this change (firmware beta.4) show the same
+ * speech deviation as on an RT3S at the same gain, within the spread of the
+ * recordings (about 1 dB less, spread 2 dB, one voice each), so the defaults
+ * need no offset.
  */
 #define CONFIG_FM_PREEMPH_C6000
 #define CONFIG_FM_PREEMPH_ONE_STAGE
@@ -159,9 +160,11 @@ extern const struct Adc adc1;
 #define CONFIG_MCU_TEMP
 
 /*
- * M17 TX carrier correction (setting "m17_dc" over USB, 10 Hz steps). Not
- * measured on a DM-1701 yet, so no correction by default: the MD-UV3x0 value
- * (-33) belongs to its own M17 input gain and must not be copied.
+ * M17 TX carrier correction (setting "m17_dc" over USB, 10 Hz steps). The
+ * default comes from a single DM-1701 at 430 MHz: without a correction its M17
+ * signal is about 275 Hz low (spectrum analyzer with a GPSDO reference) while
+ * its FM carrier is on frequency, and +350 Hz gave the lowest bit error rate on
+ * a hotspot. The offset has the opposite sign of the one of the MD-UV3x0 (-33).
  */
 #define CONFIG_M17_DC_TRIM
 
@@ -173,7 +176,7 @@ extern const struct Adc adc1;
  */
 #define CONFIG_REF_TRIM
 #define REF_TRIM_MAX 383
-#define M17_DC_TRIM_DEFAULT 0
+#define M17_DC_TRIM_DEFAULT 35
 
 /* "ORTX-SMS": send an M17 SMS from a host tool over USB */
 #define CONFIG_USB_SMS
