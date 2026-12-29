@@ -40,6 +40,7 @@ typedef struct {
     channel_t vfo_channel;
     bool bank_enabled;
     uint16_t bank;
+    bool memMode; ///< Channel mode: the channel is a memory, vfo_channel the VFO
     uint8_t rtxStatus;
     bool tone_enabled;
     bool monitor; ///< FM squelch held open (function key)

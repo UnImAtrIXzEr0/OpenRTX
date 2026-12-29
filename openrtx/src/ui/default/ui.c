@@ -3417,8 +3417,46 @@ void ui_drawSplashScreen()
     vp_announceSplashScreen();
 }
 
+void ui_restoreChannel()
+{
+    bool sync = false; // The first pass of the UI thread configures the radio
+
+    if(state.memMode)
+    {
+        if(_ui_fsm_loadNearest(state.channel_index, &sync))
+        {
+            state.ui_screen = MAIN_MEM;
+            ui_state.last_main_state = MAIN_MEM;
+            return;
+        }
+
+        state.memMode = false;
+    }
+    else if(state.bank_enabled)
+    {
+        // The way from the VFO to the channels must not end in a bank which
+        // is gone or has become empty
+        _ui_buildChannelList();
+        if(chListCount > 0)
+            return;
+    }
+    else
+    {
+        return;
+    }
+
+    state.bank_enabled  = false;
+    state.channel_index = 0;
+}
+
 void ui_saveState()
 {
+    // The menus belong to the mode they were opened from
+    if(state.ui_screen == MAIN_MEM)
+        state.memMode = true;
+    else if(state.ui_screen == MAIN_VFO)
+        state.memMode = false;
+
     last_state = state;
 }
 
@@ -4420,7 +4458,7 @@ void ui_updateFSM(bool *sync_rtx)
         state.ui_screen = LOW_BAT;
         if(event.type == EVENT_KBD && event.payload)
         {
-            state.ui_screen = MAIN_VFO;
+            state.ui_screen = state.memMode ? MAIN_MEM : MAIN_VFO;
             state.emergency = true;
         }
         return;

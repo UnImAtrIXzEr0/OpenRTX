@@ -237,6 +237,12 @@ struct settings
 #endif
     uint8_t  fmMicBoostNfm   : 4,  ///< FM mic gain 12.5 kHz above 0 dB, see settings_fmMicGain()
              fmMicBoostFm    : 4;  ///< FM mic gain 25 kHz above 0 dB
+    // Where the radio was, stored by state.c and restored at power on
+    uint16_t lastChannel;          ///< state.channel_index
+    uint16_t lastBank;             ///< state.bank
+    uint8_t  lastBankOn      : 1,  ///< state.bank_enabled
+             lastMemMode     : 1,  ///< state.memMode
+             _reserved3      : 6;  ///< Reserved for future use, keep set to 0
 }
 __attribute__((packed));
 
@@ -341,6 +347,11 @@ static const struct settings default_settings =
 #endif
     0,                            // FM mic gain 12.5 kHz: not above 0 dB
     0,                            // FM mic gain 25 kHz: not above 0 dB
+    0,                            // Last channel: the first one
+    0,                            // Last bank: not used
+    0,                            // Last bank: all channels
+    0,                            // Last mode: VFO
+    0,                            // not used
 };
 
 #ifdef CONFIG_DTMF

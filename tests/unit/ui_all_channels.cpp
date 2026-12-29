@@ -138,6 +138,7 @@ static void press(keyboard_t k, bool longPress = false)
     msg.value = 0;
     REQUIRE(ui_pushEvent(EVENT_KBD, msg.value));
     ui_updateFSM(&sync);
+    ui_saveState(); // As the UI thread does after each pass
 }
 
 static std::string name()
@@ -176,6 +177,7 @@ static void start()
     state.bank = 0;
     state.channel_index = 0;
     state.reverse = false;
+    state.memMode = false;
     state.ui_screen = MAIN_VFO;
 }
 
@@ -377,4 +379,94 @@ TEST_CASE("All channels: Channel Setup and Save Channel use the slot",
     REQUIRE(state.ui_screen == MAIN_MEM);
     press(KEY_DOWN);
     CHECK(state.channel.rx_frequency == 433500000);
+}
+
+// Switch off and on: what state.c stores and loads
+static void restart()
+{
+    ui_saveState();
+    ui_init();
+    state.channel = state.memMode ? state.vfo_channel : state.channel;
+    state.vfo_channel = state.channel;
+    state.ui_screen = MAIN_VFO;
+    ui_restoreChannel();
+    ui_saveState();
+}
+
+TEST_CASE("The radio starts where it was", "[ui][channels]")
+{
+    start();
+    save(4, "Five", 431000000);
+
+    // VFO mode
+    restart();
+    CHECK(state.ui_screen == MAIN_VFO);
+    CHECK(name() == "VFO");
+
+    // Channel mode, all channels, the VFO is still there
+    press(KEY_ESC);
+    press(KEY_UP);
+    REQUIRE(name() == "B");
+    restart();
+    REQUIRE(state.ui_screen == MAIN_MEM);
+    CHECK(name() == "B");
+    press(KEY_UP);
+    CHECK(name() == "Five");
+    restart();
+    REQUIRE(state.ui_screen == MAIN_MEM);
+    CHECK(name() == "Five");
+    press(KEY_ESC);
+    CHECK(state.ui_screen == MAIN_VFO);
+    CHECK(name() == "VFO");
+
+    // The channel is remembered in VFO mode as well
+    restart();
+    CHECK(state.ui_screen == MAIN_VFO);
+    press(KEY_ESC);
+    CHECK(name() == "Five");
+
+    // Switched off in a menu: the mode it was opened from counts
+    press(KEY_ENTER);
+    REQUIRE(state.ui_screen == MENU_TOP);
+    restart();
+    REQUIRE(state.ui_screen == MAIN_MEM);
+    CHECK(name() == "Five");
+
+    // Bank of the codeplug
+    menu(M_BANK);
+    press(KEY_DOWN);
+    press(KEY_ENTER);
+    press(KEY_UP);
+    REQUIRE(name() == "A");
+    restart();
+    REQUIRE(state.ui_screen == MAIN_MEM);
+    CHECK(state.bank_enabled);
+    CHECK(name() == "A");
+
+    // A new codeplug without that bank: VFO, and all channels from there
+    bank.clear();
+    restart();
+    CHECK(state.ui_screen == MAIN_VFO);
+    CHECK(name() == "VFO");
+    CHECK_FALSE(state.bank_enabled);
+    press(KEY_ESC);
+    REQUIRE(state.ui_screen == MAIN_MEM);
+    CHECK(name() == "A");
+}
+
+TEST_CASE("Low battery warning in channel mode", "[ui][channels]")
+{
+    start();
+    press(KEY_ESC);
+    ui_saveState();
+    REQUIRE(state.memMode);
+
+    state.charge = 0;
+    state.emergency = false;
+    press(KEY_ENTER);
+    ui_saveState();
+    CHECK(state.ui_screen == MAIN_MEM);
+    CHECK(state.memMode);
+    CHECK(state.vfo_channel.rx_frequency == 433500000);
+    state.emergency = false;
 }

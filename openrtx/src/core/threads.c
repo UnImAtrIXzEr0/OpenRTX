@@ -57,7 +57,10 @@ void *ui_threadFunc(void *arg)
     #endif
 
     // Load initial state and update the UI
+    pthread_mutex_lock(&state_mutex);
+    ui_restoreChannel();
     ui_saveState();
+    pthread_mutex_unlock(&state_mutex);
     ui_updateGUI();
 
     // Keep the splash screen for one second  before rendering the new UI screen

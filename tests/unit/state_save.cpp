@@ -224,3 +224,50 @@ TEST_CASE("Reset to the defaults keeps callsign and locator", "[state]")
     CHECK(state.settings.txTimeout == default_settings.txTimeout);
     CHECK(state.channel.rx_frequency == 430000000);
 }
+
+TEST_CASE("Mode, channel and VFO survive a restart", "[state]")
+{
+    start();
+    CHECK_FALSE(state.memMode);
+    CHECK(state.channel_index == 0);
+
+    // Channel mode: the channel in use is not the VFO
+    state.vfo_channel.rx_frequency = 433475000;
+    state.channel.rx_frequency = 439000000;
+    state.memMode = true;
+    state.channel_index = 7;
+    state.bank_enabled = true;
+    state.bank = 3;
+
+    SECTION("stored before a transfer") { state_saveNow(); }
+    SECTION("stored at power off") { state_terminate(); }
+
+    CHECK(storedVfo.rx_frequency == 433475000);
+    state.memMode = false;
+    state.channel_index = 0;
+    state.bank_enabled = false;
+    state.bank = 0;
+    state_init();
+    CHECK(state.memMode);
+    CHECK(state.channel_index == 7);
+    CHECK(state.bank_enabled);
+    CHECK(state.bank == 3);
+    CHECK(state.channel.rx_frequency == 433475000);
+    CHECK(state.vfo_channel.rx_frequency == 433475000);
+}
+
+TEST_CASE("The test mode does not change the last channel", "[state]")
+{
+    start();
+    state.channel_index = 7;
+    state.memMode = true;
+    state_saveNow();
+
+    testChannel = true;
+    state.memMode = false;
+    state.channel_index = 2;
+    state_saveNow();
+    CHECK(storedSettings.lastMemMode == 1);
+    CHECK(storedSettings.lastChannel == 7);
+    state.memMode = false;
+}

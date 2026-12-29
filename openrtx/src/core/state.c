@@ -141,14 +141,39 @@ static bool debouncer_flush(struct debouncer *db, const void *data,
     return pending;
 }
 
+/*
+ * Note in the settings where the radio is: mode, channel and bank. The channel
+ * of the USB test mode is not the user's, the last own one stays then.
+ */
+static void rememberChannel()
+{
+    if (usbTest_ownsChannel())
+        return;
+
+    state.settings.lastChannel = state.channel_index;
+    state.settings.lastBank = state.bank;
+    state.settings.lastBankOn = state.bank_enabled ? 1 : 0;
+    state.settings.lastMemMode = state.memMode ? 1 : 0;
+}
+
+/*
+ * The VFO to store: in channel mode the channel in use is a memory, and the VFO
+ * waits in vfo_channel.
+ */
+static const channel_t *currentVfo()
+{
+    return state.memMode ? &state.vfo_channel : &state.channel;
+}
+
 static void updatePersistentStorage()
 {
     struct settings settings;
     channel_t vfo;
 
     pthread_mutex_lock(&state_mutex);
+    rememberChannel();
     settings = state.settings;
-    vfo = state.channel;
+    vfo = *currentVfo();
     pthread_mutex_unlock(&state_mutex);
 
     if (debouncer_update(&settingsDb, &settings, sizeof(settings)))
@@ -169,8 +194,9 @@ void state_saveNow()
     channel_t vfo;
 
     pthread_mutex_lock(&state_mutex);
+    rememberChannel();
     settings = state.settings;
-    vfo = state.channel;
+    vfo = *currentVfo();
     const bool testChannel = usbTest_ownsChannel();
     pthread_mutex_unlock(&state_mutex);
 
@@ -240,8 +266,13 @@ void state_init()
     state.rssi = -127.0f;
     state.volume = platform_getVolumeLevel();
 
-    state.channel_index = 0; // Set default channel index (it is 0-based)
-    state.bank_enabled = false;
+    // Back to the last channel. Its data is read by the user interface, once
+    // the codeplug is open: until then state.channel is the VFO as well.
+    state.vfo_channel = state.channel;
+    state.channel_index = state.settings.lastChannel;
+    state.bank = state.settings.lastBank;
+    state.bank_enabled = (state.settings.lastBankOn != 0);
+    state.memMode = (state.settings.lastMemMode != 0);
     state.rtxStatus = RTX_OFF;
     state.emergency = false;
     state.pttDisable = false;
@@ -275,8 +306,9 @@ void state_terminate()
     // Test mode values are never saved: restore the channel first
     usbTest_shutdown();
 
+    rememberChannel();
     settings_save(&state.settings);
-    vfo_save(&state.channel);
+    vfo_save(currentVfo());
     pthread_mutex_destroy(&state_mutex);
 }
 
@@ -350,6 +382,7 @@ void state_resetSettingsAndVfo()
     memcpy(state.settings.locator, locator, sizeof(locator));
 
     state.channel = cps_getDefaultChannel();
+    state.vfo_channel = state.channel;
     state.step_index = 4;
     state.reverse = false;
     state.testSignal = TEST_OFF;
