@@ -8,6 +8,7 @@
 #define LASTHEARD_H
 
 #include "core/datetime.h"
+#include "hwconfig.h" // CONFIG_LASTHEARD_ADDR selects the size of the log
 #include <stdbool.h>
 #include <stdint.h>
 

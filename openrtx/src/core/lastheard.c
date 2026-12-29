@@ -12,6 +12,11 @@
 #include <ctype.h>
 #include <string.h>
 
+#ifdef CONFIG_LASTHEARD_ADDR
+// Smaller sectors are refused by the flash driver: nothing would be stored
+_Static_assert(LASTHEARD_SECTOR_SIZE == 4096, "wrong Last Heard sector size");
+#endif
+
 /*
  * A transmission ends after this time without the station, so that short
  * fades do not split it.
