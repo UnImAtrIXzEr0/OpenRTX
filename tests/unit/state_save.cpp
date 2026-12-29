@@ -239,8 +239,14 @@ TEST_CASE("Mode, channel and VFO survive a restart", "[state]")
     state.bank_enabled = true;
     state.bank = 3;
 
-    SECTION("stored before a transfer") { state_saveNow(); }
-    SECTION("stored at power off") { state_terminate(); }
+    SECTION("stored before a transfer")
+    {
+        state_saveNow();
+    }
+    SECTION("stored at power off")
+    {
+        state_terminate();
+    }
 
     CHECK(storedVfo.rx_frequency == 433475000);
     state.memMode = false;
