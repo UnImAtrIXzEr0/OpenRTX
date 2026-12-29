@@ -390,8 +390,12 @@ typedef struct ui_state_t
     // user saw, and a new message arriving in between shifts every later
     // entry's index (newest-first sort), which would otherwise make
     // ENTER act on the wrong row. 0 means "not yet pinned" (screen just
-    // entered); UINT32_MAX means the virtual "New Message" row.
+    // entered); UINT32_MAX means the virtual "New Message" row and
+    // UINT32_MAX - 1 the virtual "Delete all" row.
     uint32_t messages_list_seq;
+    // Newest message when "Delete all" was chosen: one arriving before the
+    // confirmation is kept.
+    uint32_t messages_delete_seq;
     // Sequence number of the message pinned in MESSAGES_DETAIL. Using the
     // sequence (rather than a snapshot index) means the detail view keeps
     // showing the same message across a snapshot rebuild even if its

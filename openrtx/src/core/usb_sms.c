@@ -41,8 +41,8 @@ static uint32_t sequence = 0;
 /*
  * Reading the inbox. The inbox belongs to the UI thread, so the USB thread
  * posts a request and the UI task answers it into readLine, with both
- * protected by the module mutex. Read only: nothing is marked as read or
- * deleted. The counters for "ORTX-STAT" are copied by the UI task on every
+ * protected by the module mutex. Reading marks nothing as read; a message is
+ * only removed by "delete". The counters for "ORTX-STAT" are copied by the UI task on every
  * pass and read without the mutex.
  */
 enum readReq {
@@ -50,6 +50,7 @@ enum readReq {
     REQ_LIST,
     REQ_INFO,
     REQ_READ,
+    REQ_DELETE,
 };
 
 // Time the USB thread waits for the UI task, and its polling step, in ms
@@ -221,11 +222,12 @@ static void readRequest(enum readReq req, uint32_t seq, uint32_t off,
 }
 
 /*
- * "info <seq>" and "read <seq> <offset>": check the arguments, then ask the
- * UI task.
+ * "info <seq>", "delete <seq>" and "read <seq> <offset>": check the
+ * arguments, then ask the UI task.
  */
-static void cmdRead(const char *arg, bool body, char *reply, size_t len)
+static void cmdRead(const char *arg, enum readReq req, char *reply, size_t len)
 {
+    bool body = (req == REQ_READ);
     char num[12];
     const char *sp = strchr(arg, ' ');
     size_t n = (sp != NULL) ? (size_t)(sp - arg) : strlen(arg);
@@ -245,7 +247,7 @@ static void cmdRead(const char *arg, bool body, char *reply, size_t len)
         return;
     }
 
-    readRequest(body ? REQ_READ : REQ_INFO, seq, off, reply, len);
+    readRequest(req, seq, off, reply, len);
 }
 
 void usbSms_command(const char *arg, char *reply, size_t len)
@@ -270,9 +272,11 @@ void usbSms_command(const char *arg, char *reply, size_t len)
     } else if (strcmp(arg, "list") == 0) {
         readRequest(REQ_LIST, 0, 0, reply, len);
     } else if (strncmp(arg, "info ", 5) == 0) {
-        cmdRead(arg + 5, false, reply, len);
+        cmdRead(arg + 5, REQ_INFO, reply, len);
     } else if (strncmp(arg, "read ", 5) == 0) {
-        cmdRead(arg + 5, true, reply, len);
+        cmdRead(arg + 5, REQ_READ, reply, len);
+    } else if (strncmp(arg, "delete ", 7) == 0) {
+        cmdRead(arg + 7, REQ_DELETE, reply, len);
     } else if (strcmp(arg, "state") == 0) {
         if (sequence != 0)
             snprintf(reply, len, "OK state %s %lu", stateNames[smsState],
@@ -406,6 +410,18 @@ static void answerRead(void)
     const struct message *m = (idx != SIZE_MAX) ? messages_get(idx) : NULL;
     if (m == NULL) {
         lineAdd(&pos, "ERR NOTFOUND");
+        readDone = true;
+        return;
+    }
+
+    if (readReq == REQ_DELETE) {
+        // One being sent is still needed for its outcome
+        if (m->status == MSG_STATUS_SENDING) {
+            lineAdd(&pos, "ERR BUSY");
+        } else {
+            messages_delete(idx);
+            lineAdd(&pos, "OK delete %lu", (unsigned long)readSeq);
+        }
         readDone = true;
         return;
     }

@@ -462,6 +462,7 @@ void eflash_restore()
  *       test signal and limited transmissions (core/usb_test.h)
  *  SMS  "ORTX-SMS ..." sends an M17 SMS on the current channel and reads
  *       the inbox (core/usb_sms.h)
+ *  SMSDEL "ORTX-SMS delete <seq>" removes a message from the inbox
  *  HEARD the M17 Last Heard log is kept in the flash at CONFIG_LASTHEARD_ADDR
  *       (core/lastheard.h), readable with RANGE
  *  DEF  "ORTX-DEFAULTS" reports the default values of the settings
@@ -491,7 +492,7 @@ void eflash_restore()
 #endif
 
 #if defined(CONFIG_USB_SMS)
-#define USB_CAP_SMS " SMS"
+#define USB_CAP_SMS " SMS SMSDEL"
 #else
 #define USB_CAP_SMS ""
 #endif

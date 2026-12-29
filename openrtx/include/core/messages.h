@@ -329,6 +329,15 @@ int messages_markRead(size_t idx, bool read);
 int messages_delete(size_t idx);
 
 /**
+ * Delete all entries up to a given one. Entries stored after it are kept, so
+ * a message arriving while the user confirms the deletion is not lost.
+ *
+ * @param last: highest sequence number to delete.
+ * @return number of entries deleted.
+ */
+size_t messages_deleteUpTo(uint32_t last);
+
+/**
  * Check whether messages can be composed and sent in an operating mode,
  * that is, whether a protocol source is registered for it and the inbox is
  * active.

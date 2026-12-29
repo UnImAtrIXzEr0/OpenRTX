@@ -1450,6 +1450,10 @@ ui_all_channels_test = executable('ui_all_channels_test',
                                     'c_args'   : linux_c_args + devmem_test_defs,
                                     'cpp_args' : linux_cpp_args + devmem_test_defs})
 
+ui_messages_delete_test = executable('ui_messages_delete_test',
+                                     sources : unit_test_src + ['tests/unit/ui_messages_delete.cpp'],
+                                     kwargs  : unit_test_opts)
+
 # Saving before a restart: the test provides the storage and the test mode
 state_save_defs = ['-DCONFIG_USB_TEST']
 state_save_test = executable('state_save_test',
@@ -1706,6 +1710,7 @@ test('RTX Received Data Test', rtx_rx_data_test)
 test('State Save Test', state_save_test)
 test('UI Menu Way Back Test', ui_menu_back_test)
 test('UI All Channels Test', ui_all_channels_test)
+test('UI Delete All Messages Test', ui_messages_delete_test)
 test('M17 Packet Disassembly Test', m17_packet_disassembly_test)
 test('M17 Packet Framing Test', m17_packet_framing_test)
 test('UI Hidden Menu Entries Test', ui_menu_hidden_test)

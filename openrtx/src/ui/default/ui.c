@@ -5024,6 +5024,7 @@ void ui_updateFSM(bool *sync_rtx)
 #endif
 #ifdef CONFIG_MESSAGES
                         case M_MESSAGES:
+                            ui_state.msg_popup = 0; // PTT may have left one
                             state.ui_screen = MESSAGES_LIST;
                             break;
 #endif

@@ -915,6 +915,22 @@ int messages_delete(size_t idx)
     return 0;
 }
 
+size_t messages_deleteUpTo(uint32_t last)
+{
+    size_t deleted = 0;
+
+    // Entries are kept in the order of their sequence numbers
+    while ((messages_count() > 0) && (entryAt(ctx, 0)->sequence <= last)) {
+        removeEntry(ctx, 0);
+        deleted++;
+    }
+
+    if (deleted > 0)
+        markDirty();
+
+    return deleted;
+}
+
 bool messages_canCompose(uint8_t mode)
 {
     return (findSource(sources, numSources, mode) != NULL) && (ctx != NULL);

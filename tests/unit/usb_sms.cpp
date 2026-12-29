@@ -89,6 +89,16 @@ size_t messages_findBySequence(uint32_t sequence)
     return (haveEntry && (sequence == sent.sequence)) ? 0 : SIZE_MAX;
 }
 
+int messages_delete(size_t idx)
+{
+    if (idx >= inboxLen)
+        return -1;
+    for (size_t i = idx; i + 1 < inboxLen; i++)
+        inbox[i] = inbox[i + 1];
+    inboxLen--;
+    return 0;
+}
+
 size_t messages_count(void)
 {
     if (inboxLen > 0)
@@ -322,6 +332,30 @@ TEST_CASE("USB SMS reads the inbox", "[usbsms]")
     char stat[64];
     size_t n = usbSms_statFields(stat, sizeof(stat));
     REQUIRE(std::string(stat, n) == " sms=3 sms_new=1 sms_last=7");
+}
+
+TEST_CASE("USB SMS deletes single messages", "[usbsms]")
+{
+    reset();
+    addEntry(9, MSG_DIR_TX, MSG_STATUS_SENDING, false, "DB2OE", "ALL", "x");
+    addEntry(7, MSG_DIR_RX, MSG_STATUS_RECEIVED, true, "DL1ABC", "DB2OE", "a");
+    addEntry(5, MSG_DIR_TX, MSG_STATUS_SENT, false, "DB2OE", "ALL", "b");
+
+    REQUIRE(cmd("delete 7") == "OK delete 7");
+    REQUIRE(cmd("list") == "OK list 2 0 9 5");
+    REQUIRE(cmd("delete 7") == "ERR NOTFOUND");
+    REQUIRE(cmd("delete 9") == "ERR BUSY"); // Being sent
+    REQUIRE(cmd("delete 0") == "ERR VALUE");
+    REQUIRE(cmd("delete x") == "ERR VALUE");
+    REQUIRE(cmd("delete") == "ERR SYNTAX");
+    REQUIRE(cmd("delete 5 0") == "ERR SYNTAX");
+    REQUIRE(inboxLen == 2);
+
+    composable = false;
+    REQUIRE(cmd("delete 5") == "ERR MODE");
+    composable = true;
+    REQUIRE(cmd("delete 5") == "OK delete 5");
+    REQUIRE(inboxLen == 1);
 }
 
 TEST_CASE("USB SMS reading needs M17 and a running UI", "[usbsms]")
