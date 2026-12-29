@@ -121,6 +121,25 @@ extern const struct Adc adc1;
 /* DTMF send and receive in FM mode */
 #define CONFIG_DTMF
 
+/*
+ * FM voice as on the MD-UV3x0 (see its hwconfig.h): pre-emphasis in the HR_C6000
+ * instead of the AT1846S, on or off only, with the deviation limiter of the
+ * HR_C6000 for 12.5 and 25 kHz channels, and mic gains up to 6 dB above the
+ * default. The values are those of the MD-UV3x0, not measured here yet. IQ
+ * recordings of one DM-1701 before this change (firmware beta.4) show about the
+ * same speech deviation as on an RT3S at the same gain, too quiet on average
+ * and with single peaks above 2.5 kHz.
+ */
+#define CONFIG_FM_PREEMPH_C6000
+#define CONFIG_FM_PREEMPH_ONE_STAGE
+#define CONFIG_FM_LIMITER
+#define FM_LIMITER_12P5 2
+#define FM_LIMITER_25 5
+#define FM_MIC_ATT_NFM_DEFAULT 1
+#define FM_MIC_ATT_FM_DEFAULT 3
+#define FM_MIC_ATT_NFM_MIN (-5)
+#define FM_MIC_ATT_FM_MIN (-3)
+
 /* CTCSS squelch tail elimination (phase shift at the end of TX) */
 #define CONFIG_CTCSS_TAIL
 

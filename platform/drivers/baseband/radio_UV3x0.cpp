@@ -139,6 +139,11 @@ void radio_setOpmode(const enum opmode mode)
             at1846s.setOpMode(AT1846S_OpMode::FM);  // AT1846S in FM mode
             C6000.fmMode();                         // HR_C6000 in FM mode
             C6000.setInputGain(-3);                 // Input gain in dB, as per TYT firmware
+            #if defined(PLATFORM_DM1701)
+            // Undo the low value of M17, it made the voice in FM very quiet
+            // after M17 had been used. 0xFF is the value of the chip setup.
+            C6000.writeCfgRegister(0x35, 0xFF);     // FM deviation coefficient
+            #endif
             break;
 
         case OPMODE_DMR:
