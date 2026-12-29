@@ -140,9 +140,11 @@ void radio_setOpmode(const enum opmode mode)
             C6000.fmMode();                         // HR_C6000 in FM mode
             C6000.setInputGain(-3);                 // Input gain in dB, as per TYT firmware
             #if defined(PLATFORM_DM1701)
-            // Undo the low value of M17, it made the voice in FM very quiet
-            // after M17 had been used. 0xFF is the value of the chip setup.
-            C6000.writeCfgRegister(0x35, 0xFF);     // FM deviation coefficient
+            // Back from the M17 value to the one of the chip setup (initSeq2 in
+            // HR_C6000_UV3x0.cpp), which the MD-UV3x0 always uses. Not 0xFF,
+            // the value of register 0x35 on the AUX page: with it the voice was
+            // hardly audible (DM-1701, 2026-12-29).
+            C6000.writeCfgRegister(0x35, 0x14);     // FM deviation coefficient
             #endif
             break;
 
