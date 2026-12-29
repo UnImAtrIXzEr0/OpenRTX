@@ -112,7 +112,8 @@ void lastheard_init(void);
 /**
  * Follow the reception: a transmission starts when a station is received and
  * ends after LASTHEARD_GAP_MS without it, or when another station is
- * received. Its record is written when it ends.
+ * received. Its record is written when it ends. A repeater heard before it
+ * names the station it relays is not logged on its own.
  *
  * @param rx: what is being received.
  * @param now: system tick, ms.
