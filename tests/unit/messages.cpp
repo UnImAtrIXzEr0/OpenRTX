@@ -464,6 +464,7 @@ TEST_CASE("messages: delete removes an entry and closes the gap", "[messages]")
 
 TEST_CASE("messages: delete all spares what arrived later", "[messages]")
 {
+    messages_init(); // Another test may have left it active
     CHECK(messages_deleteUpTo(UINT32_MAX) == 0); // Inbox inactive
     activate();
     CHECK(messages_deleteUpTo(UINT32_MAX) == 0); // Inbox empty
