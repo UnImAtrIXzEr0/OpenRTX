@@ -377,11 +377,13 @@ void _ui_drawBankChannel()
 {
 #ifdef CONFIG_DEVMEM
     // Device memory: slot number and name
-    if(last_state.bank_enabled && (last_state.bank == DEVMEM_BANK))
+    const int slot = devmem_slotOf(last_state.bank_enabled, last_state.bank,
+                                   last_state.channel_index);
+    if(slot >= 0)
     {
         gfx_print(layout.line1_pos, layout.line1_font, TEXT_ALIGN_CENTER,
                   color_white, "Mem %02d: %.12s",
-                  last_state.channel_index + 1, last_state.channel.name);
+                  slot + 1, last_state.channel.name);
         return;
     }
 #endif
@@ -1367,6 +1369,10 @@ static void _ui_drawMainCalm(ui_state_t *ui_state, bool mem)
 
     char    name[24];
     char    power[12];
+    #ifdef CONFIG_DEVMEM
+    const int slot = devmem_slotOf(last_state.bank_enabled, last_state.bank,
+                                   last_state.channel_index);
+    #endif
     point_t pos = {layout.horizontal_pad, CALM_NAME_Y};
 
     if(mem == false)
@@ -1374,10 +1380,10 @@ static void _ui_drawMainCalm(ui_state_t *ui_state, bool mem)
         sniprintf(name, sizeof(name), "VFO");
     }
     #ifdef CONFIG_DEVMEM
-    else if(last_state.bank_enabled && (last_state.bank == DEVMEM_BANK))
+    else if(slot >= 0)
     {
         sniprintf(name, sizeof(name), "M%02d %.12s",
-                  last_state.channel_index + 1, last_state.channel.name);
+                  slot + 1, last_state.channel.name);
     }
     #endif
     else if(last_state.channel.name[0] == '\0')

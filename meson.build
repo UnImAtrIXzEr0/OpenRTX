@@ -1434,6 +1434,22 @@ ui_menu_back_test = executable('ui_menu_back_test',
                                  'c_args'   : linux_c_args + ui_menu_back_defs,
                                  'cpp_args' : linux_cpp_args + ui_menu_back_defs})
 
+devmem_test_defs = ['-DCONFIG_DEVMEM', '-DCONFIG_DEVMEM_ADDR=0xFA0000']
+
+# "All channels" with a device memory: the test provides it and the codeplug
+ui_all_channels_src = []
+foreach src : unit_test_src
+  if src not in ['openrtx/src/core/devmem.c',
+                 'platform/drivers/CPS/cps_io_libc.c']
+    ui_all_channels_src += src
+  endif
+endforeach
+ui_all_channels_test = executable('ui_all_channels_test',
+                                  sources : ui_all_channels_src + ['tests/unit/ui_all_channels.cpp'],
+                                  kwargs  : unit_test_opts + {
+                                    'c_args'   : linux_c_args + devmem_test_defs,
+                                    'cpp_args' : linux_cpp_args + devmem_test_defs})
+
 # Saving before a restart: the test provides the storage and the test mode
 state_save_defs = ['-DCONFIG_USB_TEST']
 state_save_test = executable('state_save_test',
@@ -1570,7 +1586,6 @@ messages_test = executable('messages_test',
 
 # Device memory and the two-copy store on a simulated SPI flash: the test
 # provides nvm_read(), nvm_write() and nvm_erase()
-devmem_test_defs = ['-DCONFIG_DEVMEM', '-DCONFIG_DEVMEM_ADDR=0xFA0000']
 devmem_test = executable('devmem_test',
                          sources : ['openrtx/src/core/devmem.c',
                                     'openrtx/src/core/nvm_ab.c',
@@ -1690,6 +1705,7 @@ test('RTX TX Disable Test', rtx_tx_disable_test)
 test('RTX Received Data Test', rtx_rx_data_test)
 test('State Save Test', state_save_test)
 test('UI Menu Way Back Test', ui_menu_back_test)
+test('UI All Channels Test', ui_all_channels_test)
 test('M17 Packet Disassembly Test', m17_packet_disassembly_test)
 test('M17 Packet Framing Test', m17_packet_framing_test)
 test('UI Hidden Menu Entries Test', ui_menu_hidden_test)

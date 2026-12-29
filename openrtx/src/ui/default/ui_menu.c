@@ -2156,10 +2156,11 @@ void _ui_drawMenuChannelSetup(ui_state_t* ui_state)
 #ifdef CONFIG_DEVMEM
     // A device memory channel keeps the changes made here (see ui.c): the
     // title names its slot
-    if((ui_state->last_main_state == MAIN_MEM) && last_state.bank_enabled
-       && (last_state.bank == DEVMEM_BANK))
+    const int slot = devmem_slotOf(last_state.bank_enabled, last_state.bank,
+                                   last_state.channel_index);
+    if((ui_state->last_main_state == MAIN_MEM) && (slot >= 0))
         gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-                  color_white, "Device Mem %02d", last_state.channel_index + 1);
+                  color_white, "Device Mem %02d", slot + 1);
     else
 #endif
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,

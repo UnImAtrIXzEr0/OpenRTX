@@ -1079,6 +1079,19 @@ static bool _ui_devmemActive()
     return state.bank_enabled && (state.bank == DEVMEM_BANK);
 }
 
+// Device memory slot of the channel in use, -1 if it is not from there
+static int _ui_devmemSlot()
+{
+    return devmem_slotOf(state.bank_enabled, state.bank, state.channel_index);
+}
+
+// Number of the channel in use as announced: slot or position in the bank
+static uint16_t _ui_channelNumber()
+{
+    const int slot = _ui_devmemSlot();
+    return ((slot >= 0) ? slot : state.channel_index) + 1;
+}
+
 static int32_t _ui_bankToChannelIndex(int32_t pos)
 {
     if(state.bank_enabled)
@@ -1089,21 +1102,46 @@ static int32_t _ui_bankToChannelIndex(int32_t pos)
 
 /*
  * Read the channel at a position of the active bank: a codeplug bank, all
- * channels or the device memory. An empty device memory slot reads as an
- * unusable (all zero) channel.
+ * channels or the device memory. In all channels, the device memory slots are
+ * at DEVMEM_INDEX, after those of the codeplug. An empty device memory slot
+ * reads as an unusable (all zero) channel.
  */
 static int _ui_readBankChannel(channel_t *channel, int32_t pos)
 {
+    if(pos < 0)
+        return -1;
+
     if(_ui_devmemActive())
         return devmem_read(pos, channel);
+
+    if((state.bank_enabled == false) && (pos >= DEVMEM_INDEX))
+        return devmem_read(pos - DEVMEM_INDEX, channel);
 
     return cps_readChannel(channel, _ui_bankToChannelIndex(pos));
 }
 
 static void _ui_buildChannelList()
 {
-    int32_t count = CHANNEL_TABLE_MAX;
-    chListCount   = 0;
+    int32_t  count   = CHANNEL_TABLE_MAX;
+    uint16_t listMax = CHANNEL_LIST_MAX;
+    chListCount      = 0;
+
+    // All channels: keep room for those saved on the radio, a large codeplug
+    // must not push them off the list. They wait at its end, from the last
+    // slot to the first (no array of their own: the UI stack is small).
+    if(state.bank_enabled == false)
+    {
+        for(int slot = DEVMEM_SLOTS - 1; slot >= 0; slot--)
+        {
+            channel_t channel;
+            const int ret = devmem_read(slot, &channel);
+            if(ret == -1)
+                break;
+
+            if((ret == 0) && _ui_channel_valid(&channel))
+                chList[--listMax] = DEVMEM_INDEX + slot;
+        }
+    }
 
     if(_ui_devmemActive())
     {
@@ -1118,7 +1156,7 @@ static void _ui_buildChannelList()
         count = bank.ch_count;
     }
 
-    for(int32_t i = 0; (i < count) && (chListCount < CHANNEL_LIST_MAX); i++)
+    for(int32_t i = 0; (i < count) && (chListCount < listMax); i++)
     {
         channel_t channel;
         if(_ui_readBankChannel(&channel, i) == -1)
@@ -1133,6 +1171,10 @@ static void _ui_buildChannelList()
         if(_ui_channel_valid(&channel))
             chList[chListCount++] = i;
     }
+
+    // Those saved on the radio follow the channels of the codeplug
+    for(uint16_t i = listMax; i < CHANNEL_LIST_MAX; i++)
+        chList[chListCount++] = chList[i];
 }
 
 /*
@@ -1199,6 +1241,14 @@ int _ui_channelListName(char *buf, uint8_t max_len, uint8_t index)
     if(_ui_readBankChannel(&channel, chList[index]) == -1)
         return -1;
 
+    // Among all channels, those saved on the radio show their slot
+    if((state.bank_enabled == false) && (chList[index] >= DEVMEM_INDEX))
+    {
+        sniprintf(buf, max_len, "M%02d %s", chList[index] - DEVMEM_INDEX + 1,
+                  channel.name);
+        return 0;
+    }
+
     sniprintf(buf, max_len, "%s", channel.name);
     return 0;
 }
@@ -1219,30 +1269,32 @@ static char m17ChannelDest[10] = "";
 // get past the DMR channels of a large codeplug
 #define CHANNEL_SKIP_MAX 1024
 
+/*
+ * Load a channel of the active bank, or of all channels.
+ * Returns 0 if it is in use now, 1 if it cannot be used (other mode, empty
+ * slot), -1 if there is none at this position.
+ */
 static int _ui_fsm_loadChannel(int16_t channel_index, bool *sync_rtx)
 {
     channel_t channel;
     int32_t selected_channel = channel_index;
     int result;
-    // Device memory: the index is the slot number
-    if(_ui_devmemActive())
-    {
-        if(channel_index < 0)
-            return -1;
+    if(channel_index < 0)
+        return -1;
 
-        result = devmem_read(channel_index, &channel);
+    // Device memory slots are read as such, all channels include them
+    if(_ui_devmemActive() || (state.bank_enabled == false))
+    {
+        result = _ui_readBankChannel(&channel, channel_index);
     }
     else
     {
-        // If a bank is active, get index from current bank
-        if(state.bank_enabled)
-        {
-            bankHdr_t bank = { 0 };
-            cps_readBankHeader(&bank, state.bank);
-            if((channel_index < 0) || (channel_index >= bank.ch_count))
-                return -1;
-            channel_index = cps_readBankData(state.bank, channel_index);
-        }
+        // A bank is active, get index from current bank
+        bankHdr_t bank = { 0 };
+        cps_readBankHeader(&bank, state.bank);
+        if(channel_index >= bank.ch_count)
+            return -1;
+        channel_index = cps_readBankData(state.bank, channel_index);
 
         result = cps_readChannel(&channel, channel_index);
     }
@@ -1253,7 +1305,7 @@ static int _ui_fsm_loadChannel(int16_t channel_index, bool *sync_rtx)
         state.channel_index = selected_channel;
         // Codeplug channels carry no M17 meta text, keep the current one.
         // Device memory channels keep the one saved with them, if any.
-        if((_ui_devmemActive() == false) || (channel.M17_meta_text[0] == '\0'))
+        if((_ui_devmemSlot() < 0) || (channel.M17_meta_text[0] == '\0'))
             strncpy(channel.M17_meta_text, state.channel.M17_meta_text,
                     sizeof(channel.M17_meta_text));
 #ifdef CONFIG_M17
@@ -1263,9 +1315,31 @@ static int _ui_fsm_loadChannel(int16_t channel_index, bool *sync_rtx)
         state.channel = channel;
         state.reverse = false;
         *sync_rtx = true;
+        return 0;
     }
 
-    return result;
+    return (result == -1) ? -1 : 1;
+}
+
+/*
+ * Load a channel, or if it cannot be used (any more) the next usable one of
+ * the active bank, else the last one. A saved channel may have been cleared,
+ * and a codeplug may start with channels of other modes.
+ */
+static bool _ui_fsm_loadNearest(uint16_t index, bool *sync_rtx)
+{
+    if(_ui_fsm_loadChannel(index, sync_rtx) == 0)
+        return true;
+
+    _ui_buildChannelList();
+    if(chListCount == 0)
+        return false;
+
+    uint16_t pos = 0;
+    while((pos < (chListCount - 1)) && (chList[pos] < index))
+        pos++;
+
+    return _ui_fsm_loadChannel(chList[pos], sync_rtx) == 0;
 }
 
 /*
@@ -1391,7 +1465,7 @@ static void _ui_scanNext(bool *sync_rtx)
         for(uint16_t tries = 0; tries < chListCount; tries++)
         {
             scan.pos = (scan.pos + 1) % chListCount;
-            if(_ui_fsm_loadChannel(chList[scan.pos], sync_rtx) != -1)
+            if(_ui_fsm_loadChannel(chList[scan.pos], sync_rtx) == 0)
                 return;
         }
 
@@ -1453,9 +1527,23 @@ static void _ui_scanTask(bool txOngoing, bool *sync_rtx)
         scan.next = now + SCAN_DWELL_FM_MS;
 }
 
+// Number of entries of the codeplug's channel table
+static __attribute__((noinline)) int16_t _ui_codeplugChannels()
+{
+    channel_t channel;
+    int16_t   count = 0;
+
+    while((count < CHANNEL_TABLE_MAX)
+          && (cps_readChannel(&channel, count) != -1))
+        count++;
+
+    return count;
+}
+
 /*
  * Move to the next or previous channel, skipping channels which cannot be
- * used (other modes, invalid frequencies) up to the end of the list.
+ * used (other modes, invalid frequencies) up to the end of the list. In all
+ * channels, the ones saved on the radio follow those of the codeplug.
  */
 static void _ui_fsm_stepChannel(const int8_t dir, bool *sync_rtx)
 {
@@ -1463,11 +1551,22 @@ static void _ui_fsm_stepChannel(const int8_t dir, bool *sync_rtx)
 
     for (uint16_t i = 0; i < CHANNEL_SKIP_MAX; i++) {
         index += dir;
-        if (_ui_fsm_loadChannel(index, sync_rtx) == -1)
+
+        // Down from the first slot: on from the end of the codeplug
+        if ((state.bank_enabled == false) && (index == (DEVMEM_INDEX - 1)))
+            index = _ui_codeplugChannels() - 1;
+
+        int result = _ui_fsm_loadChannel(index, sync_rtx);
+        if (result == 0)
             return;
 
-        if (state.channel_index == index)
-            return;
+        if (result == -1) {
+            if (state.bank_enabled || (dir < 0) || (index >= DEVMEM_INDEX))
+                return;
+
+            // Up from the end of the codeplug: on with the first slot
+            index = DEVMEM_INDEX - 1;
+        }
     }
 }
 
@@ -1480,7 +1579,6 @@ static void _ui_fsm_openDevmem(bool *sync_rtx)
 {
     const bool     prevEnabled = state.bank_enabled;
     const uint16_t prevBank    = state.bank;
-    const int16_t  prevIndex   = state.channel_index;
     const channel_t prevCh     = state.channel;
 
     state.bank_enabled = true;
@@ -1488,9 +1586,7 @@ static void _ui_fsm_openDevmem(bool *sync_rtx)
 
     for(int16_t slot = 0; slot < DEVMEM_SLOTS; slot++)
     {
-        state.channel_index = -1;
-        if((_ui_fsm_loadChannel(slot, sync_rtx) != -1)
-           && (state.channel_index == slot))
+        if(_ui_fsm_loadChannel(slot, sync_rtx) == 0)
         {
             if(ui_state.last_main_state == MAIN_VFO)
                 state.vfo_channel = prevCh;
@@ -1506,7 +1602,6 @@ static void _ui_fsm_openDevmem(bool *sync_rtx)
     // Empty device memory: stay where we were
     state.bank_enabled  = prevEnabled;
     state.bank          = prevBank;
-    state.channel_index = prevIndex;
 }
 
 #endif
@@ -3705,7 +3800,8 @@ static void _ui_devmemDefaultName(char *buf, size_t len)
 }
 
 /*
- * Leaving Channel Setup on a device memory channel stores the changes in its
+ * Leaving Channel Setup on a device memory channel, opened from the device
+ * memory or from all channels, stores the changes in its
  * slot, so that the channels saved on the radio can be edited there: mode,
  * power, squelch, offset, tones, bandwidth and CAN. Reverse is not part of a
  * stored channel. Nothing is written if nothing changed.
@@ -3714,11 +3810,12 @@ static void _ui_devmemStoreChanges()
 {
     channel_t stored;
 
-    if((_ui_devmemActive() == false) || (state.channel_index < 0)
-       || (state.channel_index >= DEVMEM_SLOTS))
+    const int slot = _ui_devmemSlot();
+    // Not for the VFO, the last memory channel stays selected behind it
+    if((slot < 0) || (ui_state.last_main_state != MAIN_MEM))
         return;
 
-    if(devmem_read(state.channel_index, &stored) != 0)
+    if(devmem_read(slot, &stored) != 0)
         return;
 
     // Only what Channel Setup changes
@@ -3741,13 +3838,13 @@ static void _ui_devmemStoreChanges()
     if(memcmp(&channel, &stored, sizeof(channel_t)) == 0)
         return;
 
-    if(devmem_write(state.channel_index, &channel) == 0)
+    if(devmem_write(slot, &channel) == 0)
         vp_beep(BEEP_KEY_GENERIC, LONG_BEEP);
 }
 
 /*
- * Open the slot list for saving the channel in use: on the slot in use when
- * the device memory is active, otherwise on the first free one.
+ * Open the slot list for saving the channel in use: on its slot if it is a
+ * saved channel, otherwise on the first free one.
  */
 // Save Channel was opened with '*' held on the main screen, not from the menu
 static bool devmemFromMain = false;
@@ -3755,9 +3852,9 @@ static bool devmemFromMain = false;
 static void _ui_openDevmemSave()
 {
     uint8_t slot = 0;
-    if(_ui_devmemActive() && (state.channel_index < DEVMEM_SLOTS))
+    if((_ui_devmemSlot() >= 0) && (ui_state.last_main_state == MAIN_MEM))
     {
-        slot = state.channel_index;
+        slot = _ui_devmemSlot();
     }
     else
     {
@@ -4595,7 +4692,8 @@ void ui_updateFSM(bool *sync_rtx)
                     {
                         // Save current main state
                         ui_state.last_main_state = state.ui_screen;
-                        // Open Menu
+                        // Open Menu, on its first entry
+                        ui_state.menu_selected = 0;
                         state.ui_screen = MENU_TOP;
                         // The selected item will be announced when the item is first selected.
                     }
@@ -4603,15 +4701,14 @@ void ui_updateFSM(bool *sync_rtx)
                     {
                         // Save VFO channel
                         state.vfo_channel = state.channel;
-                        int result = _ui_fsm_loadChannel(state.channel_index, sync_rtx);
                         // Read successful and channel is valid
-                        if(result != -1)
+                        if(_ui_fsm_loadNearest(state.channel_index, sync_rtx))
                         {
                             // Switch to MEM screen
                             state.ui_screen = MAIN_MEM;
                             // anounce the active channel name.
                             vp_announceChannelName(&state.channel,
-                                                   state.channel_index,
+                                                   _ui_channelNumber(),
                                                    queueFlags);
                         }
                     }
@@ -4781,7 +4878,7 @@ void ui_updateFSM(bool *sync_rtx)
                                 {
                                     vp_announceChannelSummary(
                                             &state.channel,
-                                            state.channel_index,
+                                            _ui_channelNumber(),
                                             state.bank,
                                             vpAllInfo);
                                 }
@@ -4811,7 +4908,8 @@ void ui_updateFSM(bool *sync_rtx)
                     {
                         // Save current main state
                         ui_state.last_main_state = state.ui_screen;
-                        // Open Menu
+                        // Open Menu, on its first entry
+                        ui_state.menu_selected = 0;
                         state.ui_screen = MENU_TOP;
                     }
                     else if(msg.keys & KEY_ESC)
@@ -4851,7 +4949,7 @@ void ui_updateFSM(bool *sync_rtx)
                             if (msg.long_press)
                             {
                                 vp_announceChannelSummary(&state.channel,
-                                                          state.channel_index+1,
+                                                          _ui_channelNumber(),
                                                           state.bank, vpAllInfo);
                             }
                             else
@@ -4866,14 +4964,14 @@ void ui_updateFSM(bool *sync_rtx)
                     {
                         _ui_fsm_stepChannel(1, sync_rtx);
                         vp_announceChannelName(&state.channel,
-                                               state.channel_index+1,
+                                               _ui_channelNumber(),
                                                queueFlags);
                     }
                     else if(msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT)
                     {
                         _ui_fsm_stepChannel(-1, sync_rtx);
                         vp_announceChannelName(&state.channel,
-                                               state.channel_index+1,
+                                               _ui_channelNumber(),
                                                queueFlags);
                     }
                 }
@@ -4993,6 +5091,8 @@ void ui_updateFSM(bool *sync_rtx)
 #endif
                     if(state.ui_screen == MENU_BANK)
                     {
+                        const bool     prevEnabled = state.bank_enabled;
+                        const uint16_t prevBank    = state.bank;
                         bankHdr_t newbank;
                         int result = 0;
                         // If "All channels" is selected, load default bank
@@ -5009,10 +5109,18 @@ void ui_updateFSM(bool *sync_rtx)
                             // If we were in VFO mode, save VFO channel
                             if(ui_state.last_main_state == MAIN_VFO)
                                 state.vfo_channel = state.channel;
-                            // Load bank first channel
-                            _ui_fsm_loadChannel(0, sync_rtx);
-                            // Switch to MEM screen
-                            state.ui_screen = MAIN_MEM;
+                            // Load the first channel that can be used and
+                            // switch to MEM screen
+                            if(_ui_fsm_loadNearest(0, sync_rtx))
+                                state.ui_screen = MAIN_MEM;
+                            else
+                                result = -1;
+                        }
+                        // No usable channel there: stay where we were
+                        if(result == -1)
+                        {
+                            state.bank_enabled = prevEnabled;
+                            state.bank         = prevBank;
                         }
                     }
                     if(state.ui_screen == MENU_CHANNEL)
