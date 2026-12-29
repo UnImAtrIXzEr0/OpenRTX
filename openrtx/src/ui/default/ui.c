@@ -202,7 +202,7 @@ const char *settings_items[] =
 #ifdef CONFIG_RTC
     "Time & Date",
 #endif
-    "Accessibility",
+    "Sound & Keys",
 // Backup & Restore runs from qRTX over USB; the menu entry is optional
 #ifdef CONFIG_EFLASH_BACKUP_MENU
     "Backup & Restore",
@@ -239,9 +239,6 @@ const char *settings_radio_items[] =
     "Step",
     "Auto Shift",
     "TX Timeout",
-#ifdef CONFIG_CTCSS_TAIL
-    "Tail Elim.",
-#endif
 };
 
 const char *channel_setup_items[] =
@@ -273,6 +270,9 @@ const char * settings_m17_items[] =
 #ifdef CONFIG_DTMF
 const char* settings_fm_items[] =
 {
+#ifdef CONFIG_CTCSS_TAIL
+    "Tail Elim.",
+#endif
     "DTMF Mem 1",
     "DTMF Mem 2",
     "DTMF Mem 3",
@@ -2863,8 +2863,9 @@ static uint8_t _ui_stepValue(uint8_t val, int dir, uint8_t min, uint8_t max)
 /*
  * Mic gain changed by one step, at most MIC_GAIN_RANGE_DB away from the default
  * and within what the radio can do. A stored gain further away goes to the
- * nearest end of the range. All values in dB, the default can be out of min to
- * max.
+ * nearest end of the range, but never against the direction of the step: down
+ * from below the range keeps the gain, it does not raise it. All values in dB,
+ * the default can be out of min to max.
  */
 static int _ui_stepMicGain(int gain, int dir, int def, int min, int max)
 {
@@ -2875,6 +2876,9 @@ static int _ui_stepMicGain(int gain, int dir, int def, int min, int max)
         low = (def < min) ? def : min;
     if(high > max)
         high = (def > max) ? def : max;
+
+    if(((gain <= low) && (dir < 0)) || ((gain >= high) && (dir > 0)))
+        return gain;
 
     gain += dir;
     if(gain < low)
@@ -2917,7 +2921,8 @@ static void _ui_changeAudio(bool mic, uint8_t item, int dir)
             case AM_PREEMPH:
                 // A list of choices: wraps around
                 st->fmPreEmph = FM_PREEMPH_FIRST
-                              + _ui_wrapStep(st->fmPreEmph - FM_PREEMPH_FIRST,
+                              + _ui_wrapStep(settings_fmPreEmph(st)
+                                                 - FM_PREEMPH_FIRST,
                                              dir, FM_PREEMPH_OFF + 1
                                                   - FM_PREEMPH_FIRST);
                 break;
@@ -3013,11 +3018,67 @@ static void _ui_fsmAudioList(const kbd_msg_t msg, bool mic, bool *sync_rtx)
     else if(msg.keys & KEY_ESC)
     {
         _ui_menuBack(SETTINGS_AUDIO);
-        // Back on the entry that was open
-        ui_state.menu_selected = mic ? AU_MIC : AU_SPEAKER;
     }
 }
 #endif
+
+/*
+ * Entry of the parent menu that opens a screen: leaving the screen puts the
+ * cursor back on it. 0, the first entry, for screens that no entry opens.
+ */
+static uint8_t _ui_menuParentItem(uint8_t screen)
+{
+    switch(screen)
+    {
+        // Main menu
+        case MENU_CHANNEL_SETUP:        return M_CHANNEL_SETUP;
+        case MENU_CONTACTS:             return M_CONTACTS;
+#ifdef CONFIG_M17
+        case MENU_LAST_HEARD:           return M_LAST_HEARD;
+#endif
+        case MENU_CHANNEL:              return M_CHANNEL;
+        case MENU_BANK:                 return M_BANK;
+#ifdef CONFIG_DEVMEM
+        case MENU_DEVMEM_SAVE:          return M_SAVE_MEM;
+#endif
+#ifdef CONFIG_GPS
+        case MENU_GPS:                  return M_GPS;
+#endif
+        case MENU_SETTINGS:             return M_SETTINGS;
+        case MENU_INFO:                 return M_INFO;
+
+        // Settings
+        case SETTINGS_DISPLAY:          return S_DISPLAY;
+        case SETTINGS_RADIO:            return S_RADIO;
+#ifdef CONFIG_AUDIO_MENU
+        case SETTINGS_AUDIO:            return S_AUDIO;
+        case SETTINGS_AUDIO_MIC:        return AU_MIC;
+        case SETTINGS_AUDIO_SPK:        return AU_SPEAKER;
+#endif
+#ifdef CONFIG_M17
+        case SETTINGS_M17:              return S_M17;
+#endif
+#ifdef CONFIG_DTMF
+        case SETTINGS_FM:               return S_FM;
+#endif
+#ifdef CONFIG_GPS
+        case SETTINGS_GPS:              return S_GPS;
+#endif
+#ifdef CONFIG_RTC
+        case SETTINGS_TIMEDATE:         return S_TIMEDATE;
+#endif
+        case SETTINGS_ACCESSIBILITY:    return S_ACCESSIBILITY;
+#ifdef CONFIG_EFLASH_BACKUP_MENU
+        // Backup and Restore go back to Settings, not to their own menu
+        case MENU_BACKUP_RESTORE:
+        case MENU_BACKUP:
+        case MENU_RESTORE:              return S_BACKUP_RESTORE;
+#endif
+        case SETTINGS_RESET2DEFAULTS:   return S_RESET2DEFAULTS;
+
+        default:                        return 0;
+    }
+}
 
 static void _ui_menuBack(uint8_t prev_state)
 {
@@ -3027,11 +3088,14 @@ static void _ui_menuBack(uint8_t prev_state)
     }
     else
     {
-        // Return to previous menu
+        // Return to previous menu, on the entry that was open. The main screen
+        // has no cursor.
+        const bool toMenu = (prev_state != MAIN_VFO)
+                            && (prev_state != MAIN_MEM);
+        ui_state.menu_selected = toMenu ? _ui_menuParentItem(state.ui_screen)
+                                        : 0;
         state.ui_screen = prev_state;
-        // Reset menu selection
-        ui_state.menu_selected = 0;
-        vp_playMenuBeepIfNeeded(true);
+        vp_playMenuBeepIfNeeded(ui_state.menu_selected == 0);
     }
 }
 
@@ -5316,13 +5380,6 @@ void ui_updateFSM(bool *sync_rtx)
                         case R_TX_TIMEOUT:
                             state.settings.txTimeout = _ui_wrapStep(state.settings.txTimeout, dir, 8);
                             break;
-#ifdef CONFIG_CTCSS_TAIL
-                        case R_CTCSS_TAIL:
-                            state.settings.ctcssTail = _ui_wrapStep(state.settings.ctcssTail, dir, 4);
-                            // RX tail detection is set up when RX starts
-                            *sync_rtx = true;
-                            break;
-#endif
                     }
                 }
                 else if(_ui_menuListKeys(msg, settings_radio_num))
@@ -5450,25 +5507,44 @@ void ui_updateFSM(bool *sync_rtx)
 #endif
 #ifdef CONFIG_DTMF
             case SETTINGS_FM:
-                if (ui_state.edit_mode)
+            {
+                // The DTMF memories are text inputs, open with green; the tail
+                // elimination is a value (settings list)
+                const bool text = (ui_state.menu_selected >= FM_DTMF_MEM1);
+                if (ui_state.edit_mode && text)
                 {
                     if (msg.keys & KEY_ESC)
                         ui_state.edit_mode = false;
                     else
                         _ui_fsmDtmfEdit(msg);
+                    break;
                 }
-                else if (msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
-                    _ui_menuUp(settings_fm_num);
-                else if (msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
-                    _ui_menuDown(settings_fm_num);
-                else if (msg.keys & KEY_ENTER)
+
+                int8_t dir = _ui_menuValueStep(msg);
+                if (dir != 0)
+                {
+#ifdef CONFIG_CTCSS_TAIL
+                    if (ui_state.menu_selected == FM_CTCSS_TAIL)
+                    {
+                        state.settings.ctcssTail =
+                            _ui_wrapStep(state.settings.ctcssTail, dir, 4);
+                        // RX tail detection is set up when RX starts
+                        *sync_rtx = true;
+                    }
+#endif
+                }
+                else if ((msg.keys & KEY_ENTER) && text)
                 {
                     uint8_t mem = ui_state.menu_selected - FM_DTMF_MEM1;
                     strcpy(ui_state.new_dtmf, state.settings.dtmfMem[mem]);
                     ui_state.edit_mode = true;
                 }
+                else if (_ui_menuListKeys(msg, settings_fm_num))
+                {
+                }
                 else if (msg.keys & KEY_ESC)
                     _ui_menuBack(MENU_SETTINGS);
+            }
                 break;
 #endif
 #ifdef CONFIG_AUDIO_MENU

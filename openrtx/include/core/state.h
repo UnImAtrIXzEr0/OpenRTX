@@ -106,7 +106,17 @@ void state_terminate();
 void state_task();
 
 /**
+ * Store the settings and the VFO channel right away if they changed, without
+ * waiting for the debounce time of the periodic save. For use before the radio
+ * restarts without state_terminate(), e.g. after a flash transfer. The channel
+ * set by the USB test mode is never stored. To be called from the thread that
+ * runs state_task().
+ */
+void state_saveNow();
+
+/**
  * Reset the fields of radio state containing user settings and VFO channel.
+ * The callsign and the locator are kept.
  */
 void state_resetSettingsAndVfo();
 

@@ -91,6 +91,25 @@ TEST_CASE("FM mic gain above 0 dB", "[ui][audio]")
     CHECK(value(AM_GAIN_FM) == "+6 dB");
 }
 
+TEST_CASE("A gain outside the range only moves towards it", "[ui][audio]")
+{
+    state.charge = 100;
+    state.channel.mode = OPMODE_FM;
+    state.settings = default_settings;
+    state.settings.vpLevel = 0;
+    ui_init();
+    state.ui_screen = SETTINGS_AUDIO_MIC;
+
+    // As stored by beta.4: 9 dB of attenuation, the range ends at -7 dB
+    settings_setFmMicGain(&state.settings, false, -9);
+    press(KEY_LEFT);
+    CHECK(settings_fmMicGain(&state.settings, false) == -9);
+    press(KEY_RIGHT);
+    CHECK(settings_fmMicGain(&state.settings, false) == -7);
+    press(KEY_LEFT);
+    CHECK(settings_fmMicGain(&state.settings, false) == -7);
+}
+
 TEST_CASE("FM mic gain is stored and read back", "[settings]")
 {
     struct settings s = default_settings;

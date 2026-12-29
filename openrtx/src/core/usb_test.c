@@ -1269,6 +1269,11 @@ bool usbTest_active()
     return testState == TEST_STATE_ON;
 }
 
+bool usbTest_ownsChannel()
+{
+    return started;
+}
+
 bool usbTest_asking()
 {
     return testState == TEST_STATE_ASK;

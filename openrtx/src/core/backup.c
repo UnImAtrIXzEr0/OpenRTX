@@ -602,7 +602,9 @@ static const struct usbSetting usbSettings[] =
 // The entries below have fixed indices, used in the functions that follow:
 // those a radio does not have leave a gap without a key
 #ifdef CONFIG_DTMF
-    [33] = { "fm_preemph",   US_INT, FM_PREEMPH_FIRST, FM_PREEMPH_OFF },
+    // 0 (double) is accepted on all radios, also from profiles of a host tool;
+    // those with one stage store it as single
+    [33] = { "fm_preemph",   US_INT, FM_PREEMPH_DOUBLE, FM_PREEMPH_OFF },
 #ifndef CONFIG_NO_FM_DEEMPH_SWITCH
     [34] = { "fm_deemph",    US_INT, 0,   1   },
 #endif
@@ -718,7 +720,7 @@ static int usbSettingGet(size_t idx, const struct settings *s)
         case 31: return s->fmMicAgc;
         case 32: return s->fmAgcLevel;
 #ifdef CONFIG_DTMF
-        case 33: return s->fmPreEmph;
+        case 33: return settings_fmPreEmph(s);
         case 34: return (s->fmDeEmphOff == 0) ? 1 : 0;
 #endif
 #ifdef CONFIG_CTCSS_TAIL
@@ -788,7 +790,10 @@ static void usbSettingSet(size_t idx, struct settings *s, int v)
         case 31: s->fmMicAgc        = v; break;
         case 32: s->fmAgcLevel      = v; break;
 #ifdef CONFIG_DTMF
-        case 33: s->fmPreEmph       = v; break;
+        case 33:
+            s->fmPreEmph = v;
+            s->fmPreEmph = settings_fmPreEmph(s);
+            break;
         case 34: s->fmDeEmphOff     = (v == 0) ? 1 : 0; break;
 #endif
 #ifdef CONFIG_CTCSS_TAIL
@@ -1211,10 +1216,7 @@ void eflash_bootloaderTask()
 
         case BOOTREQ_GO:
             // Keep the settings, as at a normal power off
-            if(state.settings.brightness == 0)
-                state.settings.brightness = 5;
-            settings_save(&state.settings);
-            vfo_save(&state.channel);
+            state_saveNow();
 
             usbReply("OK BOOTLOADER");
             // Let the reply leave and the UI draw its last screen
@@ -1529,6 +1531,11 @@ static void usbHandleCommand(const char *cmd)
         usbReply("BUSY");
         return;
     }
+
+    // The radio restarts after the transfer, without its normal shutdown. Before
+    // the reply: a backup shall hold the latest settings, and the host starts
+    // the transfer with the reply.
+    state_saveNow();
 
     if(fw)
         usbReply("OK FW");

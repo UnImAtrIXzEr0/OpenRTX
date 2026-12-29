@@ -401,7 +401,8 @@ void _ui_drawMenuListValue(ui_state_t* ui_state, uint8_t selected,
  * always holds the item of the menu enum, not its position on screen.
  *
  * An entry is only hidden when it has no effect in the current mode. Entries
- * that work in both modes stay, e.g. Power, Offset, Scan, Channels.
+ * that work in both modes stay, e.g. Power, Offset, Scan, Channels. The level of
+ * a function that is switched off (compressor, mic AGC) is hidden as well.
  */
 bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
 {
@@ -451,12 +452,10 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
                 case S_GPS:
                     return state.gpsDetected == false;
 #endif
-#ifdef CONFIG_M17
-                case S_M17:         // Callsign, locator, meta text, CAN check
-                    return fm;
-#endif
+                // M17 stays in FM: the callsign has to be set before the first
+                // M17 transmission, and is looked for in this menu
 #ifdef CONFIG_DTMF
-                case S_FM:          // DTMF memories
+                case S_FM:          // Tail elimination, DTMF memories
                     return m17;
 #endif
                 default:
@@ -522,13 +521,6 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
             return (item == A_LEVEL) || (item == A_PHONETIC);
 #endif
 
-        case SETTINGS_RADIO:
-#ifdef CONFIG_CTCSS_TAIL
-            if(item == R_CTCSS_TAIL)
-                return m17;
-#endif
-            return false;
-
 #ifdef CONFIG_AUDIO_MENU
 #ifdef CONFIG_NO_FM_DEEMPH_SWITCH
         case SETTINGS_AUDIO:        // Nothing for FM in the speaker list
@@ -554,10 +546,13 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
                 case AM_GAIN_FM:
                 case AM_PREEMPH:
                 case AM_COMPRESSOR:
-                case AM_COMP_POINT:
                 case AM_AGC:
-                case AM_AGC_LEVEL:
                     return m17;
+                // Without effect while the function itself is off
+                case AM_COMP_POINT:
+                    return m17 || (state.settings.fmCompressor == 0);
+                case AM_AGC_LEVEL:
+                    return m17 || (state.settings.fmMicAgc == 0);
 #endif
                 default:
                     return false;
@@ -796,17 +791,6 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
                 sniprintf(buf, max_len, "%s",
                           _ui_getTxTimeoutName(last_state.settings.txTimeout));
             break;
-#ifdef CONFIG_CTCSS_TAIL
-        case R_CTCSS_TAIL:
-        {
-            static const char *shift[] = { "", "120", "180", "240" };
-            if(last_state.settings.ctcssTail == CTCSS_TAIL_OFF)
-                sniprintf(buf, max_len, "%s", currentLanguage->off);
-            else
-                sniprintf(buf, max_len, "%s", shift[last_state.settings.ctcssTail]);
-            break;
-        }
-#endif
     }
 
     return 0;
@@ -999,6 +983,17 @@ int _ui_getFMValueName(char* buf, uint8_t max_len, uint8_t index)
         return -1;
 
     switch (index) {
+#ifdef CONFIG_CTCSS_TAIL
+        case FM_CTCSS_TAIL:
+        {
+            static const char *shift[] = { "", "120", "180", "240" };
+            if(last_state.settings.ctcssTail == CTCSS_TAIL_OFF)
+                sniprintf(buf, max_len, "%s", currentLanguage->off);
+            else
+                sniprintf(buf, max_len, "%s", shift[last_state.settings.ctcssTail]);
+            break;
+        }
+#endif
         case FM_DTMF_MEM1:
         case FM_DTMF_MEM2:
         case FM_DTMF_MEM3:
@@ -1958,7 +1953,7 @@ void _ui_drawSettingsFM(ui_state_t* ui_state)
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER, color_white,
               currentLanguage->fm);
     // DTMF sequence editor
-    if ((ui_state->edit_mode) && (ui_state->menu_selected <= FM_DTMF_MEM4))
+    if ((ui_state->edit_mode) && (ui_state->menu_selected >= FM_DTMF_MEM1))
     {
         uint16_t rect_width  = CONFIG_SCREEN_WIDTH - (layout.horizontal_pad * 2);
         uint16_t rect_height = (CONFIG_SCREEN_HEIGHT - (layout.top_h + layout.bottom_h))/2;
@@ -1986,7 +1981,7 @@ void _ui_drawSettingsFM(ui_state_t* ui_state)
 void _ui_drawSettingsAccessibility(ui_state_t* ui_state)
 {
     gfx_clearScreen();
-    // Print "Accessibility" on top bar
+    // Print "Sound & Keys" on top bar
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
               color_white, currentLanguage->accessibility);
     // Print accessibility settings entries

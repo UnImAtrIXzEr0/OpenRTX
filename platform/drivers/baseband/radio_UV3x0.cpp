@@ -214,14 +214,13 @@ void radio_disableAfOutput()
 }
 
 /*
- * FM pre-emphasis and de-emphasis as set in Settings > FM. Without the FM
- * settings menu the defaults of that menu apply: pre-emphasis in the AT1846S
- * only, de-emphasis on.
+ * FM pre-emphasis and de-emphasis as set in Settings > Audio. Without the FM
+ * settings their defaults apply: pre-emphasis in one stage, de-emphasis on.
  */
 static uint8_t fmPreEmphasis()
 {
     #ifdef CONFIG_DTMF
-    return state.settings.fmPreEmph;
+    return settings_fmPreEmph(&state.settings);
     #else
     return FM_PREEMPH_SINGLE;
     #endif
@@ -479,7 +478,8 @@ void radio_enableRx()
         // Test (2026-12-20, 19e120b3): with only the function bit and the
         // detect bit set, no shift was ever flagged. The programming guide
         // describes shift_sel as the phase "for tx and rx tail elimination",
-        // so the expected shift is selected here as well (not yet verified).
+        // so the expected shift is selected here as well. Works on the RT3S
+        // since the test builds of 2026-12-20/21.
         bool tail = (state.settings.ctcssTail != CTCSS_TAIL_OFF);
         at1846s.enableRxCtcssShiftDetect(tail);
         if(tail)

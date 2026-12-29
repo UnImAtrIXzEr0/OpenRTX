@@ -181,9 +181,6 @@ enum settingsRadioItems
     R_STEP = 0,
     R_AUTO_SHIFT,
     R_TX_TIMEOUT,
-#ifdef CONFIG_CTCSS_TAIL
-    R_CTCSS_TAIL,
-#endif
 };
 
 /*
@@ -219,7 +216,10 @@ enum settingsM17Items
 #ifdef CONFIG_DTMF
 enum settingsFMItems
 {
-    FM_DTMF_MEM1 = 0,
+#ifdef CONFIG_CTCSS_TAIL
+    FM_CTCSS_TAIL,
+#endif
+    FM_DTMF_MEM1,
     FM_DTMF_MEM2,
     FM_DTMF_MEM3,
     FM_DTMF_MEM4,

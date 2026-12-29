@@ -1424,6 +1424,26 @@ ui_mic_gain_boost_test = executable('ui_mic_gain_boost_test',
                                       'c_args'   : linux_c_args + ui_mic_gain_boost_defs,
                                       'cpp_args' : linux_cpp_args + ui_mic_gain_boost_defs})
 
+# Way back through the menus and entries hidden with their function, with the FM
+# settings of the MD-UV3x0
+ui_menu_back_defs = ['-DCONFIG_DTMF', '-DCONFIG_CTCSS_TAIL',
+                     '-DCONFIG_FM_PREEMPH_ONE_STAGE']
+ui_menu_back_test = executable('ui_menu_back_test',
+                               sources : unit_test_src + ['tests/unit/ui_menu_back.cpp'],
+                               kwargs  : unit_test_opts + {
+                                 'c_args'   : linux_c_args + ui_menu_back_defs,
+                                 'cpp_args' : linux_cpp_args + ui_menu_back_defs})
+
+# Saving before a restart: the test provides the storage and the test mode
+state_save_defs = ['-DCONFIG_USB_TEST']
+state_save_test = executable('state_save_test',
+                             sources : ['openrtx/src/core/state.c',
+                                        'openrtx/src/core/crc.c',
+                                        'tests/unit/state_save.cpp'],
+                             kwargs  : unit_test_opts + {
+                               'c_args'   : linux_c_args + state_save_defs,
+                               'cpp_args' : linux_cpp_args + state_save_defs})
+
 m17_packet_test = executable('m17_packet_test',
                               sources : unit_test_src + ['tests/unit/M17_packet.cpp'],
                               kwargs  : unit_test_opts)
@@ -1511,6 +1531,10 @@ ringbuf_test = executable('ringbuf_test',
 rtx_tx_disable_test = executable('rtx_tx_disable_test',
                                   sources : unit_test_src + ['tests/unit/rtx_tx_disable.cpp'],
                                   kwargs  : unit_test_opts)
+
+rtx_rx_data_test = executable('rtx_rx_data_test',
+                              sources : unit_test_src + ['tests/unit/rtx_rx_data.cpp'],
+                              kwargs  : unit_test_opts)
 
 m17_packet_disassembly_test = executable('m17_packet_disassembly_test',
                                          sources : unit_test_src + ['tests/unit/M17_packet_disassembly.cpp'],
@@ -1663,6 +1687,9 @@ test('Audio Codec Test',     audio_codec_test)
 test('M17 Baseband Replay Test', m17_replay_test, timeout : 300)
 test('Ring Buffer Test', ringbuf_test)
 test('RTX TX Disable Test', rtx_tx_disable_test)
+test('RTX Received Data Test', rtx_rx_data_test)
+test('State Save Test', state_save_test)
+test('UI Menu Way Back Test', ui_menu_back_test)
 test('M17 Packet Disassembly Test', m17_packet_disassembly_test)
 test('M17 Packet Framing Test', m17_packet_framing_test)
 test('UI Hidden Menu Entries Test', ui_menu_hidden_test)

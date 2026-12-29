@@ -160,7 +160,7 @@ extern const struct Adc adc1;
 
 /*
  * Test mode for a test bench on a PC ("ORTX-TEST" over USB, core/usb_test.h).
- * The lowest power of this radio is 1W, which is also the limit of the mode.
+ * The mode transmits with 1W at most.
  */
 #define CONFIG_USB_TEST
 

@@ -125,6 +125,22 @@ static void migrateVfo(channel_t *new_vfo, const channel_t *old_vfo,
     }
 }
 
+/*
+ * True if data has not been stored yet: it changed, or its write is waiting
+ * for the end of the debounce time. Nothing is pending afterwards.
+ */
+static bool debouncer_flush(struct debouncer *db, const void *data,
+                            const size_t len)
+{
+    const uint16_t crc = crc_ccitt(data, len);
+    const bool pending = (crc != db->crc) || (db->timeout > 0);
+
+    db->crc = crc;
+    db->timeout = 0;
+
+    return pending;
+}
+
 static void updatePersistentStorage()
 {
     struct settings settings;
@@ -144,6 +160,32 @@ static void updatePersistentStorage()
         return;
 
     if (debouncer_update(&vfoDb, &vfo, sizeof(vfo)))
+        vfo_save(&vfo);
+}
+
+void state_saveNow()
+{
+    struct settings settings;
+    channel_t vfo;
+
+    pthread_mutex_lock(&state_mutex);
+    settings = state.settings;
+    vfo = state.channel;
+    const bool testChannel = usbTest_ownsChannel();
+    pthread_mutex_unlock(&state_mutex);
+
+    // Never store a brightness of 0 to avoid booting with a black screen
+    if (settings.brightness == 0)
+        settings.brightness = 5;
+
+    if (debouncer_flush(&settingsDb, &settings, sizeof(settings)))
+        settings_save(&settings);
+
+    // The channel of the USB test mode is not the user's
+    if (testChannel)
+        return;
+
+    if (debouncer_flush(&vfoDb, &vfo, sizeof(vfo)))
         vfo_save(&vfo);
 }
 
@@ -293,7 +335,17 @@ void state_task()
 
 void state_resetSettingsAndVfo()
 {
+    // Who and where the operator is are no preferences: they stay, a radio
+    // reset to its defaults must not transmit as somebody else
+    char callsign[sizeof(state.settings.callsign)];
+    char locator[sizeof(state.settings.locator)];
+    memcpy(callsign, state.settings.callsign, sizeof(callsign));
+    memcpy(locator, state.settings.locator, sizeof(locator));
+
     state.settings = default_settings;
+    memcpy(state.settings.callsign, callsign, sizeof(callsign));
+    memcpy(state.settings.locator, locator, sizeof(locator));
+
     state.channel = cps_getDefaultChannel();
     state.step_index = 4;
     state.reverse = false;

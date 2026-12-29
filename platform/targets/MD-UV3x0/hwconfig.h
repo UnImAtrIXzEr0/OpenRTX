@@ -84,8 +84,7 @@ extern const struct Adc adc1;
  * FM mic gain on 12.5 kHz channels -1 dB. The pre-emphasis in the HR_C6000 is 4
  * to 5 dB quieter in a receiver than the one of the AT1846S was at -4 dB. Loud
  * speech on one RT3S, one speaker, compressor off: highest peak 2.13 kHz, held
- * by the limiter. 25 kHz channels -3 dB, loud speech at 0 dB, the highest gain:
- * 4.56 kHz.
+ * by the limiter. 25 kHz channels -3 dB: loud speech at 0 dB had 4.56 kHz.
  */
 #define FM_MIC_ATT_NFM_DEFAULT 1
 #define FM_MIC_ATT_FM_DEFAULT 3
@@ -107,8 +106,8 @@ extern const struct Adc adc1;
  * Display backlight dimming.
  *
  * The backlight is on PD8, which has no timer output compare channel. The PWM
- * is generated in hardware by USART3 (PD8 is its TX pin) fed by DMA, at about
- * 24kHz: see platform/drivers/backlight/backlight_MDx.c. At 100% brightness
+ * is generated in hardware by TIM1 and two DMA streams that set and clear the
+ * pin, at about 1kHz: see platform/drivers/backlight/backlight_MDx.c. At 100% brightness
  * the pin is driven as a plain GPIO, exactly as without dimming support.
  */
 #define CONFIG_SCREEN_BRIGHTNESS
@@ -126,6 +125,13 @@ extern const struct Adc adc1;
 
 /* DTMF send and receive in FM mode */
 #define CONFIG_DTMF
+
+/*
+ * FM pre-emphasis is on or off only. "double" (HR_C6000 and AT1846S) is gone: no
+ * receiver takes back two stages, and the AT1846S one comes after the
+ * limiter of the HR_C6000, so that the deviation would not be held.
+ */
+#define CONFIG_FM_PREEMPH_ONE_STAGE
 
 /* CTCSS squelch tail elimination (phase shift at the end of TX) */
 #define CONFIG_CTCSS_TAIL

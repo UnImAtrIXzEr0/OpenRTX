@@ -103,6 +103,13 @@ bool usbTest_uiTask(bool keyEvent);
 bool usbTest_active();
 
 /**
+ * @return true while state.channel is the one of the test mode. Also for a
+ * moment after its end, until the UI thread has restored the user's channel. To
+ * be called with the state mutex held.
+ */
+bool usbTest_ownsChannel();
+
+/**
  * @return true while the confirmation of the test mode is asked on the radio.
  */
 bool usbTest_asking();
@@ -265,6 +272,10 @@ void usbTest_shutdown();
 #else
 
 static inline bool usbTest_active()
+{
+    return false;
+}
+static inline bool usbTest_ownsChannel()
 {
     return false;
 }

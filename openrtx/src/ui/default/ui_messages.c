@@ -486,7 +486,8 @@ void _ui_fsmMessagesList(ui_state_t *ui_state, kbd_msg_t msg)
     } else if (msg.keys & KEY_ESC) {
         // Unpin, so re-entry starts at the newest message.
         ui_state->messages_list_seq = 0;
-        ui_state->menu_selected = 0;
+        // Back on its entry of the main menu
+        ui_state->menu_selected = M_MESSAGES;
         state.ui_screen = MENU_TOP;
         return;
     }

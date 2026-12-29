@@ -252,6 +252,9 @@ void *main_thread(void *arg)
         // that a restored codeplug and settings are loaded.
         if(state.backup_eflash || state.restore_eflash)
         {
+            // Changes made since a request over USB, or before one from the menu
+            state_saveNow();
+
             if(state.restore_eflash)
                 eflash_restore();
             else

@@ -7,6 +7,7 @@
 #include "interfaces/radio.h"
 #include "interfaces/delays.h"
 #include "hwconfig.h"
+#include <stddef.h>
 #include <string.h>
 #include "rtx/rtx.h"
 #include <atomic>
@@ -99,6 +100,31 @@ const rtxStatus_t *rtx_getStatus()
     return &rtxStatus;
 }
 
+/*
+ * Copy a new configuration, except for the received M17 data in the middle of
+ * the structure: it belongs to the rtx thread, and the one in the configuration
+ * is always empty. Before, each new configuration (opening a menu is enough)
+ * wiped the station being received from the display. Copied in two parts, as
+ * the stack of this thread is small. On another frequency or in another mode
+ * the data is out of date.
+ */
+static void applyConfig(const rtxStatus_t *cfg)
+{
+    const size_t rxStart = offsetof(rtxStatus_t, lsfOk);
+    const size_t rxEnd = offsetof(rtxStatus_t, testSignal);
+    const bool retuned = (cfg->opMode != rtxStatus.opMode)
+                      || (cfg->rxFrequency != rtxStatus.rxFrequency);
+
+    auto dst = reinterpret_cast<uint8_t *>(&rtxStatus);
+    auto src = reinterpret_cast<const uint8_t *>(cfg);
+
+    memcpy(dst, src, rxStart);
+    memcpy(dst + rxEnd, src + rxEnd, sizeof(rtxStatus_t) - rxEnd);
+
+    if (retuned)
+        memset(dst + rxStart, 0, rxEnd - rxStart);
+}
+
 void rtx_task()
 {
     // Check if there is a pending new configuration and, in case, read it.
@@ -112,7 +138,7 @@ void rtx_task()
             char dtmfRx[sizeof(rtxStatus.dtmfRx)];
             memcpy(dtmfRx, rtxStatus.dtmfRx, sizeof(dtmfRx));
 #endif
-            memcpy(&rtxStatus, newCnf, sizeof(rtxStatus_t));
+            applyConfig(newCnf);
             rtxStatus.opStatus = tmp;
 #ifdef CONFIG_DTMF
             memcpy(rtxStatus.dtmfRx, dtmfRx, sizeof(dtmfRx));
