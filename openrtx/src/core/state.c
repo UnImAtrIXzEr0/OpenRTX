@@ -227,6 +227,9 @@ void state_init()
      */
 #ifdef CONFIG_RTC
     state.time = platform_getCurrentTime();
+    // The clock runs on while the radio is off, as long as it is supplied. Its
+    // reset state is the year 0, so any other year means that it was set.
+    state.timeValid = (state.time.year != 0);
 #endif
     uint32_t vbatSum = 0;
     for (int i = 0; i < VBAT_INIT_SAMPLES; i++)

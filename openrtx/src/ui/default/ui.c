@@ -128,7 +128,7 @@ extern void _ui_drawMenuDevmemSave(ui_state_t *ui_state);
 extern bool _ui_channelSetupDisabled(const state_t *st, uint8_t index, bool vfo);
 #ifdef CONFIG_M17
 extern void _ui_drawMenuLastHeard(ui_state_t* ui_state);
-extern void _ui_lastHeardUpdate();
+extern void _ui_lastHeardUpdate(ui_state_t* ui_state);
 extern uint8_t _ui_lastHeardCount();
 extern const char *_ui_lastHeardCallsign(uint8_t index);
 #endif
@@ -2304,10 +2304,12 @@ static void _ui_fsmDestinations(kbd_msg_t msg, bool *sync_rtx)
 }
 
 /*
- * Last Heard menu: the green key sets the station as destination, holding it
- * saves the station to the Stations tab of the Destinations menu. The
- * destination is set when the key is released, so that holding it only saves.
- * '#' shows or hides the details of the last transmission of the station.
+ * Last Heard menu: the green key shows the details of the last transmission of
+ * the station, with date and time. Pressed again there, it sets the station as
+ * destination (in M17 only, FM has no destination). Holding it saves the
+ * station to the Stations tab of the Destinations menu; the short press acts
+ * when the key is released, so that holding it only saves. '#' shows or hides
+ * the details as well.
  */
 static void _ui_fsmLastHeard(kbd_msg_t msg, bool *sync_rtx)
 {
@@ -2373,6 +2375,15 @@ static void _ui_fsmLastHeard(kbd_msg_t msg, bool *sync_rtx)
     {
         // Green key released before the long press
         lastHeardEnterHeld = false;
+        if(lastHeardDetail == false)
+        {
+            lastHeardDetail = (_ui_lastHeardCount() > 0);
+            return;
+        }
+
+        if(state.channel.mode != OPMODE_M17)
+            return;
+
         const char *call = _ui_lastHeardCallsign(ui_state.menu_selected);
         if(call != NULL)
             _ui_m17SetDestFromMenu(call, sync_rtx);
@@ -5780,7 +5791,7 @@ void ui_updateFSM(bool *sync_rtx)
     else if(event.type == EVENT_STATUS)
     {
 #ifdef CONFIG_M17
-        _ui_lastHeardUpdate();
+        _ui_lastHeardUpdate(&ui_state);
 #endif
 #ifdef CONFIG_GPS
         if ((state.ui_screen == MENU_GPS) &&

@@ -1386,6 +1386,10 @@ ui_menu_hidden_test = executable('ui_menu_hidden_test',
                                  sources : unit_test_src + ['tests/unit/ui_menu_hidden.cpp'],
                                  kwargs  : unit_test_opts)
 
+ui_last_heard_test = executable('ui_last_heard_test',
+                                sources : unit_test_src + ['tests/unit/ui_last_heard.cpp'],
+                                kwargs  : unit_test_opts)
+
 # With the mic gain defaults of the MD-UV3x0
 ui_mic_default_test = executable('ui_mic_default_test',
                                  sources : unit_test_src + ['tests/unit/ui_mic_default.cpp'],
@@ -1728,6 +1732,7 @@ test('M17 GNSS Meta Data Test', m17_gnss_test)
 test('DTMF Test', dtmf_test)
 test('Device Memory Power Loss Test', devmem_test)
 test('M17 Last Heard Log Test', lastheard_test)
+test('UI Last Heard Test', ui_last_heard_test)
 test('USB Test Mode Test', usb_test_test)
 test('USB Test Mode Test, M17 analog', usb_test_analog_test)
 test('USB SMS Test', usb_sms_test)

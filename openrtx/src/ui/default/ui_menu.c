@@ -433,9 +433,9 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
                 case M_CONTACTS:
                     return true;
 #else
-                // Destinations, received M17 stations and M17 SMS
+                // Destinations and M17 SMS. The stations heard stay in FM:
+                // the log is kept there too, and is only read
                 case M_CONTACTS:
-                case M_LAST_HEARD:
 #ifdef CONFIG_MESSAGES
                 case M_MESSAGES:
 #endif
@@ -2556,8 +2556,8 @@ bool _ui_drawMacroMenu(ui_state_t* ui_state)
 #ifdef CONFIG_M17
 /*
  * Recently heard M17 stations, newest first, from the Last Heard log
- * (core/lastheard.h). '#' shows the last transmission of the selected
- * station.
+ * (core/lastheard.h). The green key or '#' shows the last transmission of the
+ * selected station.
  */
 bool lastHeardDetail = false;
 
@@ -2572,7 +2572,7 @@ static bool _ui_timeValid()
 #endif
 }
 
-void _ui_lastHeardUpdate()
+void _ui_lastHeardUpdate(ui_state_t *ui_state)
 {
     const rtxStatus_t *status = rtx_getStatus();
     struct lastheardRx rx = {
@@ -2588,7 +2588,32 @@ void _ui_lastHeardUpdate()
         .lon = status->M17_lon,
     };
 
+    // The details stay on their station when another one is received and moves
+    // to the top of the list
+    struct lastheardEntry entry;
+    char shown[LASTHEARD_CALL_LEN] = "";
+    if ((state.ui_screen == MENU_LAST_HEARD) && lastHeardDetail
+        && (lastheard_station(ui_state->menu_selected, &entry, NULL, NULL) == 0))
+        memcpy(shown, entry.src, sizeof(shown));
+
     lastheard_update(&rx, getTick(), state.time, _ui_timeValid());
+
+    if (shown[0] == '\0')
+        return;
+
+    for (uint8_t i = ui_state->menu_selected, n = 0;
+         n < lastheard_stationCount(); n++) {
+        if ((lastheard_station(i, &entry, NULL, NULL) == 0)
+            && (strncmp(entry.src, shown, sizeof(shown)) == 0)) {
+            ui_state->menu_selected = i;
+            return;
+        }
+        i = (i + 1) % lastheard_stationCount();
+    }
+
+    // Dropped from the log with its oldest sector
+    lastHeardDetail = false;
+    ui_state->menu_selected = 0;
 }
 
 uint8_t _ui_lastHeardCount()
@@ -2651,6 +2676,29 @@ static void _ui_lastHeardWhen(char *buf, size_t max_len, uint8_t index,
     }
 }
 
+/*
+ * UTC time of the start of the transmission, in seconds. A station heard
+ * before the clock was set has no time in the log: it is worked out from the
+ * age, once the clock is set. Returns false if the time is not known.
+ */
+static bool _ui_lastHeardTime(uint32_t *time, uint8_t index,
+                              const struct lastheardEntry *entry)
+{
+    uint32_t age;
+
+    if (entry->flags & LASTHEARD_TIME_VALID) {
+        *time = entry->time;
+        return true;
+    }
+
+    if ((_ui_timeValid() == false)
+        || (lastheard_age(index, getTick(), state.time, true, &age) < 0))
+        return false;
+
+    *time = datetime_toSeconds(state.time) - age - (entry->duration / 10);
+    return true;
+}
+
 // Distance to the station, false if a position is missing
 static bool _ui_lastHeardDistance(char *buf, size_t max_len,
                                   const struct lastheardEntry *entry)
@@ -2702,6 +2750,7 @@ static void _ui_drawLastHeardDetail(ui_state_t *ui_state)
     struct lastheardEntry e;
     uint16_t count;
     bool live;
+    uint32_t time;
     char line[6][32];
 
     if (lastheard_station(ui_state->menu_selected, &e, &count, &live) < 0) {
@@ -2714,11 +2763,11 @@ static void _ui_drawLastHeardDetail(ui_state_t *ui_state)
 
     if (live) {
         sniprintf(line[0], sizeof(line[0]), "Receiving now");
-    } else if ((e.flags & LASTHEARD_TIME_VALID) != 0) {
-        datetime_t t = utcToLocalTime(datetime_fromSeconds(e.time),
+    } else if (_ui_lastHeardTime(&time, ui_state->menu_selected, &e)) {
+        datetime_t t = utcToLocalTime(datetime_fromSeconds(time),
                                       state.settings.utc_timezone);
-        sniprintf(line[0], sizeof(line[0]), "%02d.%02d. %02d:%02d:%02d",
-                  t.date, t.month, t.hour, t.minute, t.second);
+        sniprintf(line[0], sizeof(line[0]), "%02d.%02d.%02d %02d:%02d:%02d",
+                  t.date, t.month, t.year, t.hour, t.minute, t.second);
     } else {
         char when[12];
         _ui_lastHeardWhen(when, sizeof(when), ui_state->menu_selected, &e);

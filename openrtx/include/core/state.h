@@ -49,7 +49,7 @@ typedef struct {
     gps_t gps_data;
     bool gps_set_time;
 #ifdef CONFIG_RTC
-    bool timeValid; ///< Time set by GPS or by hand since power on
+    bool timeValid; ///< Clock set by GPS or by hand and not reset since
 #endif
     bool gpsDetected;
     bool backup_eflash;

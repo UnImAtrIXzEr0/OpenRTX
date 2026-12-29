@@ -116,7 +116,7 @@ void lastheard_init(void);
  * @param rx: what is being received.
  * @param now: system tick, ms.
  * @param time: current UTC time.
- * @param timeValid: time was set (GPS or by hand) since the radio started.
+ * @param timeValid: the clock was set (GPS or by hand) and not reset since.
  */
 void lastheard_update(const struct lastheardRx *rx, long long now,
                       datetime_t time, bool timeValid);

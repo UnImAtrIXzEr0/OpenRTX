@@ -107,7 +107,8 @@ Everything without a mark was tested on one RT3S; builds, dates and measured val
   behind MMDVM hotspots that send it, with relay, reflector and meta text.
 - **Distance and direction** to stations that send a position; your own locator can be sent
   without GPS.
-- **Last Heard log** kept in flash: time, duration, level, destination. 🔧
+- **Last Heard log** kept in flash, readable in FM too: date and time, duration, level,
+  destination. 🔧
 - **Microphone and speaker settings**: gains relative to the default (0 dB), soft limiter, voice
   filter, bass and treble for both directions. ✅ / 🔧 (microphone side tested, speaker side not)
 - **BERT** (bit error test) for transmit and receive, as in the M17 specification.
