@@ -45,7 +45,7 @@ repository **[UnImAtrIXzEr0/openrtx-releases](https://github.com/UnImAtrIXzEr0/o
 This README does not repeat them:
 
 - [Releases](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases): the current beta is
-  [1.0.0-beta.4](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.4);
+  [1.0.0-beta.5](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.5);
   automatic test builds are named `test-<date>-<commit>`. There is no stable release yet
 - [Quick reference](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/quick-reference.md):
   all keys, shortcuts and settings on the radio
@@ -82,7 +82,7 @@ too, but nobody has tested them in this fork. The per-radio table is in the
 
 ## Features of this fork
 
-What this fork adds to OpenRTX v0.5.0 on the **MD-UV380 / MD-UV390 / RT3S**, as of 1.0.0-beta.4.
+What this fork adds to OpenRTX v0.5.0 on the **MD-UV380 / MD-UV390 / RT3S**, as of 1.0.0-beta.5.
 The [MD-380 / MD-390 / RT3](#md-380--md-390--rt3) has its own section below.
 Entries marked 🔧 are built in but not tested on a radio yet, ✅ / 🔧 means partly tested.
 Everything without a mark was tested on one RT3S; builds, dates and measured values are in
@@ -226,11 +226,14 @@ Fixes for bugs that only existed in test builds of this fork are not listed.
   Keep one row per feature, and always name the build and date of a test.
 -->
 
-**Status as of 1.0.0-beta.4 (`33d745a`, 25 Dec 2026).** Its firmware differs from 1.0.0-beta.3
+**Status as of 1.0.0-beta.5 (`b6ecc4d`, 28 Dec 2026).** Beta.5 changed the FM transmit audio (gains,
+pre-emphasis stage and limiter of the MD-UV3x0) and M17 reflector destinations. These were tested with
+the test builds of 27 and 28 Dec, the published beta.5 itself only by a short check. The
+rest was not tested again since 1.0.0-beta.4 (`33d745a`, 25 Dec). That firmware differs from 1.0.0-beta.3
 (`95f53fd`) only in the codeplug format on the MD-3x0. The bench tests and the test of both radios
 against each other were made on 25 Dec with the test builds `d117b70` and `8b2f756`. Beta.3 added
 two level changes to `8b2f756` (M17 microphone gain default 30 dB on the MD-UV3x0, quieter received
-M17 speech on the MD-380), checked by ear. The published files of both betas were checked on both
+M17 speech on the MD-380), checked by ear. The published files of beta.3 and beta.4 were checked on both
 radios: version shown, M17 voice in both directions and a message. Older rows keep the build and date of their test.
 
 At a glance (rows of the tables below):
@@ -284,11 +287,11 @@ tinySA Ultra and a multimeter.
 | Feature | Status | Evidence |
 | --- | --- | --- |
 | Mic gain NFM / FM. The menu shows it relative to the default, -6 to +6 dB (on the MD-3x0 up to +1 for NFM and +3 for FM). 0 dB is -1 / -3 dB of the driver on the MD-UV3x0, -4 / -3 on the MD-3x0, -9 / -6 on the DM-1701; it was -9 / -6 everywhere up to 1.0.0-beta.4, stored values are kept | ✅ / ⚠️ | Values of the driver, as over USB. test61, 20 Dec, speech sample at 6-7 cm, peak (p99.9) deviation: NFM -9 dB 1.36 kHz, -3 dB 2.70 kHz (limiter at 2.5 kHz reached); FM 25 kHz -6 dB 1.63 kHz, 0 dB 3.48 kHz. 27 Dec, compressor off: NFM -4 dB 2.65 kHz. 28 Dec, normal speech with the limiter, highest peak: FM 25 kHz -6 dB 1.87 kHz, -3 dB 3.70 kHz, 0 dB 4.10 kHz. All on an RT3S. MD-380, 28 Dec, with its limiter: NFM -4 dB 2.27 kHz with normal and 2.31 kHz with loud speech, FM 25 kHz -3 dB 4.42 kHz with normal speech |
-| FM deviation limiter: MD-UV3x0 (since after 1.0.0-beta.4) and MD-3x0 | ✅ | RT3S, 28 Dec, loud speech with the highest gain, highest peak on 12.5 kHz channels 9.95 kHz without and 2.07 kHz with it. 25 kHz channels: 4.56 kHz with it |
+| FM deviation limiter: MD-UV3x0 (since 1.0.0-beta.5) and MD-3x0 | ✅ | RT3S, 28 Dec, loud speech with the highest gain, highest peak on 12.5 kHz channels 9.95 kHz without and 2.07 kHz with it. 25 kHz channels: 4.56 kHz with it |
 | 200 ms TX pre-roll + mic band-pass (TX start) | ✅ | IQ test39/40, 16 Dec |
 | CTCSS | ✅ | IQ test34, 15 Dec: 67.0 Hz, 363 Hz deviation, clean |
 | DTMF send (A-D on keys, stored sequences) | ✅ | IQ test34, 15 Dec: tone frequencies exact. DTMF receive display: not verified |
-| Pre-/de-emphasis setting (double / single / off), default **single** | ✅ / 🔧 | Measurement (test34) recommends single. New default since test67 (stored values are kept; double stays selectable): built |
+| Pre-/de-emphasis setting (double / single / off), default **single** | ✅ / 🔧 | Measurement (test34) recommends single. New default since test67 (stored values are kept): built. After 1.0.0-beta.5 the MD-UV3x0 only has on and off, a stored double counts as on; the DM-1701 keeps all three |
 | VFO repeater shift, auto shift | ✅ | FM via repeater during the test builds, 14-20 Dec (owner's check, no single dated test) |
 | Settings > Audio: FM compressor, mic AGC | ✅ | test61, 20 Dec, same speech sample: compressor point 11 gives 1.75 kHz with quiet parts strongly raised; AGC level 4 gives 1.21 kHz, hardly any effect |
 | CTCSS hold (`ctcss_hold`, default 200 ms) | 🔧 | test75. No test of its own yet |
@@ -522,7 +525,7 @@ Release-Repository
 hier nicht wiederholt. Die Anleitungen sind auf Englisch:
 
 - [Releases](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases): Die aktuelle Beta ist
-  [1.0.0-beta.4](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.4),
+  [1.0.0-beta.5](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.5),
   automatische Test-Builds heißen `test-<Datum>-<Commit>`. Eine stabile Version gibt es noch nicht
 - [Kurzreferenz](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/quick-reference.md):
   alle Tasten, Kurzbefehle und Einstellungen am Funkgerät
@@ -562,7 +565,7 @@ hat das aber niemand getestet. Die Tabelle je Gerät steht im
 ## Funktionen dieses Forks
 
 Was dieser Fork gegenüber OpenRTX v0.5.0 auf **MD-UV380 / MD-UV390 / RT3S** ergänzt, Stand
-1.0.0-beta.4. [MD-380, MD-390 und RT3](#md-380-md-390-und-rt3) haben weiter unten einen eigenen
+1.0.0-beta.5. [MD-380, MD-390 und RT3](#md-380-md-390-und-rt3) haben weiter unten einen eigenen
 Abschnitt. 🔧 heißt: eingebaut, aber noch nicht am Funkgerät getestet. ✅ / 🔧 heißt: teilweise
 getestet. Alles ohne Zeichen wurde an einem RT3S getestet. Builds, Daten und Messwerte stehen in den
 englischen Tabellen unter [Test status in detail](#test-status-in-detail).
@@ -706,11 +709,14 @@ Fehler, die es nur in Test-Builds dieses Forks gab, sind nicht aufgeführt.
 
 ## Teststand
 
-**Stand 1.0.0-beta.4 (`33d745a`, 25.12.2026).** Die Firmware unterscheidet sich von 1.0.0-beta.3
+**Stand 1.0.0-beta.5 (`b6ecc4d`, 28.12.2026).** Beta 5 änderte das FM-Sendeaudio (Verstärkungen,
+Preemphasis-Stufe und Begrenzer des MD-UV3x0) und die M17-Reflektorziele. Das wurde mit den Test-Builds
+vom 27. und 28.12. getestet, die veröffentlichte Beta 5 selbst nur mit einer Kurzprüfung. Alles andere
+wurde seit 1.0.0-beta.4 (`33d745a`, 25.12.) nicht erneut getestet. Deren Firmware unterscheidet sich von 1.0.0-beta.3
 (`95f53fd`) nur beim Codeplug-Format auf dem MD-3x0. Die Messungen und der Test der beiden Funkgeräte
 gegeneinander liefen am 25.12. mit den Test-Builds `d117b70` und `8b2f756`. Beta 3 änderte gegenüber
 `8b2f756` zwei Pegel (M17-Mikrofonverstärkung am MD-UV3x0 ab Werk 30 dB, leisere empfangene
-M17-Sprache am MD-380), beides nach Gehör geprüft. Die veröffentlichten Dateien beider Betas wurden auf
+M17-Sprache am MD-380), beides nach Gehör geprüft. Die veröffentlichten Dateien von Beta 3 und 4 wurden auf
 beiden Geräten geprüft: angezeigte Version, M17-Sprache in beide Richtungen und eine Nachricht.
 
 | Bereich | ✅ Getestet | ✅ / 🔧 Teilweise getestet | ⚠️ Eingeschränkt | 🔧 Nur gebaut |
