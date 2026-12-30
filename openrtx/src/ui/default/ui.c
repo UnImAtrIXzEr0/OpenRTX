@@ -3787,6 +3787,8 @@ static void _ui_fsmMetaTextEdit(const kbd_msg_t msg, bool *f1Handled)
             ui_state.new_meta_text[0] = '\0';
         // Save selected message and disable input mode
         strncpy(state.channel.M17_meta_text, ui_state.new_meta_text, 52);
+        // In the VFO too: only that one is kept across a restart
+        strncpy(state.vfo_channel.M17_meta_text, ui_state.new_meta_text, 52);
         ui_state.edit_meta_text = false;
         ui_state.edit_mode = false;
         vp_announceBuffer(&currentLanguage->metaText,

@@ -236,3 +236,22 @@ TEST_CASE("Tail elimination in the FM settings", "[ui][menu]")
     press(KEY_ESC);
     CHECK(state.ui_screen == MENU_SETTINGS);
 }
+
+TEST_CASE("Meta text entered in channel mode is kept for the VFO", "[ui][menu]")
+{
+    start(OPMODE_M17);
+    state.vfo_channel = state.channel;
+    state.vfo_channel.M17_meta_text[0] = '\0';
+    state.memMode = true;
+    state.ui_screen = SETTINGS_M17;
+    for (int i = 0; i < M17_METATEXT; i++)
+        press(KEY_DOWN);
+    press(KEY_ENTER);
+    press(KEY_1);
+    press(KEY_ENTER);
+    const std::string text = state.channel.M17_meta_text;
+    CHECK(text.empty() == false);
+    // The one stored at power off
+    CHECK(std::string(state.vfo_channel.M17_meta_text) == text);
+    state.memMode = false;
+}
