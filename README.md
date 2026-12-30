@@ -45,7 +45,7 @@ repository **[UnImAtrIXzEr0/openrtx-releases](https://github.com/UnImAtrIXzEr0/o
 This README does not repeat them:
 
 - [Releases](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases): the current beta is
-  [1.0.0-beta.5](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.5);
+  [1.0.0-beta.6](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.6);
   automatic test builds are named `test-<date>-<commit>`. There is no stable release yet
 - [Quick reference](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/quick-reference.md):
   all keys, shortcuts and settings on the radio
@@ -82,7 +82,7 @@ too, but nobody has tested them in this fork. The per-radio table is in the
 
 ## Features of this fork
 
-What this fork adds to OpenRTX v0.5.0 on the **MD-UV380 / MD-UV390 / RT3S**, as of 1.0.0-beta.5.
+What this fork adds to OpenRTX v0.5.0 on the **MD-UV380 / MD-UV390 / RT3S**, as of 1.0.0-beta.6.
 The [MD-380 / MD-390 / RT3](#md-380--md-390--rt3) has its own section below.
 Entries marked 🔧 are built in but not tested on a radio yet, ✅ / 🔧 means partly tested.
 Everything without a mark was tested on one RT3S; builds, dates and measured values are in
@@ -107,7 +107,7 @@ Everything without a mark was tested on one RT3S; builds, dates and measured val
   behind MMDVM hotspots that send it, with relay, reflector and meta text.
 - **Distance and direction** to stations that send a position; your own locator can be sent
   without GPS.
-- **Last Heard log** kept in flash and readable in FM too (both after 1.0.0-beta.5): date and time,
+- **Last Heard log** kept in flash and readable in FM too (both since 1.0.0-beta.6): date and time,
   duration, level, destination. ✅
 - **Microphone and speaker settings**: gains relative to the default (0 dB), soft limiter, voice
   filter, bass and treble for both directions. ✅ / 🔧 (microphone side tested, speaker side not)
@@ -227,7 +227,13 @@ Fixes for bugs that only existed in test builds of this fork are not listed.
   Keep one row per feature, and always name the build and date of a test.
 -->
 
-**Status as of 1.0.0-beta.5 (`b6ecc4d`, 28 Dec 2026).** Beta.5 changed the FM transmit audio (gains,
+**Status as of 1.0.0-beta.6 (30 Dec 2026).** Beta.6 changed menus, messages, Last Heard, the start on the
+last channel and the FM transmit audio of the DM-1701. Deleting messages, saved channels in *All
+channels* and Last Heard were tested with the test builds of 29 and 30 Dec, the DM-1701 by ear on one
+radio. The [release notes](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.6)
+list the rest.
+
+Beta.5 (`b6ecc4d`, 28 Dec) changed the FM transmit audio (gains,
 pre-emphasis stage and limiter of the MD-UV3x0) and M17 reflector destinations. These were tested with
 the test builds of 27 and 28 Dec, the published beta.5 itself only by a short check. The
 rest was not tested again since 1.0.0-beta.4 (`33d745a`, 25 Dec). That firmware differs from 1.0.0-beta.3
@@ -241,8 +247,8 @@ At a glance (rows of the tables below):
 
 | Area | ✅ Tested | ✅ / 🔧 Partly tested | ⚠️ Limited | 🔧 Built only |
 | --- | :---: | :---: | :---: | :---: |
-| M17 | 11 | 6 | 0 | 4 |
-| FM | 8 | 1 | 2 | 3 |
+| M17 | 12 | 6 | 0 | 3 |
+| FM | 9 | 2 | 2 | 2 |
 | Radio, display, battery | 13 | 3 | 0 | 1 |
 | MD-380 / MD-390 / RT3 | 9 | 1 | 0 | 1 |
 | Measuring and USB | 8 | 1 | 0 | 2 |
@@ -265,7 +271,7 @@ tinySA Ultra and a multimeter.
 | M17 mic gain with soft limiter, and mic filter. The menu shows the gain relative to the default, -6 to +6 dB; 0 dB is a gain of 30 dB on the MD-UV3x0, MD-3x0 and DM-1701 | ✅ | 21 Dec, one voice, RT3S by cable into a USRP B210: 36 dB is about 4 dB louder than 30 dB, no clipping; 22 Dec (test74): four voice transmissions without clipping. Gains above 36 dB not tested |
 | Transmit equalizer for the analog path (`m17_tx_eq`, on by default) | ✅ | 21 Dec, by cable into a USRP B210: symbol EVM 9.0-9.8 % without, 5.2-6.3 % with. Values measured on **one** radio |
 | TX LED: red, yellow only on strong microphone overdrive | 🔧 | test75. Yellow not triggered on the test bench |
-| M17 carrier correction (`m17_dc`, default -33; DM-1701 after 1.0.0-beta.5: +35, from the measurements of one radio, not tested as a default) | ✅ | test61, 20 Dec, M17 carrier vs FM carrier: +4/+5/+7 Hz at 435 MHz, 0/+5/-14 Hz at 145.5 MHz (before: about +330..+380 Hz). Default measured on **one** radio only |
+| M17 carrier correction (`m17_dc`, default -33; DM-1701 since 1.0.0-beta.6: +35, from the measurements of one radio, not tested as a default) | ✅ | test61, 20 Dec, M17 carrier vs FM carrier: +4/+5/+7 Hz at 435 MHz, 0/+5/-14 Hz at 145.5 MHz (before: about +330..+380 Hz). Default measured on **one** radio only |
 | M17 through the HR_C6000's own modem (USB setting `m17_chip`, on by default; port of upstream draft PR 596 by Ryan Turner) | ✅ / 🔧 | test73/74, 22 Dec, one RT3S by cable into a USRP B210, analog / chip: symbol EVM 5.6-6.1 / 3.6-3.8 % at 435 MHz, 6.1-6.5 / 3.9-4.3 % at 145.5 MHz; 5 % bit error point equal within 0.3 dB; carrier within 16 Hz of the FM carrier; voice decoded without gaps. Test75, 23 Dec: also as the default, with SMS in both directions and BERT; carrier within 23 Hz. 25 Dec (8b2f756): voice five times in each direction to and from an MD-380, SMS both ways. Voice over a hotspot or repeater, longer listening and other radios not tested |
 | M17 microphone through the HR_C6000's codec (USB setting `m17_chip_mic`, or code 17642 typed on Info > About; on by default, with the chip's modem only; from upstream draft PR 596 by Ryan Turner) | ✅ / 🔧 | 23 Dec, one RT3S **with** the microphone modification, test builds a474ff60 and c1e5ec7b: speech over pauses 41.6 dB against 34.4 dB through the ADC (one take each), preferred in a blind test by its speaker; symbol EVM as before; no lost voice frames; normal speech 2-3 cm from the microphone 14 dB below the codec's full scale (one second evaluated). Setting and code checked on the radio. Very loud speech and a radio without the modification not tested. In one of the takes a gap and a spike in the last samples, cause unknown |
 | No restart from used-up memory: Codec 2 in its own fixed memory, one voice thread kept from power-on | ✅ / 🔧 | 25 Dec: 28 transmissions with SMS without restart (4d10f25); free memory stable over two rounds of voice, SMS and FM/M17 changes (8b2f756). One earlier restart while transmitting on the analog path fits this cause, but that it is cured is not proven |
@@ -288,12 +294,12 @@ tinySA Ultra and a multimeter.
 | Feature | Status | Evidence |
 | --- | --- | --- |
 | Mic gain NFM / FM. The menu shows it relative to the default, -6 to +6 dB (on the MD-3x0 up to +1 for NFM and +3 for FM). 0 dB is -1 / -3 dB of the driver on the MD-UV3x0 and, not measured there yet, the DM-1701, -4 / -3 on the MD-3x0; it was -9 / -6 everywhere up to 1.0.0-beta.4, stored values are kept | ✅ / ⚠️ | Values of the driver, as over USB. test61, 20 Dec, speech sample at 6-7 cm, peak (p99.9) deviation: NFM -9 dB 1.36 kHz, -3 dB 2.70 kHz (limiter at 2.5 kHz reached); FM 25 kHz -6 dB 1.63 kHz, 0 dB 3.48 kHz. 27 Dec, compressor off: NFM -4 dB 2.65 kHz. 28 Dec, normal speech with the limiter, highest peak: FM 25 kHz -6 dB 1.87 kHz, -3 dB 3.70 kHz, 0 dB 4.10 kHz. All on an RT3S. MD-380, 28 Dec, with its limiter: NFM -4 dB 2.27 kHz with normal and 2.31 kHz with loud speech, FM 25 kHz -3 dB 4.42 kHz with normal speech |
-| FM deviation limiter: MD-UV3x0 (since 1.0.0-beta.5), MD-3x0 and, after 1.0.0-beta.5, DM-1701 (values of the MD-UV3x0, not measured) | ✅ | RT3S, 28 Dec, loud speech with the highest gain, highest peak on 12.5 kHz channels 9.95 kHz without and 2.07 kHz with it. 25 kHz channels: 4.56 kHz with it |
+| FM deviation limiter: MD-UV3x0 (since 1.0.0-beta.5), MD-3x0 and, since 1.0.0-beta.6, DM-1701 (values of the MD-UV3x0, not measured) | ✅ | RT3S, 28 Dec, loud speech with the highest gain, highest peak on 12.5 kHz channels 9.95 kHz without and 2.07 kHz with it. 25 kHz channels: 4.56 kHz with it |
 | 200 ms TX pre-roll + mic band-pass (TX start) | ✅ | IQ test39/40, 16 Dec |
 | CTCSS | ✅ | IQ test34, 15 Dec: 67.0 Hz, 363 Hz deviation, clean |
 | DTMF send (A-D on keys, stored sequences) | ✅ | IQ test34, 15 Dec: tone frequencies exact. DTMF receive display: not verified |
-| Pre-/de-emphasis setting (double / single / off), default **single** | ✅ / 🔧 | Measurement (test34) recommends single. New default since test67 (stored values are kept): built. After 1.0.0-beta.5 the MD-UV3x0 and the DM-1701 only have on and off, a stored double counts as on |
-| Mode (VFO or channel), channel and bank kept over power-off, the VFO keeps its own frequency (after 1.0.0-beta.5) | 🔧 | Unit tests, not tried on a radio yet |
+| Pre-/de-emphasis setting (double / single / off), default **single** | ✅ / 🔧 | Measurement (test34) recommends single. New default since test67 (stored values are kept): built. Since 1.0.0-beta.6 the MD-UV3x0 and the DM-1701 only have on and off, a stored double counts as on |
+| Mode (VFO or channel), channel and bank kept over power-off, the VFO keeps its own frequency (since 1.0.0-beta.6) | ✅ / 🔧 | 29 Dec, one DM-1701: starts on the last channel. Unit tests; MD-UV3x0 and MD-3x0 not tested |
 | VFO repeater shift, auto shift | ✅ | FM via repeater during the test builds, 14-20 Dec (owner's check, no single dated test) |
 | Settings > Audio: FM compressor, mic AGC | ✅ | test61, 20 Dec, same speech sample: compressor point 11 gives 1.75 kHz with quiet parts strongly raised; AGC level 4 gives 1.21 kHz, hardly any effect |
 | CTCSS hold (`ctcss_hold`, default 200 ms) | 🔧 | test75. No test of its own yet |
@@ -391,7 +397,7 @@ One UHF MD-380 without hardware modification, 24 and 25 Dec, at 435 MHz unless n
   `juribeparada/MMDVM_HS`); stock `g4klx/MMDVM_HS` does not pass M17 packets.
 - **Lowest volume step** is still fairly loud in M17; in FM it is quieter since 1.0.0-beta.3.
 - **DM-1701**: only a first test by one tester, who reports a frequency several 100 Hz too low while
-  the stock firmware is correct. The cause is open. After 1.0.0-beta.5 the default M17 carrier
+  the stock firmware is correct. The cause is open. Since 1.0.0-beta.6 the default M17 carrier
   correction is +350 Hz, from that one radio; the frequency trim corrects others by hand. Built in
   but never tested on this radio: power below 1 W (shown with "~", the steps were measured on an
   RT3S), the chip modem for M17 (off, USB setting `m17_chip`), the M17 low shelf correction (off,
@@ -528,7 +534,7 @@ Release-Repository
 hier nicht wiederholt. Die Anleitungen sind auf Englisch:
 
 - [Releases](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases): Die aktuelle Beta ist
-  [1.0.0-beta.5](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.5),
+  [1.0.0-beta.6](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.6),
   automatische Test-Builds heißen `test-<Datum>-<Commit>`. Eine stabile Version gibt es noch nicht
 - [Kurzreferenz](https://github.com/UnImAtrIXzEr0/openrtx-releases/blob/main/docs/quick-reference.md):
   alle Tasten, Kurzbefehle und Einstellungen am Funkgerät
@@ -568,7 +574,7 @@ hat das aber niemand getestet. Die Tabelle je Gerät steht im
 ## Funktionen dieses Forks
 
 Was dieser Fork gegenüber OpenRTX v0.5.0 auf **MD-UV380 / MD-UV390 / RT3S** ergänzt, Stand
-1.0.0-beta.5. [MD-380, MD-390 und RT3](#md-380-md-390-und-rt3) haben weiter unten einen eigenen
+1.0.0-beta.6. [MD-380, MD-390 und RT3](#md-380-md-390-und-rt3) haben weiter unten einen eigenen
 Abschnitt. 🔧 heißt: eingebaut, aber noch nicht am Funkgerät getestet. ✅ / 🔧 heißt: teilweise
 getestet. Alles ohne Zeichen wurde an einem RT3S getestet. Builds, Daten und Messwerte stehen in den
 englischen Tabellen unter [Test status in detail](#test-status-in-detail).
@@ -594,7 +600,7 @@ englischen Tabellen unter [Test status in detail](#test-status-in-detail).
   mitsenden, auch das des echten Absenders, dazu Relais, Reflektor und Meta-Text.
 - **Entfernung und Richtung** zu Stationen, die ihre Position senden. Der eigene Locator lässt sich
   auch ohne GPS senden.
-- **Last-Heard-Liste** im Flash-Speicher, auch in FM lesbar (beides nach 1.0.0-beta.5): Datum und
+- **Last-Heard-Liste** im Flash-Speicher, auch in FM lesbar (beides seit 1.0.0-beta.6): Datum und
   Uhrzeit, Dauer, Pegel, Ziel. ✅
 - **Einstellungen für Mikrofon und Lautsprecher**: Verstärkung relativ zum Standard (0 dB),
   weicher Begrenzer, Sprachfilter, Bässe und Höhen für beide Richtungen. ✅ / 🔧 (Mikrofonseite
@@ -713,7 +719,13 @@ Fehler, die es nur in Test-Builds dieses Forks gab, sind nicht aufgeführt.
 
 ## Teststand
 
-**Stand 1.0.0-beta.5 (`b6ecc4d`, 28.12.2026).** Beta 5 änderte das FM-Sendeaudio (Verstärkungen,
+**Stand 1.0.0-beta.6 (30.12.2026).** Beta 6 änderte Menüs, Nachrichten, Last Heard, den Start auf dem
+letzten Kanal und das FM-Sendeaudio des DM-1701. Nachrichten löschen, gespeicherte Kanäle in *All
+channels* und Last Heard wurden mit den Test-Builds vom 29. und 30.12. getestet, der DM-1701 nach Gehör
+an einem Gerät. Den Rest nennen die
+[Release Notes](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.6).
+
+Beta 5 (`b6ecc4d`, 28.12.) änderte das FM-Sendeaudio (Verstärkungen,
 Preemphasis-Stufe und Begrenzer des MD-UV3x0) und die M17-Reflektorziele. Das wurde mit den Test-Builds
 vom 27. und 28.12. getestet, die veröffentlichte Beta 5 selbst nur mit einer Kurzprüfung. Alles andere
 wurde seit 1.0.0-beta.4 (`33d745a`, 25.12.) nicht erneut getestet. Deren Firmware unterscheidet sich von 1.0.0-beta.3
@@ -725,8 +737,8 @@ beiden Geräten geprüft: angezeigte Version, M17-Sprache in beide Richtungen un
 
 | Bereich | ✅ Getestet | ✅ / 🔧 Teilweise getestet | ⚠️ Eingeschränkt | 🔧 Nur gebaut |
 | --- | :---: | :---: | :---: | :---: |
-| M17 | 11 | 6 | 0 | 4 |
-| FM | 8 | 1 | 2 | 3 |
+| M17 | 12 | 6 | 0 | 3 |
+| FM | 9 | 2 | 2 | 2 |
 | Funkgerät, Display, Batterie | 13 | 3 | 0 | 1 |
 | MD-380 / MD-390 / RT3 | 9 | 1 | 0 | 1 |
 | Messen und USB | 8 | 1 | 0 | 2 |
@@ -770,7 +782,7 @@ Die einzelnen Nachweise mit Build, Datum und Messwerten stehen nur im englischen
   Beispiel `juribeparada/MMDVM_HS`). Das normale `g4klx/MMDVM_HS` gibt M17-Pakete nicht weiter.
 - **Die kleinste Lautstärke** ist in M17 noch recht laut, in FM seit 1.0.0-beta.3 leiser.
 - **DM-1701**: Bisher nur ein erster Test durch einen Tester. Er meldet eine um einige 100 Hz zu tiefe
-  Frequenz, mit der Hersteller-Firmware stimmt sie. Die Ursache ist offen. Nach 1.0.0-beta.5 ist die
+  Frequenz, mit der Hersteller-Firmware stimmt sie. Die Ursache ist offen. Seit 1.0.0-beta.6 ist die
   Korrektur des M17-Trägers ab Werk +350 Hz, von diesem einen Gerät; andere korrigiert der
   Frequenzabgleich von Hand. Eingebaut, aber auf diesem Gerät nie getestet: Leistung unter 1 W (mit „~“
   angezeigt, die Stufen wurden an einem RT3S gemessen), das Modem im Chip für M17 (aus,
