@@ -2542,7 +2542,8 @@ void _ui_lastHeardUpdate(ui_state_t *ui_state)
     const rtxStatus_t *status = rtx_getStatus();
     struct lastheardRx rx = {
         .receiving = (status->opMode == OPMODE_M17) && status->lsfOk
-                  && (platform_getPttStatus() == false),
+                  && (platform_getPttStatus() == false)
+                  && (state.devStatus != DATATRANSFER),
         .src = status->M17_src,
         .dst = status->M17_dst,
         .refl = status->M17_refl,

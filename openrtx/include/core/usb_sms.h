@@ -60,7 +60,8 @@ extern "C" {
  *
  * "ORTX-STAT" adds " sms=<count> sms_new=<unread> sms_last=<seq>" (highest
  * sequence number) while the inbox is loaded, so a host tool can poll for
- * new messages.
+ * new messages. That is in M17, and in the other modes for a minute after a
+ * command that reads or deletes messages.
  */
 
 // Longest reply line, and text bytes per "read" reply

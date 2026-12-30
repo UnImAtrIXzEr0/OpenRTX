@@ -36,6 +36,21 @@
 /* Mutex for concurrent access to RTX state variable */
 pthread_mutex_t rtx_mutex;
 
+#if defined(CONFIG_EFLASH_BACKUP)
+/* The UI thread has written the Last Heard log and the inbox for a transfer */
+static volatile bool logsWritten = false;
+
+/**
+ * \internal Wait until the UI thread has written what it still held and leaves
+ * the external flash alone, at most two seconds.
+ */
+static void waitLogsWritten()
+{
+    for(int i = 0; (i < 200) && (logsWritten == false); i++)
+        sleepFor(0, 10);
+}
+#endif
+
 /**
  * \internal Thread managing user input and UI
  */
@@ -105,9 +120,30 @@ void *ui_threadFunc(void *arg)
 
         vp_tick();                           // continue playing voice prompts in progress if any.
 
+        // The radio restarts after a flash transfer: write the logs once before
+        // it and not again, a restore must not get older data on top.
+        bool running = (state.devStatus != DATATRANSFER);
+        #if defined(CONFIG_EFLASH_BACKUP)
+        if((running == false) && (logsWritten == false))
+        {
+            #if defined(CONFIG_M17)
+            lastheard_terminate();
+            #endif
+            #if defined(CONFIG_MESSAGES)
+            // Not before the RTX thread has stopped and returned the packets
+            messages_terminate();
+            logsWritten = (messages_isLoaded() == false);
+            #else
+            logsWritten = true;
+            #endif
+        }
+        #endif
+
         #if defined(CONFIG_MESSAGES)
-        if(messages_task(state.channel.mode) > 0)
+        if(running && (messages_task(state.channel.mode) > 0))
             vp_beep(BEEP_NEW_MESSAGE, LONG_BEEP);
+        #else
+        (void) running;
         #endif
 
         // If synchronization needed take mutex and update RTX configuration
@@ -257,6 +293,7 @@ void *main_thread(void *arg)
         {
             // Changes made since a request over USB, or before one from the menu
             state_saveNow();
+            waitLogsWritten();
 
             if(state.restore_eflash)
                 eflash_restore();
