@@ -107,8 +107,8 @@ Everything without a mark was tested on one RT3S; builds, dates and measured val
   behind MMDVM hotspots that send it, with relay, reflector and meta text.
 - **Distance and direction** to stations that send a position; your own locator can be sent
   without GPS.
-- **Last Heard log** kept in flash, readable in FM too: date and time, duration, level,
-  destination. 🔧
+- **Last Heard log** kept in flash and readable in FM too (both after 1.0.0-beta.5): date and time,
+  duration, level, destination. ✅
 - **Microphone and speaker settings**: gains relative to the default (0 dB), soft limiter, voice
   filter, bass and treble for both directions. ✅ / 🔧 (microphone side tested, speaker side not)
 - **BERT** (bit error test) for transmit and receive, as in the M17 specification.
@@ -274,7 +274,7 @@ tinySA Ultra and a multimeter.
 | Position: locator, distance, sending own locator | ✅ | Dec 14 (PR #19), via ECHO |
 | Destinations: reflectors and stations, link/unlink/ECHO/INFO from the radio | ✅ / 🔧 | Destination selection tested via hotspot (test30, 15 Dec). F1 + knob shortcut and Destinations tabs: built, not tested |
 | M17 SMS: channel access, 480 ms packet preamble, templates, echo mark, inbox in flash | ✅ / 🔧 | Sending and echo via hotspot tested (test34, 15 Dec), both directions with umlauts on the test bench (test71, 21 Dec). Power-fail safe storage (PR #52): built |
-| Persistent Last Heard log in flash (time, duration, dBm, destination) | 🔧 | Built (test53+), not tested |
+| Persistent Last Heard log in flash (time, duration, dBm, destination), shown in FM too | ✅ | Up to 1.0.0-beta.5 never stored on the radios (fixed after it). 29/30 Dec, owner's check: a station heard is still listed after off and on, in FM too, with date and time; read and cleared with qRTX |
 | RX: late entry, link setup rebuilt from LICH segments also when META changes | ✅ | test75, 23 Dec, test bench: callsign shown after joining a running transmission. Unit tests. Also proposed upstream (OpenRTX#627) |
 | RX: stream end per spec (EOS, lock lost after 6 missed syncs) | 🔧 | test62+ |
 | BERT receive (Test Page counts bit errors) | ✅ | test61, 20 Dec: USRP B210 as source over ~1 m of air, receiver locked from about -93 dBm (435 MHz) / -86 dBm (145.5 MHz), 0 errors in 39 373 bits after FEC. Lock only on an LSF at the start, so this is an acquisition threshold, not a sensitivity figure |
@@ -391,7 +391,8 @@ One UHF MD-380 without hardware modification, 24 and 25 Dec, at 435 MHz unless n
   `juribeparada/MMDVM_HS`); stock `g4klx/MMDVM_HS` does not pass M17 packets.
 - **Lowest volume step** is still fairly loud in M17; in FM it is quieter since 1.0.0-beta.3.
 - **DM-1701**: only a first test by one tester, who reports a frequency several 100 Hz too low while
-  the stock firmware is correct. The cause is open; the frequency trim corrects it by hand. Built in
+  the stock firmware is correct. The cause is open. After 1.0.0-beta.5 the default M17 carrier
+  correction is +350 Hz, from that one radio; the frequency trim corrects others by hand. Built in
   but never tested on this radio: power below 1 W (shown with "~", the steps were measured on an
   RT3S), the chip modem for M17 (off, USB setting `m17_chip`), the M17 low shelf correction (off,
   `m17_tx_eq`), the USB test mode and switching to the bootloader over USB. If the bootloader does
@@ -593,7 +594,8 @@ englischen Tabellen unter [Test status in detail](#test-status-in-detail).
   mitsenden, auch das des echten Absenders, dazu Relais, Reflektor und Meta-Text.
 - **Entfernung und Richtung** zu Stationen, die ihre Position senden. Der eigene Locator lässt sich
   auch ohne GPS senden.
-- **Last-Heard-Liste** im Flash-Speicher: Zeit, Dauer, Pegel, Ziel. 🔧
+- **Last-Heard-Liste** im Flash-Speicher, auch in FM lesbar (beides nach 1.0.0-beta.5): Datum und
+  Uhrzeit, Dauer, Pegel, Ziel. ✅
 - **Einstellungen für Mikrofon und Lautsprecher**: Verstärkung relativ zum Standard (0 dB),
   weicher Begrenzer, Sprachfilter, Bässe und Höhen für beide Richtungen. ✅ / 🔧 (Mikrofonseite
   getestet, Lautsprecherseite nicht)
@@ -768,8 +770,9 @@ Die einzelnen Nachweise mit Build, Datum und Messwerten stehen nur im englischen
   Beispiel `juribeparada/MMDVM_HS`). Das normale `g4klx/MMDVM_HS` gibt M17-Pakete nicht weiter.
 - **Die kleinste Lautstärke** ist in M17 noch recht laut, in FM seit 1.0.0-beta.3 leiser.
 - **DM-1701**: Bisher nur ein erster Test durch einen Tester. Er meldet eine um einige 100 Hz zu tiefe
-  Frequenz, mit der Hersteller-Firmware stimmt sie. Die Ursache ist offen, der Frequenzabgleich
-  korrigiert es von Hand. Eingebaut, aber auf diesem Gerät nie getestet: Leistung unter 1 W (mit „~“
+  Frequenz, mit der Hersteller-Firmware stimmt sie. Die Ursache ist offen. Nach 1.0.0-beta.5 ist die
+  Korrektur des M17-Trägers ab Werk +350 Hz, von diesem einen Gerät; andere korrigiert der
+  Frequenzabgleich von Hand. Eingebaut, aber auf diesem Gerät nie getestet: Leistung unter 1 W (mit „~“
   angezeigt, die Stufen wurden an einem RT3S gemessen), das Modem im Chip für M17 (aus,
   USB-Einstellung `m17_chip`), die Tiefenkorrektur für M17 (aus, `m17_tx_eq`), der USB-Testmodus und
   der Wechsel in den Bootloader über USB. Startet der Bootloader danach nicht von selbst, starte ihn
