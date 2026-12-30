@@ -245,6 +245,21 @@ int messages_registerSource(const struct messageSrc *src);
 size_t messages_task(uint8_t mode);
 
 /**
+ * Keep the inbox loaded for a minute from now on, in any operating mode: for
+ * a host tool that reads or deletes messages. The next messages_task() loads
+ * it if needed. Nothing is received or sent because of this. Only on radios
+ * that save the inbox, on others it exists only in a mode with messages.
+ *
+ * @return false if there is no inbox in the current mode.
+ */
+bool messages_hold(void);
+
+/**
+ * Check whether the inbox is loaded.
+ */
+bool messages_isLoaded(void);
+
+/**
  * Get the number of stored entries.
  *
  * @return entry count, zero while the inbox is inactive.

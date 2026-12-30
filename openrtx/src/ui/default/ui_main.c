@@ -245,7 +245,9 @@ static void _ui_drawCalmTop(ui_state_t *ui_state)
         pos = gfx_drawSymbol(pos, layout.top_symbol_size, TEXT_ALIGN_LEFT,
                              color_white, SYMBOL_LOCK);
 #ifdef CONFIG_MESSAGES
-    if(messages_countUnread() > 0)
+    // Also loaded in FM while a host tool reads it
+    if(messages_canCompose(last_state.channel.mode)
+       && (messages_countUnread() > 0))
         pos = gfx_drawSymbol(pos, layout.top_symbol_size, TEXT_ALIGN_LEFT,
                              color_white, SYMBOL_MAIL);
 #endif
@@ -362,7 +364,8 @@ void _ui_drawMainTop(ui_state_t * ui_state)
       icon_pos = gfx_drawSymbol(icon_pos, layout.top_symbol_size,
                                 TEXT_ALIGN_LEFT, color_white, SYMBOL_LOCK);
 #ifdef CONFIG_MESSAGES
-    if (messages_countUnread() > 0)
+    if (messages_canCompose(last_state.channel.mode)
+        && (messages_countUnread() > 0))
       icon_pos = gfx_drawSymbol(icon_pos, layout.top_symbol_size,
                                 TEXT_ALIGN_LEFT, color_white, SYMBOL_MAIL);
 #endif

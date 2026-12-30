@@ -85,6 +85,8 @@ static const struct messageSrc *sources[CONFIG_MESSAGES_MAX_SOURCES];
 static datetime_t clockNow;
 static bool dirty;
 static long long dirtyTick;
+static bool held; // Loaded for a host tool, whatever the mode
+static long long holdTick;
 static size_t numSources;
 static struct messageCtx *ctx;
 static uint32_t nextSequence;
@@ -422,6 +424,9 @@ static bool timeUnset(const datetime_t *t)
 /* Delay between the last change and saving the inbox, in ms. */
 #define STORE_DELAY_MS 3000
 
+/* How long messages_hold() keeps the inbox loaded, in ms. */
+#define HOLD_MS 60000
+
 /* Milliseconds since boot, only needed when the inbox is saved. */
 #ifdef CONFIG_MESSAGES_STORE_ADDR
 #define nowMs() getTick()
@@ -659,6 +664,7 @@ void messages_init(void)
     nextSequence = 1;
     noticeSeq = 0;
     dirty = false;
+    held = false;
     free(ctx);
     ctx = NULL;
 }
@@ -701,8 +707,11 @@ size_t messages_task(uint8_t mode)
 {
     const struct messageSrc *src = findSource(sources, numSources, mode);
 
+    if (held && ((nowMs() - holdTick) > HOLD_MS))
+        held = false;
+
     if (ctx == NULL) {
-        if (src == NULL)
+        if ((src == NULL) && (held == false))
             return 0;
 
         ctx = allocate();
@@ -721,8 +730,9 @@ size_t messages_task(uint8_t mode)
     /*
      * No source for the current mode: release the storage as soon as the
      * rtx stage has handed back every descriptor, dropping the content.
+     * A host tool working on the inbox delays that.
      */
-    if (src == NULL) {
+    if ((src == NULL) && (held == false)) {
         messages_terminate();
         return 0;
     }
@@ -736,6 +746,23 @@ size_t messages_task(uint8_t mode)
     size_t arrivals = ctx->newArrivals;
     ctx->newArrivals = 0;
     return arrivals;
+}
+
+bool messages_hold(void)
+{
+#ifdef CONFIG_MESSAGES_STORE_ADDR
+    if (numSources > 0) {
+        held = true;
+        holdTick = nowMs();
+    }
+#endif
+
+    return held || (ctx != NULL);
+}
+
+bool messages_isLoaded(void)
+{
+    return ctx != NULL;
 }
 
 size_t messages_count(void)

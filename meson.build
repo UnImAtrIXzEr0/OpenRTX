@@ -1592,6 +1592,20 @@ messages_test = executable('messages_test',
                              'c_args'   : linux_c_args + messages_test_defs,
                              'cpp_args' : linux_cpp_args + messages_test_defs})
 
+# Inbox saved to a simulated SPI flash: the test provides nvm_read(),
+# nvm_write(), nvm_erase() and getTick()
+messages_store_test_defs = ['-DCONFIG_MESSAGES_STORE_ADDR=0xFA5000',
+                            '-DCONFIG_MESSAGES_STORE_ADDR_B=0xFA7000']
+messages_store_test = executable('messages_store_test',
+                                 sources : ['openrtx/src/core/messages.c',
+                                            'openrtx/src/core/nvm_ab.c',
+                                            'openrtx/src/core/crc.c',
+                                            'tests/unit/rtx_packet_stub.cpp',
+                                            'tests/unit/messages_store.cpp'],
+                                 kwargs  : unit_test_opts + {
+                                   'c_args'   : linux_c_args + messages_store_test_defs,
+                                   'cpp_args' : linux_cpp_args + messages_store_test_defs})
+
 # Device memory and the two-copy store on a simulated SPI flash: the test
 # provides nvm_read(), nvm_write() and nvm_erase()
 devmem_test = executable('devmem_test',
@@ -1725,6 +1739,7 @@ test('UI Mic Gain Above 0 dB Test', ui_mic_gain_boost_test)
 test('M17 SMS Packet Test', m17_sms_packet_test)
 test('M17 Packet OpMode Test', m17_packet_opmode_test)
 test('Messages Test', messages_test)
+test('Messages Store Test', messages_store_test)
 test('M17 SMS Source Test', m17_sms_test)
 test('Band Plan Repeater Shift Test', bandplan_test)
 test('Position Locator and Distance Test', position_test)

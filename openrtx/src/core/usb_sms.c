@@ -386,12 +386,15 @@ static void answerRead(void)
     size_t pos = 0;
     readLine[0] = '\0';
 
-    if (messages_canCompose(OPMODE_M17) == false) {
-        // The inbox is only kept in RAM in M17 mode
+    // Outside M17 mode the inbox is loaded for the host and kept for a while
+    if (messages_hold() == false) {
         lineAdd(&pos, "ERR MODE");
         readDone = true;
         return;
     }
+
+    if (messages_isLoaded() == false)
+        return; // Loaded by the messages task, answered in the next pass
 
     if (readReq == REQ_LIST) {
         size_t count = messages_count();
@@ -475,7 +478,7 @@ static void answerRead(void)
  */
 static void updateStat(void)
 {
-    bool active = messages_canCompose(OPMODE_M17);
+    bool active = messages_isLoaded();
     uint32_t count = 0;
     uint32_t unread = 0;
     uint32_t last = 0;

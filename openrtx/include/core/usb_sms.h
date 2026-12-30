@@ -37,8 +37,9 @@ extern "C" {
  *
  * Reading the inbox (received and sent messages) marks nothing as read.
  * Messages are named by their sequence number,
- * which stays the same while new ones arrive. The inbox is only loaded in
- * M17 mode, otherwise the answer is "ERR MODE".
+ * which stays the same while new ones arrive. This works in any mode:
+ * outside M17 the inbox is loaded for the host and released a minute after
+ * the last command. "ERR MODE" on radios that do not save their inbox.
  *   list          "OK list <count> <unread> <seq> ..." newest first
  *   info <seq>    "OK info <seq> rx|tx <status> new|read <sender>
  *                 <recipient> <via> <time> <length> <type>" with status
