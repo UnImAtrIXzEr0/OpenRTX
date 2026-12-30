@@ -204,6 +204,8 @@ void OpMode_M17::enable()
     locked = false;
     dataValid = false;
     extendedCall = false;
+    pktShown = false;
+    pktShownOld = false;
     startRx = true;
     startTx = false;
     pktDeframer.reset();
@@ -442,6 +444,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
         bertSumRestart();
         locked = lock;
         rxFrameSeen = false;
+        pktShownOld = pktShown;
         streamEnded = false;
         lastRxType = FrameType::UNKNOWN;
         rxConceal.reset();
@@ -479,9 +482,20 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
             else if (type == FrameType::BERT)
                 rxQualityAddBert(decoder);
             auto lsf = decoder.getLsf();
-            status->lsfOk = lsf.valid();
+            const bool lsfValid = lsf.valid();
 
-            if (status->lsfOk) {
+            // Another transmission replaces a packet still shown, a false
+            // lock on noise does not
+            if (lsfValid && pktShownOld) {
+                rxClearTransmission(status);
+                pktShown = false;
+                pktShownOld = false;
+            }
+
+            if (lsfValid || (pktShownOld == false))
+                status->lsfOk = lsfValid;
+
+            if (lsfValid) {
                 dataValid = true;
 
                 // Retrieve stream source and destination data
@@ -639,6 +653,8 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                     auto result = pktDeframer.pushFrame(pf);
 
                     if (result == DeframerResult::COMPLETE) {
+                        pktShown = true;
+                        pktShownTick = getTick();
                         if (currRxPkt != nullptr) {
                             struct m17Packet *packet =
                                 static_cast<struct m17Packet *>(
@@ -697,9 +713,22 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
         status->opStatus = OFF;
     }
 
-    // Force invalidation of LSF data as soon as lock is lost (for whatever cause)
+    // Force invalidation of LSF data as soon as lock is lost (for whatever
+    // cause), except after a packet: a short one is over before the UI, which
+    // looks every 100 ms, has seen who sent it
+    if (pktShown
+        && (shouldExit || ((getTick() - pktShownTick) >= PKT_SHOWN_MS))) {
+        pktShown = false;
+        pktShownOld = false;
+    }
+
     if (locked == false) {
-        rxClearTransmission(status);
+        if (pktShown) {
+            dataValid = false;
+            extendedCall = false;
+        } else {
+            rxClearTransmission(status);
+        }
 
         // Let the codec play the audio already queued, unless leaving RX
         if ((status->opStatus != RX) || codec_queueEmpty(rxAudioPath)) {

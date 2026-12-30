@@ -188,6 +188,10 @@ private:
     // (~240 ms), so 25 superframes ≈ 6 seconds.
     static constexpr uint16_t GPS_UPDATE_TICKS = 25;
 
+    // Time the data of a packet stays in the status after its end: longer
+    // than two looks of the UI.
+    static constexpr long long PKT_SHOWN_MS = 250;
+
     bool startRx;                    ///< Flag for RX management.
     bool startTx;                    ///< Flag for TX management.
     bool txFailed = false;           ///< Output died, PTT not yet released.
@@ -196,6 +200,9 @@ private:
     bool dataValid;                  ///< Demodulated data is valid
     bool extendedCall;               ///< Extended callsign data received
     bool rxFrameSeen;                ///< A frame was decoded in this lock
+    bool pktShown = false;           ///< Data of a packet kept in the status
+    bool pktShownOld = false;        ///< It is from before the current lock
+    long long pktShownTick = 0;      ///< End of that packet
     bool streamEnded;                ///< Last stream frame received
     M17::FrameType lastRxType;       ///< Last frame type in this lock
     M17::VoiceConcealment rxConceal; ///< Lost voice frame handling
