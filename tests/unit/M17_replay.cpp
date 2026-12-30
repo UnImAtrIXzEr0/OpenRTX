@@ -7,10 +7,18 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
 #include <vector>
 
 #include "M17Replay.hpp"
 #include "M17Signal.hpp"
+#include "rtx/OpMode_M17.hpp"
+
+extern "C" {
+#include "interfaces/delays.h"
+}
 
 using namespace M17;
 using namespace M17Signal;
@@ -203,4 +211,63 @@ TEST_CASE("M17 voice transmission joined after idle channel noise is heard",
     }
 
     REQUIRE(heard == TRIALS);
+}
+
+// The UI looks at the status every 100 ms, a message of one packet frame is
+// over in less.
+TEST_CASE("Sender of a short M17 SMS stays in the status", "[m17][opmode]")
+{
+    std::vector<int16_t> samples(24000 / 4, 0);
+    const auto sms = rrcBaseband(m17Symbols(smsFrames(1, 'a', "TE5T")));
+    samples.insert(samples.end(), sms.begin(), sms.end());
+    samples.resize(samples.size() + (3 * 24000), 0);
+
+    // Where the audio driver of the emulator takes the baseband from
+    FILE *fp = fopen("/tmp/baseband.raw", "wb");
+    REQUIRE(fp != nullptr);
+    REQUIRE(fwrite(samples.data(), sizeof(int16_t), samples.size(), fp)
+            == samples.size());
+    fclose(fp);
+
+    // For this station, for another one, and with another CAN
+    for (int i = 0; i < 3; i++) {
+        OpMode_M17 mode;
+        rtxStatus_t status = {};
+        status.opMode = OPMODE_M17;
+        strcpy(status.source_address, (i == 1) ? "TE6T" : "TE5T");
+        status.canRxEn = (i == 2);
+        status.m17_can = 7;
+
+        struct m17Packet pkt = {};
+        struct pktDesc desc = {};
+        desc.status = PKT_STATUS_SUBMITTED;
+        desc.buffer = &pkt;
+        desc.size = sizeof(pkt);
+
+        mode.enable();
+        REQUIRE(mode.addPacketRx(&desc) == 0);
+
+        long long first = 0, last = 0;
+        std::string src;
+        const long long start = getTick();
+        while ((getTick() - start) < 1500) {
+            mode.update(&status, false);
+            if (status.lsfOk) {
+                last = getTick();
+                if (first == 0)
+                    first = last;
+                src = status.M17_src;
+            }
+        }
+
+        INFO("Case " << i);
+        CHECK(src == "N0CALL");
+        CHECK((last - first) >= 200);
+        CHECK((last - first) < 600);
+        // Only the message for this station gets into the inbox
+        CHECK((desc.status == PKT_STATUS_DONE) == (i == 0));
+        mode.disable();
+    }
+
+    remove("/tmp/baseband.raw");
 }

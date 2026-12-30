@@ -87,9 +87,11 @@ std::vector<M17::frame_t> voiceFrames(const size_t numFrames,
  *
  * @param numFrames: number of packet frames the SMS fills.
  * @param fill: character the text is made of.
+ * @param dst: destination callsign.
  * @return the frames.
  */
-std::vector<M17::frame_t> smsFrames(const size_t numFrames, const char fill);
+std::vector<M17::frame_t> smsFrames(const size_t numFrames, const char fill,
+                                    const char *dst = "ALL");
 
 } // namespace M17Signal
 

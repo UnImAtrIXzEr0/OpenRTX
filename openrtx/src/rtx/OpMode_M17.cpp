@@ -630,6 +630,13 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                         streamEnded = true;
                 }
 
+                // Keep the sender in the status after the packet, whoever it
+                // is for: see below, where the lock is lost
+                if (type == FrameType::PACKET) {
+                    pktShown = true;
+                    pktShownTick = getTick();
+                }
+
                 // Handle incoming packet frame; CAN and callsign filters apply
                 if ((type == FrameType::PACKET) && canMatch && callMatch) {
                     PacketFrame pf = decoder.getPacketFrame();
@@ -653,8 +660,6 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                     auto result = pktDeframer.pushFrame(pf);
 
                     if (result == DeframerResult::COMPLETE) {
-                        pktShown = true;
-                        pktShownTick = getTick();
                         if (currRxPkt != nullptr) {
                             struct m17Packet *packet =
                                 static_cast<struct m17Packet *>(
