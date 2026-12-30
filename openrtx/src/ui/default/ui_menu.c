@@ -261,6 +261,9 @@ static fontSize_t _ui_fitMenuValue(const char *entry, char *value, size_t len,
     return font;
 }
 
+// Appended to a value which is the default of the firmware
+#define DEFAULT_MARK " (Std)"
+
 #ifdef CONFIG_UI_KNOB_VALUE
 /*
  * Entries of the settings lists whose value the knob changes (see
@@ -366,6 +369,11 @@ static void _ui_drawMenuListGreyed(ui_state_t* ui_state, uint8_t selected,
             if((index == selected) && !editing && !disabled
                && (value_buf[0] != '\0') && _ui_knobChangesValue(selected))
             {
+                // No room for the default mark besides the brackets
+                char *mark = strstr(value_buf, DEFAULT_MARK);
+                if(mark != NULL)
+                    *mark = '\0';
+
                 char knob_buf[MAX_ENTRY_LEN];
                 sniprintf(knob_buf, sizeof(knob_buf), "<%.*s>",
                           (int) (sizeof(knob_buf) - 3), value_buf);
@@ -1773,10 +1781,9 @@ static void _ui_printEq(char *buf, uint8_t max_len, uint8_t value)
     _ui_printDb(buf, max_len, (int) value - AUDIO_EQ_ZERO);
 }
 
-// Appended to a value which is the default of the firmware
 static const char *_ui_defaultMark(bool isDefault)
 {
-    return isDefault ? " (Std)" : "";
+    return isDefault ? DEFAULT_MARK : "";
 }
 
 int _ui_getAudioMicValueName(char *buf, uint8_t max_len, uint8_t index)
