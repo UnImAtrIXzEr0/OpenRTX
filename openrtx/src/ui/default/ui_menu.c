@@ -401,8 +401,10 @@ void _ui_drawMenuListValue(ui_state_t* ui_state, uint8_t selected,
  * always holds the item of the menu enum, not its position on screen.
  *
  * An entry is only hidden when it has no effect in the current mode. Entries
- * that work in both modes stay, e.g. Power, Offset, Scan, Channels. The level of
- * a function that is switched off (compressor, mic AGC) is hidden as well.
+ * that work in both modes stay, e.g. Power, Offset, Scan, Channels. Everything
+ * in Settings, Audio included, is shown in both modes: settings can be changed
+ * whatever the mode is. The level of a function that is switched off
+ * (compressor, mic AGC) is hidden.
  */
 bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
 {
@@ -451,12 +453,6 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
 #ifdef CONFIG_GPS
                 case S_GPS:
                     return state.gpsDetected == false;
-#endif
-                // M17 stays in FM: the callsign has to be set before the first
-                // M17 transmission, and is looked for in this menu
-#ifdef CONFIG_DTMF
-                case S_FM:          // Tail elimination, DTMF memories
-                    return m17;
 #endif
                 default:
                     return false;
@@ -522,9 +518,9 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
 #endif
 
 #ifdef CONFIG_AUDIO_MENU
-#ifdef CONFIG_NO_FM_DEEMPH_SWITCH
+#if defined(CONFIG_NO_FM_DEEMPH_SWITCH) && !defined(CONFIG_M17)
         case SETTINGS_AUDIO:        // Nothing for FM in the speaker list
-            return (item == AU_SPEAKER) && fm;
+            return item == AU_SPEAKER;
 #endif
 
         case SETTINGS_AUDIO_MIC:
@@ -532,52 +528,21 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
             if((item == AM_AGC) || (item == AM_AGC_LEVEL))
                 return true;
 #endif
-            switch(item)
-            {
-#ifdef CONFIG_M17
-                case AM_GAIN_M17:
-                case AM_FILTER_M17:
-                case AM_BASS_M17:
-                case AM_TREBLE_M17:
-                    return fm;
-#endif
 #ifdef CONFIG_DTMF
-                case AM_GAIN_NFM:
-                case AM_GAIN_FM:
-                case AM_PREEMPH:
-                case AM_COMPRESSOR:
-                case AM_AGC:
-                    return m17;
-                // Without effect while the function itself is off
-                case AM_COMP_POINT:
-                    return m17 || (state.settings.fmCompressor == 0);
-                case AM_AGC_LEVEL:
-                    return m17 || (state.settings.fmMicAgc == 0);
+            // Without effect while the function itself is off
+            if(item == AM_COMP_POINT)
+                return state.settings.fmCompressor == 0;
+            if(item == AM_AGC_LEVEL)
+                return state.settings.fmMicAgc == 0;
 #endif
-                default:
-                    return false;
-            }
+            return false;
 
         case SETTINGS_AUDIO_SPK:
 #ifdef CONFIG_NO_FM_DEEMPH_SWITCH
             if(item == AS_DEEMPH)
                 return true;
 #endif
-            switch(item)
-            {
-#ifdef CONFIG_M17
-                case AS_LEVEL_M17:
-                case AS_BASS_M17:
-                case AS_TREBLE_M17:
-                    return fm;
-#endif
-#ifdef CONFIG_DTMF
-                case AS_DEEMPH:
-                    return m17;
-#endif
-                default:
-                    return false;
-            }
+            return false;
 #endif
 
         case MENU_TEST_PAGE:

@@ -149,14 +149,26 @@ TEST_CASE("Main menu entries come back as well", "[ui][menu]")
     CHECK(tested >= 4);
 }
 
-TEST_CASE("Callsign settings are shown in FM", "[ui][menu]")
+TEST_CASE("Settings are shown in both modes", "[ui][menu]")
 {
-    state.channel.mode = OPMODE_FM;
-    CHECK_FALSE(_ui_menuItemHidden(MENU_SETTINGS, S_M17));
-    CHECK_FALSE(_ui_menuItemHidden(MENU_SETTINGS, S_FM));
-    state.channel.mode = OPMODE_M17;
-    CHECK_FALSE(_ui_menuItemHidden(MENU_SETTINGS, S_M17));
-    CHECK(_ui_menuItemHidden(MENU_SETTINGS, S_FM));
+    state.settings = default_settings;
+    for (uint8_t mode : { OPMODE_FM, OPMODE_M17 }) {
+        state.channel.mode = mode;
+        CHECK_FALSE(_ui_menuItemHidden(MENU_SETTINGS, S_M17));
+        CHECK_FALSE(_ui_menuItemHidden(MENU_SETTINGS, S_FM));
+        CHECK_FALSE(_ui_menuItemHidden(SETTINGS_AUDIO, AU_SPEAKER));
+        for (uint8_t item :
+             { AM_GAIN_NFM, AM_GAIN_FM, AM_GAIN_M17, AM_FILTER_M17, AM_BASS_M17,
+               AM_TREBLE_M17, AM_PREEMPH, AM_COMPRESSOR, AM_AGC })
+            CHECK_FALSE(_ui_menuItemHidden(SETTINGS_AUDIO_MIC, item));
+        for (uint8_t item :
+             { AS_LEVEL_M17, AS_BASS_M17, AS_TREBLE_M17, AS_DEEMPH })
+            CHECK_FALSE(_ui_menuItemHidden(SETTINGS_AUDIO_SPK, item));
+
+        // Off by default: their levels have no effect
+        CHECK(_ui_menuItemHidden(SETTINGS_AUDIO_MIC, AM_COMP_POINT));
+        CHECK(_ui_menuItemHidden(SETTINGS_AUDIO_MIC, AM_AGC_LEVEL));
+    }
 }
 
 TEST_CASE("Levels of functions that are off are hidden", "[ui][audio]")
@@ -188,8 +200,9 @@ TEST_CASE("Pre-emphasis is on or off, double counts as on", "[ui][audio]")
     CHECK(std::string(buf) == "ON");
 
     state.ui_screen = SETTINGS_AUDIO_MIC;
-    press(KEY_DOWN);
-    press(KEY_DOWN);
+    // The M17 entries come in between, also in FM
+    for (int i = 0; i < AM_PREEMPH; i++)
+        press(KEY_DOWN);
     press(KEY_RIGHT);
     CHECK(state.settings.fmPreEmph == FM_PREEMPH_OFF);
     press(KEY_RIGHT);
