@@ -1487,6 +1487,14 @@ ui_messages_delete_test = executable('ui_messages_delete_test',
                                      sources : unit_test_src + ['tests/unit/ui_messages_delete.cpp'],
                                      kwargs  : unit_test_opts)
 
+# The VFO in the NVM: the test provides the memory
+vfo_store_test = executable('vfo_store_test',
+                            sources : ['openrtx/src/core/vfo.c',
+                                       'openrtx/src/core/data_slicer.c',
+                                       'openrtx/src/core/crc.c',
+                                       'tests/unit/vfo_store.cpp'],
+                            kwargs  : unit_test_opts)
+
 # Saving before a restart: the test provides the storage and the test mode
 state_save_defs = ['-DCONFIG_USB_TEST']
 state_save_test = executable('state_save_test',
@@ -1755,6 +1763,7 @@ test('Ring Buffer Test', ringbuf_test)
 test('RTX TX Disable Test', rtx_tx_disable_test)
 test('RTX Received Data Test', rtx_rx_data_test)
 test('State Save Test', state_save_test)
+test('VFO Store Test', vfo_store_test)
 test('UI Menu Way Back Test', ui_menu_back_test)
 test('UI All Channels Test', ui_all_channels_test)
 test('UI Delete All Messages Test', ui_messages_delete_test)
