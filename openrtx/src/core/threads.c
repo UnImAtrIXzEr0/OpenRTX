@@ -36,20 +36,21 @@
 /* Mutex for concurrent access to RTX state variable */
 pthread_mutex_t rtx_mutex;
 
-#if defined(CONFIG_EFLASH_BACKUP)
-/* The UI thread has written the Last Heard log and the inbox for a transfer */
+/*
+ * The UI thread has written the Last Heard log and the inbox, before a transfer
+ * or the end of the power supply.
+ */
 static volatile bool logsWritten = false;
 
 /**
  * \internal Wait until the UI thread has written what it still held and leaves
- * the external flash alone, at most two seconds.
+ * the external flash alone, at most two seconds: the radio has to go off.
  */
 static void waitLogsWritten()
 {
     for(int i = 0; (i < 200) && (logsWritten == false); i++)
         sleepFor(0, 10);
 }
-#endif
 
 /**
  * \internal Thread managing user input and UI
@@ -130,12 +131,9 @@ void *ui_threadFunc(void *arg)
             lastheard_terminate();
             #endif
             #if defined(CONFIG_MESSAGES)
-            // Not before the RTX thread has stopped and returned the packets
             messages_terminate();
-            logsWritten = (messages_isLoaded() == false);
-            #else
-            logsWritten = true;
             #endif
+            logsWritten = true;
         }
         #endif
 
@@ -231,6 +229,8 @@ void *ui_threadFunc(void *arg)
     messages_terminate();
     #endif
 
+    logsWritten = true;
+
     return NULL;
 }
 
@@ -308,6 +308,9 @@ void *main_thread(void *arg)
         time += 5;
         sleepUntil(time);
     }
+
+    // The power goes off after this thread has ended
+    waitLogsWritten();
 
     return NULL;
 }

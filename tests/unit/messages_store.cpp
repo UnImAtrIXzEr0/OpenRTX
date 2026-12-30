@@ -198,3 +198,24 @@ TEST_CASE("messages store: changing to the message mode goes on", "[messages]")
     messages_task(MODE_FM);
     REQUIRE_FALSE(messages_isLoaded());
 }
+
+TEST_CASE("messages store: a change is saved at power off", "[messages]")
+{
+    savedInbox();
+    messages_task(MODE_MSG);
+    REQUIRE(messages_delete(1) == 0);
+
+    // At once, and the rtx stage still holds the receive slot
+    REQUIRE(rtxStub_rxDesc()->status == PKT_STATUS_SUBMITTED);
+    messages_terminate();
+    release();
+
+    messages_init();
+    rtxStub_reset();
+    REQUIRE(messages_registerSource(&src) == 0);
+    messages_task(MODE_MSG);
+    REQUIRE(messages_count() == 2);
+    REQUIRE(std::string(messages_get(0)->body) == "three");
+    REQUIRE(std::string(messages_get(1)->body) == "one");
+    release();
+}

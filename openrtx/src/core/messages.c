@@ -671,12 +671,13 @@ void messages_init(void)
 
 void messages_terminate(void)
 {
-    if ((ctx != NULL) && slotsBusy(ctx))
-        return;
-
+    // Saved in any case: at power off nobody waits for the rtx stage
     if ((ctx != NULL) && dirty)
         storeSave(ctx);
     dirty = false;
+
+    if ((ctx != NULL) && slotsBusy(ctx))
+        return;
 
     /*
      * Entries get new sequence numbers when they are loaded again, and a

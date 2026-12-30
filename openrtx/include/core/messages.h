@@ -215,8 +215,8 @@ void messages_setTime(datetime_t now);
 void messages_init(void);
 
 /**
- * Shut down the message inbox, releasing its storage. The storage is left
- * allocated if the rtx stage still holds a packet descriptor, since the
+ * Shut down the message inbox, saving changes and releasing its storage. The
+ * storage is left allocated if the rtx stage still holds a packet descriptor, since the
  * descriptor lives inside it.
  */
 void messages_terminate(void);
