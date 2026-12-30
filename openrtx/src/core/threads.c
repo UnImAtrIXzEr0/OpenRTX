@@ -53,6 +53,44 @@ static void waitLogsWritten()
 }
 
 /**
+ * \internal M17 by the baseband chip's modem, and its microphone by the chip.
+ */
+static bool useM17Chip()
+{
+    #ifdef CONFIG_M17_CHIP_MODEM
+    return usbTest_m17Chip(settings_m17Chip(&state.settings));
+    #else
+    return false;
+    #endif
+}
+
+static bool useM17ChipMic()
+{
+    #ifdef CONFIG_M17_CHIP_MIC
+    return useM17Chip() && usbTest_m17ChipMic(!state.settings.m17AdcMic);
+    #else
+    return false;
+    #endif
+}
+
+/**
+ * \internal Settings that are part of the RTX configuration were changed
+ * without the UI, by a host tool. A transmission in progress is left alone, the
+ * change follows after it.
+ */
+static bool rtxSettingsChanged(const rtxStatus_t *cfg)
+{
+    if(rtx_getStatus()->opStatus == TX)
+        return false;
+
+    return (cfg->canRxEn != (state.settings.m17_can_rx != 0))
+        || (cfg->m17Chip != useM17Chip())
+        || (cfg->m17ChipMic != useM17ChipMic())
+        || (strncmp(cfg->source_address, state.settings.callsign,
+                    sizeof(cfg->source_address)) != 0);
+}
+
+/**
  * \internal Thread managing user input and UI
  */
 void *ui_threadFunc(void *arg)
@@ -110,6 +148,9 @@ void *ui_threadFunc(void *arg)
         if(dtmf_task(platform_getPttStatus(), time))
             sync_rtx = true;
         #endif
+        // A host tool can change settings of the RTX configuration as well
+        if(rtxSettingsChanged(&rtx_cfg))
+            sync_rtx = true;
         ui_saveState();                     // Save local state copy
         #if defined(CONFIG_MESSAGES)
         messages_setTime(state.time);       // Time stamp of new messages
@@ -187,17 +228,8 @@ void *ui_threadFunc(void *arg)
             // Copy new M17 CAN, source and destination addresses
             rtx_cfg.m17_can = state.channel.m17_can;
             rtx_cfg.canRxEn = state.settings.m17_can_rx;
-            #ifdef CONFIG_M17_CHIP_MODEM
-            rtx_cfg.m17Chip = usbTest_m17Chip(settings_m17Chip(&state.settings));
-            #else
-            rtx_cfg.m17Chip = false;
-            #endif
-            #ifdef CONFIG_M17_CHIP_MIC
-            rtx_cfg.m17ChipMic = rtx_cfg.m17Chip &&
-                usbTest_m17ChipMic(!state.settings.m17AdcMic);
-            #else
-            rtx_cfg.m17ChipMic = false;
-            #endif
+            rtx_cfg.m17Chip = useM17Chip();
+            rtx_cfg.m17ChipMic = useM17ChipMic();
             strncpy(rtx_cfg.source_address,      state.settings.callsign, 10);
             strncpy(rtx_cfg.destination_address, state.channel.m17_dest, 10);
 
