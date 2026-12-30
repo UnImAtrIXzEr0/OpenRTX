@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include "wchar.h"
 #include <string.h>
 #include "core/nvmem_access.h"
 #include "core/nvmem_device.h"
@@ -113,7 +112,7 @@ static int _readChannelAtAddress(channel_t *channel, uint32_t addr)
 
     // Check if the channel is empty
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
-    if(wcslen((wchar_t *) chData.name) == 0) return -1;
+    if(_nameIsEmpty(chData.name)) return -1;
 
     channel->mode            = chData.channel_mode;
     channel->bandwidth       = (chData.bandwidth == 0) ? 0 : 1;     // Consider 20kHz as 25kHz
@@ -268,7 +267,7 @@ int cps_readBankHeader(bankHdr_t *b_header, uint16_t pos)
 
     // Check if zone is empty
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
-    if(wcslen((wchar_t *) zoneData.name) == 0) return -1;
+    if(_nameIsEmpty(zoneData.name)) return -1;
     /*
      * Brutally convert channel name from unicode to char by truncating the most
      * significant byte
@@ -297,7 +296,7 @@ int cps_readBankData(uint16_t bank_pos, uint16_t ch_pos)
 
     // Check if zone is empty
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
-    if(wcslen((wchar_t *) zoneData.name) == 0) return -1;
+    if(_nameIsEmpty(zoneData.name)) return -1;
     // Channel index in zones are 1 based because an empty zone contains 0s
     // OpenRTX CPS interface is 0-based so we decrease by one
     if (ch_pos < 16)
@@ -320,7 +319,6 @@ int cps_readContact(contact_t *contact, uint16_t pos)
 
     // Check if contact is empty
     if(_nameIsEmpty(contactData.name)) return -1;
-    if(wcslen((wchar_t *) contactData.name) == 0) return -1;
 
     // OpenRTX extension: M17 contact, its name is the M17 address
     if(contactData.type == MDUV3X0_CONTACT_TYPE_M17)
