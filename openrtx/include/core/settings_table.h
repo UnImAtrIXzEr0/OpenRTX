@@ -18,10 +18,13 @@ extern "C" {
 
 /**
  * Table of all radio settings, as host tools read and change them over USB
- * ("ORTX-GET", "ORTX-SET", see core/backup.h). Each setting has
+ * ("ORTX-GET", "ORTX-SET", "ORTX-SETTINGS", see core/backup.h). Each setting has
  * a stable text key, so host tools do not depend on the binary layout of struct
  * settings, and can be read and changed whatever the operating mode of the radio
  * is.
+ *
+ * Every field of struct settings which is not a live value needs an entry here:
+ * tests/unit/settings_table.cpp fails for one without.
  */
 
 enum settingId {
@@ -70,6 +73,11 @@ enum settingId {
     SETTING_M17_CHIP,
     SETTING_M17_CHIP_MIC,
     SETTING_M17_REFL_ONCE,
+    SETTING_DTMF1,
+    SETTING_DTMF2,
+    SETTING_DTMF3,
+    SETTING_DTMF4,
+    SETTING_BATTERY_NUM,
     SETTINGS_TABLE_NUM
 };
 
@@ -79,9 +87,14 @@ enum settingKind {
     SETTING_KIND_TEXT  ///< max is the longest text, without the NUL
 };
 
+/** Operating mode in which a setting has an effect. For display only. */
+enum settingScope { SETTING_SCOPE_ALL, SETTING_SCOPE_FM, SETTING_SCOPE_M17 };
+
 struct settingInfo {
     const char *key;
+    const char *label; ///< English name, at most 20 characters
     uint8_t kind;      ///< enum settingKind
+    uint8_t scope;     ///< enum settingScope
     int16_t min;
     int16_t max;
 };
@@ -130,6 +143,14 @@ char *settingsTable_text(size_t idx, struct settings *s, size_t *size);
  * allowed. The setting stays as it is then.
  */
 bool settingsTable_setText(size_t idx, struct settings *s, const char *text);
+
+/**
+ * Describe an entry for host tools: "key=kind,scope,min,max,label", with the
+ * kinds "int", "bool" and "text" and the scopes "all", "fm" and "m17".
+ *
+ * @return false if this radio does not have the setting.
+ */
+bool settingsTable_describe(size_t idx, char *buf, size_t len);
 
 #ifdef __cplusplus
 }

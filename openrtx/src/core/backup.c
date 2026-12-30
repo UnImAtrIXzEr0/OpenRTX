@@ -467,6 +467,7 @@ void eflash_restore()
  *  HEARD the M17 Last Heard log is kept in the flash at CONFIG_LASTHEARD_ADDR
  *       (core/lastheard.h), readable with RANGE
  *  DEF  "ORTX-DEFAULTS" reports the default values of the settings
+ *  TABLE "ORTX-SETTINGS" describes the settings
  */
 #if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_MD3x0) || defined(PLATFORM_DM1701)
 #define USB_CAP_RTXC " RTXC"
@@ -507,11 +508,11 @@ void eflash_restore()
 #if SECREG_NUM > 0
 #define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW " SET RANGE" \
                          USB_CAP_BOOT " BATT STAT" USB_CAP_HEARD USB_CAP_TEST \
-                         USB_CAP_SMS " DEF"
+                         USB_CAP_SMS " DEF TABLE"
 #else
 #define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET RANGE" USB_CAP_BOOT \
                          " BATT STAT" USB_CAP_HEARD USB_CAP_TEST \
-                         USB_CAP_SMS " DEF"
+                         USB_CAP_SMS " DEF TABLE"
 #endif
 
 #define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " USB_VERSION " ORTXSEG1" \
@@ -573,6 +574,22 @@ static void usbSendSettings()
             snprintf(line, sizeof(line), "%s=%d", info->key,
                      settingsTable_get(i, &s));
         usbReply(line);
+    }
+
+    usbReply("END");
+}
+
+/*
+ * What the settings are, for host tools.
+ */
+static void usbDescribeSettings()
+{
+    char line[80];
+
+    for(size_t i = 0; i < SETTINGS_TABLE_NUM; i++)
+    {
+        if(settingsTable_describe(i, line, sizeof(line)))
+            usbReply(line);
     }
 
     usbReply("END");
@@ -1099,6 +1116,12 @@ static void usbHandleCommand(const char *cmd)
     if(strcmp(cmd, "ORTX-GET") == 0)
     {
         usbSendSettings();
+        return;
+    }
+
+    if(strcmp(cmd, "ORTX-SETTINGS") == 0)
+    {
+        usbDescribeSettings();
         return;
     }
 

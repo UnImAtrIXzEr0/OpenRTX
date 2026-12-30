@@ -7,9 +7,11 @@
 #include "hwconfig.h"
 #include "core/settings_table.h"
 #include "core/audio_codec.h"
+#include "core/dtmf.h"
 #include "core/state.h"
 #include "core/voicePrompts.h"
 #include <ctype.h>
+#include <stdio.h>
 #include <string.h>
 
 // Attenuations the radio cannot use are accepted from 0 dB on, as from older
@@ -18,89 +20,140 @@
 
 // Entries of settings a radio does not have stay empty, see settingsTable_info()
 static const struct settingInfo table[SETTINGS_TABLE_NUM] = {
-    [SETTING_CALLSIGN] = { "callsign", SETTING_KIND_TEXT, 0, 9 },
-    [SETTING_LOCATOR] = { "locator", SETTING_KIND_TEXT, 0,
-                          POSITION_LOCATOR_LEN },
-    [SETTING_BRIGHTNESS] = { "brightness", SETTING_KIND_INT, 5, 100 },
-    [SETTING_STANDBY] = { "standby", SETTING_KIND_INT, 0, 100 },
-    [SETTING_CONTRAST] = { "contrast", SETTING_KIND_INT, 0, 255 },
-    [SETTING_TIMER] = { "timer", SETTING_KIND_INT, 0, 15 },
-    [SETTING_BATTERY_ICON] = { "battery_icon", SETTING_KIND_BOOL, 0, 1 },
-    [SETTING_TIMEZONE] = { "timezone", SETTING_KIND_INT, -24, 28 },
-    [SETTING_GPS] = { "gps", SETTING_KIND_BOOL, 0, 1 },
-    [SETTING_GPS_TIME] = { "gps_time", SETTING_KIND_BOOL, 0, 1 },
-    [SETTING_VOICE] = { "voice", SETTING_KIND_INT, 0, vpHigh },
-    [SETTING_PHONETIC] = { "phonetic", SETTING_KIND_BOOL, 0, 1 },
-    [SETTING_MACRO_LATCH] = { "macro_latch", SETTING_KIND_BOOL, 0, 1 },
-    [SETTING_AUTO_SHIFT] = { "auto_shift", SETTING_KIND_INT, 0, 3 },
-    [SETTING_STEP] = { "step", SETTING_KIND_INT, 0, 10 },
-    [SETTING_TX_TIMEOUT] = { "tx_timeout", SETTING_KIND_INT, 0, 7 },
-    [SETTING_M17_CAN_RX] = { "m17_can_rx", SETTING_KIND_BOOL, 0, 1 },
-    [SETTING_M17_MIC_DB] = { "m17_mic_db", SETTING_KIND_INT, 0,
-                             CODEC_MIC_GAIN_MAX_DB },
-    [SETTING_M17_MIC_FILTER] = { "m17_mic_filter", SETTING_KIND_BOOL, 0, 1 },
-    [SETTING_M17_SEND_LOC] = { "m17_send_loc", SETTING_KIND_BOOL, 0, 1 },
-    [SETTING_META_TEXT] = { "meta_text", SETTING_KIND_TEXT, 0, 52 },
-    [SETTING_STANDBY_LED] = { "standby_led", SETTING_KIND_BOOL, 0, 1 },
-    [SETTING_FM_MIC_ATT_NFM] = { "fm_mic_att_nfm", SETTING_KIND_INT,
+    [SETTING_CALLSIGN] = { "callsign", "Callsign", SETTING_KIND_TEXT,
+                           SETTING_SCOPE_M17, 0, 9 },
+    [SETTING_LOCATOR] = { "locator", "Locator", SETTING_KIND_TEXT,
+                          SETTING_SCOPE_M17, 0, POSITION_LOCATOR_LEN },
+    [SETTING_BRIGHTNESS] = { "brightness", "Brightness", SETTING_KIND_INT,
+                             SETTING_SCOPE_ALL, 5, 100 },
+    [SETTING_STANDBY] = { "standby", "Standby Level", SETTING_KIND_INT,
+                          SETTING_SCOPE_ALL, 0, 100 },
+    [SETTING_CONTRAST] = { "contrast", "Contrast", SETTING_KIND_INT,
+                           SETTING_SCOPE_ALL, 0, 255 },
+    [SETTING_TIMER] = { "timer", "Standby Timer", SETTING_KIND_INT,
+                        SETTING_SCOPE_ALL, 0, 15 },
+    [SETTING_BATTERY_ICON] = { "battery_icon", "Battery Icon",
+                               SETTING_KIND_BOOL, SETTING_SCOPE_ALL, 0, 1 },
+    [SETTING_TIMEZONE] = { "timezone", "UTC Timezone", SETTING_KIND_INT,
+                           SETTING_SCOPE_ALL, -24, 28 },
+    [SETTING_GPS] = { "gps", "GPS Enabled", SETTING_KIND_BOOL,
+                      SETTING_SCOPE_ALL, 0, 1 },
+    [SETTING_GPS_TIME] = { "gps_time", "GPS Set Time", SETTING_KIND_BOOL,
+                           SETTING_SCOPE_ALL, 0, 1 },
+    [SETTING_VOICE] = { "voice", "Voice", SETTING_KIND_INT, SETTING_SCOPE_ALL,
+                        0, vpHigh },
+    [SETTING_PHONETIC] = { "phonetic", "Phonetic", SETTING_KIND_BOOL,
+                           SETTING_SCOPE_ALL, 0, 1 },
+    [SETTING_MACRO_LATCH] = { "macro_latch", "Macro Latch", SETTING_KIND_BOOL,
+                              SETTING_SCOPE_ALL, 0, 1 },
+    [SETTING_AUTO_SHIFT] = { "auto_shift", "Auto Shift", SETTING_KIND_INT,
+                             SETTING_SCOPE_ALL, 0, 3 },
+    [SETTING_STEP] = { "step", "Step", SETTING_KIND_INT, SETTING_SCOPE_ALL, 0,
+                       10 },
+    [SETTING_TX_TIMEOUT] = { "tx_timeout", "TX Timeout", SETTING_KIND_INT,
+                             SETTING_SCOPE_ALL, 0, 7 },
+    [SETTING_M17_CAN_RX] = { "m17_can_rx", "CAN RX Check", SETTING_KIND_BOOL,
+                             SETTING_SCOPE_M17, 0, 1 },
+    [SETTING_M17_MIC_DB] = { "m17_mic_db", "Gain M17", SETTING_KIND_INT,
+                             SETTING_SCOPE_M17, 0, CODEC_MIC_GAIN_MAX_DB },
+    [SETTING_M17_MIC_FILTER] = { "m17_mic_filter", "Filter M17",
+                                 SETTING_KIND_BOOL, SETTING_SCOPE_M17, 0, 1 },
+    [SETTING_M17_SEND_LOC] = { "m17_send_loc", "Send Locator",
+                               SETTING_KIND_BOOL, SETTING_SCOPE_M17, 0, 1 },
+    [SETTING_META_TEXT] = { "meta_text", "Meta Text", SETTING_KIND_TEXT,
+                            SETTING_SCOPE_M17, 0, 52 },
+    [SETTING_STANDBY_LED] = { "standby_led", "Standby LED", SETTING_KIND_BOOL,
+                              SETTING_SCOPE_ALL, 0, 1 },
+    [SETTING_FM_MIC_ATT_NFM] = { "fm_mic_att_nfm", "Mic Atten. NFM",
+                                 SETTING_KIND_INT, SETTING_SCOPE_FM,
                                  MIC_ATT_MIN(FM_MIC_ATT_NFM_MIN), 15 },
-    [SETTING_FM_MIC_ATT_FM] = { "fm_mic_att_fm", SETTING_KIND_INT,
+    [SETTING_FM_MIC_ATT_FM] = { "fm_mic_att_fm", "Mic Atten. FM",
+                                SETTING_KIND_INT, SETTING_SCOPE_FM,
                                 MIC_ATT_MIN(FM_MIC_ATT_FM_MIN), 15 },
-    [SETTING_M17_TX_BASS] = { "m17_tx_bass", SETTING_KIND_INT, 0,
-                              2 * AUDIO_EQ_ZERO },
-    [SETTING_M17_TX_TREBLE] = { "m17_tx_treble", SETTING_KIND_INT, 0,
+    [SETTING_M17_TX_BASS] = { "m17_tx_bass", "Mic Bass M17", SETTING_KIND_INT,
+                              SETTING_SCOPE_M17, 0, 2 * AUDIO_EQ_ZERO },
+    [SETTING_M17_TX_TREBLE] = { "m17_tx_treble", "Mic Treble M17",
+                                SETTING_KIND_INT, SETTING_SCOPE_M17, 0,
                                 2 * AUDIO_EQ_ZERO },
-    [SETTING_M17_RX_LEVEL] = { "m17_rx_level", SETTING_KIND_INT, 0, 15 },
-    [SETTING_M17_RX_BASS] = { "m17_rx_bass", SETTING_KIND_INT, 0,
+    [SETTING_M17_RX_LEVEL] = { "m17_rx_level", "Speaker Level M17",
+                               SETTING_KIND_INT, SETTING_SCOPE_M17, 0, 15 },
+    [SETTING_M17_RX_BASS] = { "m17_rx_bass", "Speaker Bass M17",
+                              SETTING_KIND_INT, SETTING_SCOPE_M17, 0,
                               2 * AUDIO_EQ_ZERO },
-    [SETTING_M17_RX_TREBLE] = { "m17_rx_treble", SETTING_KIND_INT, 0,
+    [SETTING_M17_RX_TREBLE] = { "m17_rx_treble", "Speaker Treble M17",
+                                SETTING_KIND_INT, SETTING_SCOPE_M17, 0,
                                 2 * AUDIO_EQ_ZERO },
-    [SETTING_FM_COMPRESSOR] = { "fm_compressor", SETTING_KIND_BOOL, 0, 1 },
-    [SETTING_FM_COMP_POINT] = { "fm_comp_point", SETTING_KIND_INT, 0, 15 },
-    [SETTING_FM_MIC_AGC] = { "fm_mic_agc", SETTING_KIND_BOOL, 0, 1 },
-    [SETTING_FM_AGC_LEVEL] = { "fm_agc_level", SETTING_KIND_INT, 0, 7 },
+    [SETTING_FM_COMPRESSOR] = { "fm_compressor", "Compressor",
+                                SETTING_KIND_BOOL, SETTING_SCOPE_FM, 0, 1 },
+    [SETTING_FM_COMP_POINT] = { "fm_comp_point", "Comp Point", SETTING_KIND_INT,
+                                SETTING_SCOPE_FM, 0, 15 },
+    [SETTING_FM_MIC_AGC] = { "fm_mic_agc", "Mic AGC", SETTING_KIND_BOOL,
+                             SETTING_SCOPE_FM, 0, 1 },
+    [SETTING_FM_AGC_LEVEL] = { "fm_agc_level", "AGC Level", SETTING_KIND_INT,
+                               SETTING_SCOPE_FM, 0, 7 },
 #ifdef CONFIG_DTMF
     // 0 (double) is accepted on all radios, also from profiles of a host tool;
     // those with one stage store it as single
-    [SETTING_FM_PREEMPH] = { "fm_preemph", SETTING_KIND_INT, FM_PREEMPH_DOUBLE,
+    [SETTING_FM_PREEMPH] = { "fm_preemph", "Pre-emph", SETTING_KIND_INT,
+                             SETTING_SCOPE_FM, FM_PREEMPH_DOUBLE,
                              FM_PREEMPH_OFF },
 #ifndef CONFIG_NO_FM_DEEMPH_SWITCH
-    [SETTING_FM_DEEMPH] = { "fm_deemph", SETTING_KIND_BOOL, 0, 1 },
+    [SETTING_FM_DEEMPH] = { "fm_deemph", "De-emph", SETTING_KIND_BOOL,
+                            SETTING_SCOPE_FM, 0, 1 },
 #endif
 #endif
 #ifdef CONFIG_CTCSS_TAIL
-    [SETTING_CTCSS_TAIL] = { "ctcss_tail", SETTING_KIND_INT, 0,
-                             CTCSS_TAIL_240 },
+    [SETTING_CTCSS_TAIL] = { "ctcss_tail", "Tail Elim.", SETTING_KIND_INT,
+                             SETTING_SCOPE_FM, 0, CTCSS_TAIL_240 },
 #endif
 #ifdef CONFIG_M17_DC_TRIM
-    [SETTING_M17_DC] = { "m17_dc", SETTING_KIND_INT, -64, 63 },
+    [SETTING_M17_DC] = { "m17_dc", "M17 Carrier Trim", SETTING_KIND_INT,
+                         SETTING_SCOPE_M17, -64, 63 },
 #endif
 #ifdef CONFIG_REF_TRIM
-    [SETTING_REF_TRIM] = { "ref_trim", SETTING_KIND_INT, -REF_TRIM_MAX,
-                           REF_TRIM_MAX },
+    [SETTING_REF_TRIM] = { "ref_trim", "Frequency Trim", SETTING_KIND_INT,
+                           SETTING_SCOPE_ALL, -REF_TRIM_MAX, REF_TRIM_MAX },
 #endif
 #ifdef CONFIG_M17_TX_EQ
-    [SETTING_M17_TX_EQ] = { "m17_tx_eq", SETTING_KIND_BOOL, 0, 1 },
+    [SETTING_M17_TX_EQ] = { "m17_tx_eq", "M17 TX Equalizer", SETTING_KIND_BOOL,
+                            SETTING_SCOPE_M17, 0, 1 },
 #endif
 #ifdef CONFIG_CTCSS_TAIL
-    [SETTING_CTCSS_HOLD] = { "ctcss_hold", SETTING_KIND_INT, 0,
-                             CTCSS_HOLD_MAX_MS },
+    [SETTING_CTCSS_HOLD] = { "ctcss_hold", "CTCSS Hold ms", SETTING_KIND_INT,
+                             SETTING_SCOPE_FM, 0, CTCSS_HOLD_MAX_MS },
 #endif
 #ifdef CONFIG_RX_TRIM
-    [SETTING_RX_TRIM_VHF] = { "rx_trim_vhf", SETTING_KIND_INT, -RX_TRIM_MAX_HZ,
+    [SETTING_RX_TRIM_VHF] = { "rx_trim_vhf", "RX Trim VHF Hz", SETTING_KIND_INT,
+                              SETTING_SCOPE_ALL, -RX_TRIM_MAX_HZ,
                               RX_TRIM_MAX_HZ },
-    [SETTING_RX_TRIM_UHF] = { "rx_trim_uhf", SETTING_KIND_INT, -RX_TRIM_MAX_HZ,
+    [SETTING_RX_TRIM_UHF] = { "rx_trim_uhf", "RX Trim UHF Hz", SETTING_KIND_INT,
+                              SETTING_SCOPE_ALL, -RX_TRIM_MAX_HZ,
                               RX_TRIM_MAX_HZ },
 #endif
 #ifdef CONFIG_M17_CHIP_MODEM
-    [SETTING_M17_CHIP] = { "m17_chip", SETTING_KIND_BOOL, 0, 1 },
+    [SETTING_M17_CHIP] = { "m17_chip", "M17 Chip Modem", SETTING_KIND_BOOL,
+                           SETTING_SCOPE_M17, 0, 1 },
 #endif
 #ifdef CONFIG_M17_CHIP_MIC
-    [SETTING_M17_CHIP_MIC] = { "m17_chip_mic", SETTING_KIND_BOOL, 0, 1 },
+    [SETTING_M17_CHIP_MIC] = { "m17_chip_mic", "M17 Chip Mic",
+                               SETTING_KIND_BOOL, SETTING_SCOPE_M17, 0, 1 },
 #endif
 #ifdef CONFIG_M17
-    [SETTING_M17_REFL_ONCE] = { "m17_refl_once", SETTING_KIND_BOOL, 0, 1 },
+    [SETTING_M17_REFL_ONCE] = { "m17_refl_once", "Refl. Dest 1 Over",
+                                SETTING_KIND_BOOL, SETTING_SCOPE_M17, 0, 1 },
 #endif
+#ifdef CONFIG_DTMF
+    [SETTING_DTMF1] = { "dtmf1", "DTMF Mem 1", SETTING_KIND_TEXT,
+                        SETTING_SCOPE_FM, 0, DTMF_SEQ_LEN },
+    [SETTING_DTMF2] = { "dtmf2", "DTMF Mem 2", SETTING_KIND_TEXT,
+                        SETTING_SCOPE_FM, 0, DTMF_SEQ_LEN },
+    [SETTING_DTMF3] = { "dtmf3", "DTMF Mem 3", SETTING_KIND_TEXT,
+                        SETTING_SCOPE_FM, 0, DTMF_SEQ_LEN },
+    [SETTING_DTMF4] = { "dtmf4", "DTMF Mem 4", SETTING_KIND_TEXT,
+                        SETTING_SCOPE_FM, 0, DTMF_SEQ_LEN },
+#endif
+    [SETTING_BATTERY_NUM] = { "battery_num", "Battery Icon + No.",
+                              SETTING_KIND_BOOL, SETTING_SCOPE_ALL, 0, 1 },
 };
 
 /*
@@ -170,6 +223,8 @@ int settingsTable_get(size_t idx, const struct settings *s)
             return s->display_timer;
         case SETTING_BATTERY_ICON:
             return s->showBatteryIcon;
+        case SETTING_BATTERY_NUM:
+            return s->batteryPercent;
         case SETTING_TIMEZONE:
             return s->utc_timezone;
         case SETTING_GPS:
@@ -286,6 +341,9 @@ void settingsTable_set(size_t idx, struct settings *s, int v)
             break;
         case SETTING_BATTERY_ICON:
             s->showBatteryIcon = v;
+            break;
+        case SETTING_BATTERY_NUM:
+            s->batteryPercent = v;
             break;
         case SETTING_TIMEZONE:
             s->utc_timezone = v;
@@ -433,6 +491,14 @@ char *settingsTable_text(size_t idx, struct settings *s, size_t *size)
         case SETTING_LOCATOR:
             *size = sizeof(s->locator);
             return s->locator;
+#ifdef CONFIG_DTMF
+        case SETTING_DTMF1:
+        case SETTING_DTMF2:
+        case SETTING_DTMF3:
+        case SETTING_DTMF4:
+            *size = sizeof(s->dtmfMem[0]);
+            return s->dtmfMem[idx - SETTING_DTMF1];
+#endif
         default:
             return NULL;
     }
@@ -444,8 +510,10 @@ static bool validChar(size_t idx, char c)
         case SETTING_CALLSIGN:
             return (isalnum((unsigned char)c) != 0) || (c == '/') || (c == '-')
                 || (c == '.');
-        default:
+        case SETTING_LOCATOR:
             return isalnum((unsigned char)c) != 0;
+        default:
+            return dtmf_isDigit(toupper((unsigned char)c));
     }
 }
 
@@ -468,5 +536,19 @@ bool settingsTable_setText(size_t idx, struct settings *s, const char *text)
         field[i] = (idx == SETTING_LOCATOR) ? text[i] :
                                               toupper((unsigned char)text[i]);
 
+    return true;
+}
+
+bool settingsTable_describe(size_t idx, char *buf, size_t len)
+{
+    static const char *kinds[] = { "int", "bool", "text" };
+    static const char *scopes[] = { "all", "fm", "m17" };
+    const struct settingInfo *info = settingsTable_info(idx);
+
+    if (info == NULL)
+        return false;
+
+    snprintf(buf, len, "%s=%s,%s,%d,%d,%s", info->key, kinds[info->kind],
+             scopes[info->scope], info->min, info->max, info->label);
     return true;
 }

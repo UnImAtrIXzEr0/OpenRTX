@@ -1410,6 +1410,34 @@ ui_menu_hidden_none_test = executable('ui_menu_hidden_none_test',
                                         'c_args'   : linux_c_args + ui_menu_none_defs,
                                         'cpp_args' : linux_cpp_args + ui_menu_none_defs})
 
+# Table of the settings, with the functions of the MD-UV3x0 and of the MD-3x0
+settings_table_src = ['openrtx/src/core/settings_table.c', 'openrtx/src/core/dtmf.c',
+                      'tests/unit/settings_table.cpp']
+settings_table_defs = ['-DCONFIG_DTMF', '-DCONFIG_CTCSS_TAIL',
+                       '-DCONFIG_FM_PREEMPH_ONE_STAGE',
+                       '-DCONFIG_REF_TRIM', '-DREF_TRIM_MAX=383',
+                       '-DCONFIG_M17_CHIP_MODEM', '-DCONFIG_M17_CHIP_MIC',
+                       '-DM17_CHIP_MIC_LEVEL_DB=32']
+settings_table_uv3x0_defs = settings_table_defs + [
+                       '-DCONFIG_M17_TX_EQ', '-DM17_TX_EQ_DEFAULT=1',
+                       '-DCONFIG_M17_DC_TRIM', '-DM17_DC_TRIM_DEFAULT=0',
+                       '-DCONFIG_RX_TRIM',
+                       '-DFM_MIC_ATT_NFM_MIN=(-5)', '-DFM_MIC_ATT_FM_MIN=(-3)']
+settings_table_md3x0_defs = settings_table_defs + [
+                       '-DTEST_MD3X0', '-DCONFIG_DTMF_SETTINGS_LAST',
+                       '-DCONFIG_NO_FM_DEEMPH_SWITCH', '-DCONFIG_NO_FM_MIC_AGC',
+                       '-DFM_MIC_ATT_NFM_MIN=3']
+settings_table_uv3x0_test = executable('settings_table_uv3x0_test',
+                                       sources : settings_table_src,
+                                       kwargs  : unit_test_opts + {
+                                         'c_args'   : linux_c_args + settings_table_uv3x0_defs,
+                                         'cpp_args' : linux_cpp_args + settings_table_uv3x0_defs})
+settings_table_md3x0_test = executable('settings_table_md3x0_test',
+                                       sources : settings_table_src,
+                                       kwargs  : unit_test_opts + {
+                                         'c_args'   : linux_c_args + settings_table_md3x0_defs,
+                                         'cpp_args' : linux_cpp_args + settings_table_md3x0_defs})
+
 # With the lowest mic attenuation of the MD-3x0
 ui_mic_gain_max_defs = ['-DCONFIG_DTMF', '-DFM_MIC_ATT_NFM_MIN=3',
                         '-DFM_MIC_ATT_NFM_DEFAULT=4', '-DFM_MIC_ATT_FM_DEFAULT=3']
@@ -1746,6 +1774,8 @@ test('Band Plan Repeater Shift Test', bandplan_test)
 test('Position Locator and Distance Test', position_test)
 test('M17 GNSS Meta Data Test', m17_gnss_test)
 test('DTMF Test', dtmf_test)
+test('Settings Table Test, MD-UV3x0', settings_table_uv3x0_test)
+test('Settings Table Test, MD-3x0', settings_table_md3x0_test)
 test('Device Memory Power Loss Test', devmem_test)
 test('M17 Last Heard Log Test', lastheard_test)
 test('UI Last Heard Test', ui_last_heard_test)
