@@ -116,6 +116,7 @@ target_sources(app
     openrtx/src/core/messages.c
     openrtx/src/core/data_slicer.c
     openrtx/src/core/settings.c
+    openrtx/src/core/settings_table.c
     openrtx/src/core/vfo.c
     openrtx/src/core/bandplan.c
     openrtx/src/core/position.c
