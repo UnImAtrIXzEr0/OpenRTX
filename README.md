@@ -227,7 +227,7 @@ Fixes for bugs that only existed in test builds of this fork are not listed.
   Keep one row per feature, and always name the build and date of a test.
 -->
 
-**Status as of 1.0.0-beta.6 (30 Dec 2026).** Beta.6 changed menus, messages, Last Heard, the start on the
+**Status as of 1.0.0-beta.6 (31 Dec 2026).** Beta.6 changed menus, messages, Last Heard, the start on the
 last channel and the FM transmit audio of the DM-1701. Deleting messages, saved channels in *All
 channels* and Last Heard were tested with the test builds of 29 and 30 Dec, the DM-1701 by ear on one
 radio. The [release notes](https://github.com/UnImAtrIXzEr0/openrtx-releases/releases/tag/v1.0.0-beta.6)
@@ -296,8 +296,8 @@ tinySA Ultra and a multimeter.
 | Mic gain NFM / FM. The menu shows it relative to the default, -6 to +6 dB (on the MD-3x0 up to +1 for NFM and +3 for FM). 0 dB is -1 / -3 dB of the driver on the MD-UV3x0 and, not measured there yet, the DM-1701, -4 / -3 on the MD-3x0; it was -9 / -6 everywhere up to 1.0.0-beta.4, stored values are kept | ✅ / ⚠️ | Values of the driver, as over USB. test61, 20 Dec, speech sample at 6-7 cm, peak (p99.9) deviation: NFM -9 dB 1.36 kHz, -3 dB 2.70 kHz (limiter at 2.5 kHz reached); FM 25 kHz -6 dB 1.63 kHz, 0 dB 3.48 kHz. 27 Dec, compressor off: NFM -4 dB 2.65 kHz. 28 Dec, normal speech with the limiter, highest peak: FM 25 kHz -6 dB 1.87 kHz, -3 dB 3.70 kHz, 0 dB 4.10 kHz. All on an RT3S. MD-380, 28 Dec, with its limiter: NFM -4 dB 2.27 kHz with normal and 2.31 kHz with loud speech, FM 25 kHz -3 dB 4.42 kHz with normal speech |
 | FM deviation limiter: MD-UV3x0 (since 1.0.0-beta.5), MD-3x0 and, since 1.0.0-beta.6, DM-1701 (values of the MD-UV3x0, not measured) | ✅ | RT3S, 28 Dec, loud speech with the highest gain, highest peak on 12.5 kHz channels 9.95 kHz without and 2.07 kHz with it. 25 kHz channels: 4.56 kHz with it |
 | 200 ms TX pre-roll + mic band-pass (TX start) | ✅ | IQ test39/40, 16 Dec |
-| FM deviation at the limit, with and without CTCSS (1.0.0-beta.6; DM-1701 with the values of the MD-UV3x0, not measured) | ✅ | 31 Dec, two tones at full scale, highest peak without / with CTCSS. RT3S 2.49 / 2.49 kHz (12.5 kHz) and 4.97 / 4.98 kHz (25 kHz), before 2.40 / 2.78 and 4.97 / 5.66. MD-380 2.44 / 2.47 and 4.96 / 4.99 kHz. Register values set by hand on the test bench |
-| Carrier steady from the start of a transmission, MD-UV3x0 (1.0.0-beta.6) | 🔧 | Before, one RT3S, 31 Dec: about 150 Hz high at 435 MHz and 30 Hz at 145 MHz at the start, settled after 3 s |
+| FM deviation at the limit, with and without CTCSS (1.0.0-beta.6; DM-1701 with the values of the MD-UV3x0, not measured) | ✅ | 31 Dec, two tones at full scale, highest peak without / with CTCSS. RT3S 2.49 / 2.49 kHz (12.5 kHz) and 4.97 / 4.98 kHz (25 kHz), before 2.40 / 2.78 and 4.97 / 5.66. MD-380 2.44 / 2.47 and 4.96 / 4.99 kHz. Confirmed with the final values: at most 2.48 / 5.00 kHz (RT3S, 3759aec) and 2.48 / 4.97 kHz (MD-380, ecd1019) |
+| Carrier steady from the start of a transmission, MD-UV3x0 (1.0.0-beta.6) | ✅ | 3759aec, 31 Dec, one RT3S: drift about 25 Hz at 435 MHz and 10 Hz at 145 MHz. Before, 31 Dec: about 150 Hz high at 435 MHz and 30 Hz at 145 MHz at the start, settled after 3 s |
 | CTCSS | ✅ | IQ test34, 15 Dec: 67.0 Hz, 363 Hz deviation, clean |
 | DTMF send (A-D on keys, stored sequences) | ✅ | IQ test34, 15 Dec: tone frequencies exact. DTMF receive display: not verified |
 | Pre-/de-emphasis setting (double / single / off), default **single** | ✅ / 🔧 | Measurement (test34) recommends single. New default since test67 (stored values are kept): built. Since 1.0.0-beta.6 the MD-UV3x0 and the DM-1701 only have on and off, a stored double counts as on |
@@ -343,11 +343,11 @@ One UHF MD-380 without hardware modification, 24 and 25 Dec, at 435 MHz unless n
 | M17 transmit through the HR_C5000's own modem and codec | ✅ | Symbol EVM 6.1-6.2 %; 30 s without bit errors in 146 757 bits; voice received by the RT3S five times |
 | M17 receive, speech on the speaker with the volume knob | ✅ | Voice from the RT3S five times (8b2f756). Level lowered afterwards, clean by ear (c15c604) |
 | M17 SMS in both directions | ✅ | With the RT3S (8b2f756) |
-| TX power 0.1 / 0.2 / 0.5 / 1 / 2.5 / 5 W | ✅ / 🔧 | 1 / 2.5 / 5 W give 0.99 / 2.26 / 4.58 W (f7e53da). Steps below 1 W measured and set at 431, 435 and 439 MHz. Harmonics at 0.1 W not measured |
+| TX power 0.1 / 0.2 / 0.5 / 1 / 2.5 / 5 W | ✅ / 🔧 | 1 / 2.5 / 5 W give 1.00 / 2.35 / 4.83 W (ecd1019, 31 Dec). Steps below 1 W measured and set at 431, 435 and 439 MHz. Harmonics at 0.1 W not measured |
 | FM deviation including CTCSS | ✅ | 2.45 / 4.58 kHz at 12.5 / 25 kHz (d117b70) |
 | CTCSS receive, DTMF receive, tail elimination | ✅ | Opens with 88.5 Hz only, digits 0-9 shown, tail elimination at 180° (4d10f25) |
 | Signal meter in dBm | ✅ | Within 2 dB from 400.5 to 479.5 MHz against the B210 |
-| Clean start and end of a transmission, same carrier with and without CTCSS (1.0.0-beta.6) | 🔧 | Before, 31 Dec: more than 100 kHz off the channel in the first millisecond, within 0.5 kHz after 7 ms; carrier 125 Hz low with a tone at 435 MHz |
+| Clean start and end of a transmission, same carrier with and without CTCSS (1.0.0-beta.6) | ✅ | ecd1019, 31 Dec, 430 to 440 MHz, repeater shift 0 and ±7.6 MHz: at most 0.3 kHz off the channel while the power rises, below 0.2 kHz after 1 ms, before more than 100 kHz. Carrier 4 to 7 Hz higher with a tone, before 125 Hz lower |
 | Frequency trim (`ref_trim`) | ✅ | 13.8 Hz per step at 435 MHz, linear (b48ce4f) |
 | OpenRTX codeplug (RTXC) and device settings over USB with qRTX | ✅ | Settings read, a channel written with qRTX on Linux and seen on the radio (`33d745a`, 25 Dec) |
 | Memory use | ✅ | No restart in the tests, free memory stable over two rounds (8b2f756) |
@@ -722,7 +722,7 @@ Fehler, die es nur in Test-Builds dieses Forks gab, sind nicht aufgeführt.
 
 ## Teststand
 
-**Stand 1.0.0-beta.6 (30.12.2026).** Beta 6 änderte Menüs, Nachrichten, Last Heard, den Start auf dem
+**Stand 1.0.0-beta.6 (31.12.2026).** Beta 6 änderte Menüs, Nachrichten, Last Heard, den Start auf dem
 letzten Kanal und das FM-Sendeaudio des DM-1701. Nachrichten löschen, gespeicherte Kanäle in *All
 channels* und Last Heard wurden mit den Test-Builds vom 29. und 30.12. getestet, der DM-1701 nach Gehör
 an einem Gerät. Den Rest nennen die

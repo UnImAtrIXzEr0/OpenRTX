@@ -611,7 +611,7 @@ void radio_enableTx()
     SKY73210_setFrequency(&pll, pllFreq, 5);
 
     // The supply of the TX stages also switches the VCO output from the mixer
-    // to the driver, which pulls the VCO: do it before the PLL locks, with the
+    // to the driver, which can pull the VCO: do it before the PLL locks, with the
     // PA kept off by its power control.
     gpio_setPin(TX_STG_EN);
 
