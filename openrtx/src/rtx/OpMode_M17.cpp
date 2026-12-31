@@ -466,8 +466,12 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
             // A new LSF ends the stream received so far (M17 spec, stream
             // mode), as when a station follows another one without its EOT
             // frame being received: the data of the previous one must not
-            // be kept, such as its extended callsign.
-            if ((type == FrameType::LINK_SETUP) && rxFrameSeen) {
+            // be kept, such as its extended callsign. The LSF can be lost as
+            // well: the source is then known once the LICH told it.
+            const bool newStream = rxNewStream(type);
+            if (newStream)
+                decoder.clearLsf();
+            if (newStream || ((type == FrameType::LINK_SETUP) && rxFrameSeen)) {
                 codec_stop(rxAudioPath);
                 audioPath_release(rxAudioPath);
                 rxClearTransmission(status);
@@ -584,8 +588,8 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
                 // Open audio path only for stream frames of a voice stream
                 // (M17 spec: Data, Voice+Data and encrypted streams are not
-                // played as plain 3200 bit/s voice) with matching CAN/callsign, and only on
-                // one whose payload was decoded: a
+                // played as plain 3200 bit/s voice) with matching
+                // CAN/callsign, and only on one whose payload was decoded: a
                 // rejected frame repeats the previous one, and before the
                 // first accepted frame there is none to repeat.
                 uint8_t pthSts = audioPath_getStatus(rxAudioPath);
@@ -756,6 +760,26 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
             audioPath_release(rxAudioPath);
         }
     }
+}
+
+bool OpMode_M17::rxNewStream(const FrameType type)
+{
+    if ((streamEnded == false) || (type != FrameType::STREAM)
+        || (decoder.streamFrameValid() == false)) {
+        nextFrameNum = -1;
+        return false;
+    }
+
+    StreamFrame sf = decoder.getStreamFrame();
+    if (sf.isLastFrame()) {
+        nextFrameNum = -1;
+        return false;
+    }
+
+    const int32_t num = sf.getFrameNumber();
+    const bool continued = (num == nextFrameNum);
+    nextFrameNum = num + 1;
+    return continued;
 }
 
 void OpMode_M17::rxClearTransmission(rtxStatus_t *const status)

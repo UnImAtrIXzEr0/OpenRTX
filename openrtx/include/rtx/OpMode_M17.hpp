@@ -123,6 +123,17 @@ private:
     void rxState(rtxStatus_t *const status);
 
     /**
+     * Check if a stream frame just decoded belongs to another transmission,
+     * whose LSF was lost and which follows a stream that has ended: two
+     * accepted frames in sequence after the last frame. One alone could be
+     * noise.
+     *
+     * @param type: type of the frame.
+     * @return true once, when another stream is recognized.
+     */
+    bool rxNewStream(const M17::FrameType type);
+
+    /**
      * Forget the data of the transmission received last: called when the
      * lock is lost and when a new LSF starts another transmission.
      *
@@ -204,6 +215,7 @@ private:
     bool pktShownOld = false;        ///< It is from before the current lock
     long long pktShownTick = 0;      ///< End of that packet
     bool streamEnded;                ///< Last stream frame received
+    int32_t nextFrameNum = -1;       ///< Continues a stream after the ended one
     M17::FrameType lastRxType;       ///< Last frame type in this lock
     M17::VoiceConcealment rxConceal; ///< Lost voice frame handling
     bool invertTxPhase;              ///< TX signal phase inversion setting.

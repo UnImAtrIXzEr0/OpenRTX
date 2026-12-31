@@ -299,6 +299,61 @@ TEST_CASE("Encrypted M17 voice is shown but not played", "[m17][opmode]")
     remove("/tmp/baseband.raw");
 }
 
+// Neither the EOT frame of the first station nor the LSF of the second one is
+// received: only the frame numbers and the LICH tell them apart.
+TEST_CASE("M17 station following another one is heard without its LSF",
+          "[m17][opmode]")
+{
+    for (uint8_t encType : { ENCRYPTION_NONE, ENCRYPTION_AES }) {
+        auto frames = voiceFrames(15, true, encType);
+        frames.pop_back();
+        const auto second = voiceFrames(40, true, ENCRYPTION_NONE, "TE7T");
+        frames.insert(frames.end(), second.begin() + 1, second.end());
+
+        std::vector<int16_t> samples(24000 / 4, 0);
+        const auto voice = rrcBaseband(m17Symbols(frames));
+        samples.insert(samples.end(), voice.begin(), voice.end());
+        samples.resize(samples.size() + (3 * 24000), 0);
+
+        FILE *fp = fopen("/tmp/baseband.raw", "wb");
+        REQUIRE(fp != nullptr);
+        REQUIRE(fwrite(samples.data(), sizeof(int16_t), samples.size(), fp)
+                == samples.size());
+        fclose(fp);
+
+        OpMode_M17 mode;
+        rtxStatus_t status = {};
+        status.opMode = OPMODE_M17;
+        strcpy(status.source_address, "TE5T");
+        mode.enable();
+
+        long long first = 0, last = 0;
+        std::string src, text;
+        const long long start = getTick();
+        while ((getTick() - start) < 2800) {
+            mode.update(&status, false);
+            if (status.lsfOk) {
+                src = status.M17_src;
+                text = status.M17_meta_text;
+                if (codec_running() && (src == "TE7T")) {
+                    last = getTick();
+                    if (first == 0)
+                        first = last;
+                }
+            }
+        }
+        mode.disable();
+
+        INFO("Encryption type of the first station " << (int)encType);
+        CHECK(src == "TE7T");
+        CHECK(text == "");
+        // 1.6 s, less the 240 ms the LICH takes
+        CHECK((last - first) >= 1200);
+    }
+
+    remove("/tmp/baseband.raw");
+}
+
 // The UI looks at the status every 100 ms, a message of one packet frame is
 // over in less.
 TEST_CASE("Sender of a short M17 SMS stays in the status", "[m17][opmode]")

@@ -129,9 +129,11 @@ static LinkSetupFrame linkSetup(const uint8_t dataMode, const uint8_t dataType)
 
 std::vector<frame_t> M17Signal::voiceFrames(const size_t numFrames,
                                             const bool eot,
-                                            const uint8_t encType)
+                                            const uint8_t encType,
+                                            const char *src)
 {
     LinkSetupFrame lsf = linkSetup(DATAMODE_STREAM, DATATYPE_VOICE);
+    lsf.setSource(Callsign(src));
     if (encType != ENCRYPTION_NONE) {
         streamType_t type = lsf.getType();
         type.fields.encType = encType;

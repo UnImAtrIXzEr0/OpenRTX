@@ -56,6 +56,15 @@ public:
     void reset();
 
     /**
+     * Forget the latest Link Setup Frame, when it belongs to a transmission
+     * that has ended. LICH segments received since are kept.
+     */
+    void clearLsf()
+    {
+        lsf.clear();
+    }
+
+    /**
      * Decode an M17 frame from its soft bits, one per coded bit, identifying
      * its type from the sync word in the first 16 bits: 0x0000 is a confident
      * 0, 0xFFFF a confident 1 (see Demodulator::getSoftFrame()).
