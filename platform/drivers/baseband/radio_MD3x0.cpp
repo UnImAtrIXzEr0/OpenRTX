@@ -38,6 +38,7 @@ static bool    isVhfBand = false;               // True if rtx stage is for VHF 
 static uint8_t vtune_rx  = 0;                   // Tuning voltage for RX input filter
 static uint8_t txpwr_lo  = 0;                   // APC voltage for TX output power control, low power
 static uint8_t txpwr_hi  = 0;                   // APC voltage for TX output power control, high power
+static uint16_t txDacVal = 0;                   // APC voltage of the current transmission
 
 static enum opstatus radioStatus;               // Current operating status
 static bool    lineTone  = false;               // Tones to the line input of the HR_C5000 on
@@ -73,26 +74,30 @@ static const float rssi_offset_vhf = 3277.618f;
  * Set the control voltage of the 16.8MHz reference oscillator, with the
  * scaling of the TYT firmware.
  *
- * The CTCSS output acts on this oscillator. Its DC level, half the supply as
- * long as a tone is generated and zero otherwise, pulls the carrier down by
- * 0.29ppm: 119 to 128Hz at 435MHz on a UHF MD-380, from the start of the
- * transmission on, whatever the tone and its level. Make up for it while the
- * tone is on, one step being about 0.03ppm.
+ * The amplifier in front of the oscillator (gain 2 for the bias) also takes the
+ * CTCSS output, through 560k against 100k of feedback. That output floats
+ * without a tone and sits at half the supply with one, which adds 100/560 of
+ * the difference between the bias and half the supply. Move the bias so that
+ * the sum, and with it the carrier, stays the same.
  *
  * @param ctcss: true if a CTCSS tone is going to be transmitted.
  */
-static constexpr int32_t CTCSS_BIAS = 9;
-
 static void setReference(const bool ctcss)
 {
     int32_t bias = (calData.freqAdjustMid * 4) + 0x600;
-    if(ctcss) bias += CTCSS_BIAS;
     #ifdef CONFIG_REF_TRIM
     bias += state.settings.refTrim;
     #endif
     #ifdef CONFIG_C5000_PROBE
     bias += c5000Probe_refOffset();
     #endif
+
+    // b' = b + (mid - b) * k / (2 + k), with k = 100/560
+    if(ctcss)
+    {
+        const float diff = static_cast< float >(2048 - bias);
+        bias += static_cast< int32_t >(lroundf(diff * 0.082f));
+    }
 
     DAC->DHR12R2 = std::max< int32_t >(0, std::min< int32_t >(bias, 4095));
 }
@@ -107,9 +112,17 @@ static void setReference(const bool ctcss)
  *     5      2.7kHz    4.9kHz
  *     4      2.1kHz    4.0kHz
  *
- * Four keeps both bandwidths within 2.5kHz and 5kHz with a CTCSS tone.
+ * These are for the vendor's modulation factors (register 0x35) of 0x1E and
+ * 0x3C. The factor acts behind the limiter, neither on the distortion nor on
+ * the CTCSS tone, 72Hz per step at 12.5kHz and 68Hz at 25kHz: it sets the
+ * highest peak just below 2.5kHz and 5kHz, with and without a tone.
  */
-static constexpr uint8_t FM_LIMIT = 0x04;
+static constexpr uint8_t FM_LIMIT          = 0x04;
+static constexpr uint8_t MOD_FACTOR_12P5   = 0x21;
+static constexpr uint8_t MOD_FACTOR_12P5_T = 0x1D;  // With a CTCSS tone
+static constexpr uint8_t MOD_FACTOR_25     = 0x48;
+static constexpr uint8_t MOD_FACTOR_25_T   = 0x3F;  // With a CTCSS tone
+static constexpr uint8_t MOD_FACTOR_M17    = 0x3C;
 
 /**
  * Set the FM modulation factor together with the limiter.
@@ -156,6 +169,36 @@ static uint16_t apcValue(const uint32_t mW)
     return static_cast< uint8_t >(apc) * 0xFF;
 }
 
+/**
+ * Move the set point of the transmit power control within 2ms.
+ *
+ * @param from: left aligned DAC value to start from.
+ * @param to: left aligned DAC value to end with.
+ */
+static void rampPower(const int32_t from, const int32_t to)
+{
+    static constexpr int32_t STEPS = 20;
+
+    for(int32_t i = 1; i <= STEPS; i++)
+    {
+        DAC->DHR12L1 = from + (((to - from) * i) / STEPS);
+        delayUs(100);
+    }
+}
+
+/**
+ * @return FM modulation factor for voice, see FM_LIMIT.
+ */
+static uint8_t voiceModFactor(const enum bandwidth bw)
+{
+    const bool tone = (config->txToneEn == 1);
+
+    if(bw == BW_12_5)
+        return tone ? MOD_FACTOR_12P5_T : MOD_FACTOR_12P5;
+
+    return tone ? MOD_FACTOR_25_T : MOD_FACTOR_25;
+}
+
 void _setBandwidth(const enum bandwidth bw)
 {
     switch(bw)
@@ -164,14 +207,17 @@ void _setBandwidth(const enum bandwidth bw)
             #ifndef MDx_ENABLE_SWD
             gpio_clearPin(WN_SW);
             #endif
-            setModFactor(0x1E);
+            setModFactor(voiceModFactor(BW_12_5));
             break;
 
         case BW_25:
             #ifndef MDx_ENABLE_SWD
             gpio_setPin(WN_SW);
             #endif
-            setModFactor(0x3C);
+            if(config->opMode != OPMODE_FM)
+                setModFactor(MOD_FACTOR_M17);
+            else
+                setModFactor(voiceModFactor(BW_25));
             break;
 
         default:
@@ -438,7 +484,7 @@ static int8_t fmMicGain()
 static TxAudioSource setupTxAudio()
 {
     const bool narrow = (config->bandwidth == BW_12_5);
-    const uint8_t micFactor = narrow ? 0x1E : 0x3C;
+    const uint8_t micFactor = voiceModFactor(narrow ? BW_12_5 : BW_25);
     uint8_t factor = narrow ? 0x0F : 0x1E;
     float   tone1  = 0.0f;
     float   tone2  = 0.0f;
@@ -530,7 +576,8 @@ void radio_enableTx()
     #endif
 
     setReference(config->txToneEn == 1);
-    gpio_clearPin(TX_STG_EN);   // PA off while the PLL moves, also on a retune
+    DAC->DHR12L1 = 0;           // No output until the PLL has locked
+    gpio_clearPin(TX_STG_EN);   // Disable TX PA, also on a retune
     gpio_clearPin(RX_STG_EN);   // Disable RX LNA
     fmTones_stop();
 
@@ -541,6 +588,11 @@ void radio_enableTx()
     float pllFreq = static_cast< float >(config->txFrequency);
     if(isVhfBand) pllFreq *= 2.0f;
     SKY73210_setFrequency(&pll, pllFreq, 5);
+
+    // The supply of the TX stages also switches the VCO output from the mixer
+    // to the driver, which pulls the VCO: do it before the PLL locks, with the
+    // PA kept off by its power control.
+    gpio_setPin(TX_STG_EN);
 
     uint16_t dacVal = apcValue(config->txPower);
 
@@ -556,8 +608,6 @@ void radio_enableTx()
         dacVal = std::min(static_cast< uint16_t >(testDac << 4), maxDac);
     }
     #endif
-
-    DAC->DHR12L1 = dacVal;
 
     switch(config->opMode)
     {
@@ -597,15 +647,13 @@ void radio_enableTx()
             break;
     }
 
-    //
-    // Let the PLL lock on the TX frequency before turning the PA on. Before,
-    // the first milliseconds of each transmission went out at full power up to
-    // 35kHz off the channel, within 0.5kHz only after 6 to 8ms (IQ captures of
-    // a UHF MD-380 at 435MHz, FM and M17).
-    //
+    // Let the PLL lock, then raise the output power within 2ms. Before, the
+    // first milliseconds of each transmission went out at full power more than
+    // 100kHz off the channel (IQ captures of a UHF MD-380 at 435MHz).
     sleepFor(0, 12);
 
-    gpio_setPin(TX_STG_EN);     // Enable TX PA
+    rampPower(0, dacVal);
+    txDacVal = dacVal;
 
     if(config->txToneEn == 1)
     {
@@ -630,6 +678,7 @@ void radio_disableRtx()
 {
     if(radioStatus == TX)
     {
+        rampPower(txDacVal, 0); // Before the modulation and the supply stop
         C5000.stopAnalogTx();   // Stop HR_C5000 tx
         toneGen_toneOff();      // Stop CTCSS tone
 
