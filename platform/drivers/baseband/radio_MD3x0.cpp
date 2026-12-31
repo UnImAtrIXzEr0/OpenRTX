@@ -5,6 +5,7 @@
  */
 
 #include "drivers/tones/toneGenerator_MDx.h"
+#include "interfaces/delays.h"
 #include "interfaces/nvmem.h"
 #include "interfaces/radio.h"
 #include "peripherals/gpio.h"
@@ -518,6 +519,7 @@ void radio_enableTx()
     #endif
 
     setReference();
+    gpio_clearPin(TX_STG_EN);   // PA off while the PLL moves, also on a retune
     gpio_clearPin(RX_STG_EN);   // Disable RX LNA
     fmTones_stop();
 
@@ -583,6 +585,14 @@ void radio_enableTx()
         default:
             break;
     }
+
+    //
+    // Let the PLL lock on the TX frequency before turning the PA on. Before,
+    // the first milliseconds of each transmission went out at full power up to
+    // 35kHz off the channel, within 0.5kHz only after 6 to 8ms (IQ captures of
+    // a UHF MD-380 at 435MHz, FM and M17).
+    //
+    sleepFor(0, 12);
 
     gpio_setPin(TX_STG_EN);     // Enable TX PA
 
