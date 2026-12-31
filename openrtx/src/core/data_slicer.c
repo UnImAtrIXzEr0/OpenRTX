@@ -129,8 +129,6 @@ int slicedStorage_nvmLoad(const struct slicedStorage *st, const uint32_t dev,
         ret = dataSlicer_putSlice(&st->slicer, data, tmp, i);
         if (ret < 0)
             return ret;
-
-        st->crc_cache[i] = dataSlicer_sliceChecksum(tmp);
     }
 
     return 0;
@@ -146,10 +144,14 @@ int slicedStorage_nvmStore(const struct slicedStorage *st, const uint32_t dev,
 
     for (size_t i = 0; i < dataSlicer_numSlices(&st->slicer); i++) {
         uint8_t tmp[MAX_SLICE_SIZE];
+        uint8_t stored[MAX_SLICE_SIZE] = { 0 };
 
         dataSlicer_getSlice(&st->slicer, data, tmp, i);
 
-        if (!fullWrite && (st->crc_cache[i] == dataSlicer_sliceChecksum(tmp)))
+        // Skip what is stored already. A slice that cannot be read is written.
+        if (!fullWrite
+            && (nvm_read(dev, part, (i * writeSize), stored, writeSize) >= 0)
+            && (memcmp(stored, tmp, writeSize) == 0))
             continue;
 
         int ret = nvm_write(dev, part, (i * writeSize), tmp, writeSize);

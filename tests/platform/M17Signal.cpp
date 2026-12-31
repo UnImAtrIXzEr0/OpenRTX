@@ -128,9 +128,19 @@ static LinkSetupFrame linkSetup(const uint8_t dataMode, const uint8_t dataType)
 }
 
 std::vector<frame_t> M17Signal::voiceFrames(const size_t numFrames,
-                                            const bool eot)
+                                            const bool eot,
+                                            const uint8_t encType,
+                                            const char *src)
 {
     LinkSetupFrame lsf = linkSetup(DATAMODE_STREAM, DATATYPE_VOICE);
+    lsf.setSource(Callsign(src));
+    if (encType != ENCRYPTION_NONE) {
+        streamType_t type = lsf.getType();
+        type.fields.encType = encType;
+        lsf.setType(type);
+        memset(lsf.metadata().raw_data, 'x', sizeof(meta_t));
+    }
+
     FrameEncoder encoder;
     std::vector<frame_t> frames(1);
     encoder.encodeLsf(lsf, frames.back());
@@ -153,7 +163,7 @@ std::vector<frame_t> M17Signal::voiceFrames(const size_t numFrames,
 }
 
 std::vector<frame_t> M17Signal::smsFrames(const size_t numFrames,
-                                          const char fill)
+                                          const char fill, const char *dst)
 {
     const size_t dataSize = PacketFrame::DATA_SIZE;
     std::vector<uint8_t> packet(1, 0x05);
@@ -165,6 +175,7 @@ std::vector<frame_t> M17Signal::smsFrames(const size_t numFrames,
     packet.push_back(crc & 0xFF);
 
     LinkSetupFrame lsf = linkSetup(DATAMODE_PACKET, DATATYPE_DATA);
+    lsf.setDestination(Callsign(dst));
     FrameEncoder encoder;
     std::vector<frame_t> frames(1);
     encoder.encodeLsf(lsf, frames.back());

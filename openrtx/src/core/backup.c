@@ -8,6 +8,7 @@
 #include "core/xmodem.h"
 #include "core/nvmem_device.h"
 #include "core/nvmem_access.h"
+#include "core/settings_table.h"
 #include "core/state.h"
 #include "core/audio_codec.h"
 #include "core/memory_profiling.h"
@@ -462,9 +463,11 @@ void eflash_restore()
  *       test signal and limited transmissions (core/usb_test.h)
  *  SMS  "ORTX-SMS ..." sends an M17 SMS on the current channel and reads
  *       the inbox (core/usb_sms.h)
+ *  SMSDEL "ORTX-SMS delete <seq>" removes a message from the inbox
  *  HEARD the M17 Last Heard log is kept in the flash at CONFIG_LASTHEARD_ADDR
  *       (core/lastheard.h), readable with RANGE
  *  DEF  "ORTX-DEFAULTS" reports the default values of the settings
+ *  TABLE "ORTX-SETTINGS" describes the settings
  */
 #if defined(PLATFORM_MDUV3x0) || defined(PLATFORM_MD3x0) || defined(PLATFORM_DM1701)
 #define USB_CAP_RTXC " RTXC"
@@ -491,7 +494,7 @@ void eflash_restore()
 #endif
 
 #if defined(CONFIG_USB_SMS)
-#define USB_CAP_SMS " SMS"
+#define USB_CAP_SMS " SMS SMSDEL"
 #else
 #define USB_CAP_SMS ""
 #endif
@@ -505,11 +508,11 @@ void eflash_restore()
 #if SECREG_NUM > 0
 #define USB_CAPABILITIES " FULL WL" USB_CAP_RTXC USB_CAP_FW " SET RANGE" \
                          USB_CAP_BOOT " BATT STAT" USB_CAP_HEARD USB_CAP_TEST \
-                         USB_CAP_SMS " DEF"
+                         USB_CAP_SMS " DEF TABLE"
 #else
 #define USB_CAPABILITIES "" USB_CAP_RTXC USB_CAP_FW " SET RANGE" USB_CAP_BOOT \
                          " BATT STAT" USB_CAP_HEARD USB_CAP_TEST \
-                         USB_CAP_SMS " DEF"
+                         USB_CAP_SMS " DEF TABLE"
 #endif
 
 #define USB_ID_STRING "OpenRTX " USB_PLATFORM_NAME " " USB_VERSION " ORTXSEG1" \
@@ -539,290 +542,10 @@ static bool radioTransmitting()
 }
 
 /*
- * Radio settings over USB ("ORTX-GET", "ORTX-SET key=value"). Each setting
- * has a stable text key, so host tools do not depend on the binary layout of
- * struct settings. Values are integers, except callsign, locator and
- * meta_text. meta_text is the M17 meta text of the current channel and of the
- * VFO, as edited in Settings > M17 > Meta Text (printable ASCII, up to 52
- * characters).
+ * Radio settings over USB, see core/settings_table.h. meta_text is the M17 meta
+ * text of the current channel and of the VFO, as edited in Settings > M17 >
+ * Meta Text (printable ASCII, up to 52 characters).
  */
-enum usbSettingKind
-{
-    US_INT,
-    US_TEXT
-};
-
-struct usbSetting
-{
-    const char         *key;
-    enum usbSettingKind kind;
-    int                 min;
-    int                 max;
-};
-
-// Attenuations the radio cannot use are accepted from 0 dB on, as from older
-// host tools: it uses its lowest one instead
-#define USB_FM_MIC_ATT_MIN(min) (((min) < 0) ? (min) : 0)
-
-static const struct usbSetting usbSettings[] =
-{
-    { "callsign",      US_TEXT, 0,   9  },
-    { "locator",       US_TEXT, 0,   POSITION_LOCATOR_LEN },
-    { "brightness",    US_INT,  5,   100 },
-    { "standby",       US_INT,  0,   100 },
-    { "contrast",      US_INT,  0,   255 },
-    { "timer",         US_INT,  0,   15  },
-    { "battery_icon",  US_INT,  0,   1   },
-    { "timezone",      US_INT,  -24, 28  },
-    { "gps",           US_INT,  0,   1   },
-    { "gps_time",      US_INT,  0,   1   },
-    { "voice",         US_INT,  0,   vpHigh },
-    { "phonetic",      US_INT,  0,   1   },
-    { "macro_latch",   US_INT,  0,   1   },
-    { "auto_shift",    US_INT,  0,   3   },
-    { "step",          US_INT,  0,   10  },
-    { "tx_timeout",    US_INT,  0,   7   },
-    { "m17_can_rx",    US_INT,  0,   1   },
-    { "m17_mic_db",    US_INT,  0,   CODEC_MIC_GAIN_MAX_DB },
-    { "m17_mic_filter",US_INT,  0,   1   },
-    { "m17_send_loc",  US_INT,  0,   1   },
-    { "meta_text",     US_TEXT, 0,   52  },
-    { "standby_led",   US_INT,  0,   1   },
-    { "fm_mic_att_nfm",US_INT,  USB_FM_MIC_ATT_MIN(FM_MIC_ATT_NFM_MIN), 15 },
-    { "fm_mic_att_fm", US_INT,  USB_FM_MIC_ATT_MIN(FM_MIC_ATT_FM_MIN),  15 },
-    { "m17_tx_bass",   US_INT,  0,   2 * AUDIO_EQ_ZERO },
-    { "m17_tx_treble", US_INT,  0,   2 * AUDIO_EQ_ZERO },
-    { "m17_rx_level",  US_INT,  0,   15  },
-    { "m17_rx_bass",   US_INT,  0,   2 * AUDIO_EQ_ZERO },
-    { "m17_rx_treble", US_INT,  0,   2 * AUDIO_EQ_ZERO },
-    { "fm_compressor", US_INT,  0,   1   },
-    { "fm_comp_point", US_INT,  0,   15  },
-    { "fm_mic_agc",    US_INT,  0,   1   },
-    { "fm_agc_level",  US_INT,  0,   7   },
-// The entries below have fixed indices, used in the functions that follow:
-// those a radio does not have leave a gap without a key
-#ifdef CONFIG_DTMF
-    [33] = { "fm_preemph",   US_INT, FM_PREEMPH_FIRST, FM_PREEMPH_OFF },
-#ifndef CONFIG_NO_FM_DEEMPH_SWITCH
-    [34] = { "fm_deemph",    US_INT, 0,   1   },
-#endif
-#endif
-#ifdef CONFIG_CTCSS_TAIL
-    [35] = { "ctcss_tail",   US_INT, 0,   CTCSS_TAIL_240 },
-#endif
-#ifdef CONFIG_M17_DC_TRIM
-    [36] = { "m17_dc",       US_INT, -64, 63  },
-#endif
-#ifdef CONFIG_REF_TRIM
-    [37] = { "ref_trim",     US_INT, -REF_TRIM_MAX, REF_TRIM_MAX },
-#endif
-#ifdef CONFIG_M17_TX_EQ
-    [38] = { "m17_tx_eq",    US_INT, 0,   1   },
-#endif
-#ifdef CONFIG_CTCSS_TAIL
-    [39] = { "ctcss_hold",   US_INT, 0,   CTCSS_HOLD_MAX_MS },
-#endif
-#ifdef CONFIG_RX_TRIM
-    [40] = { "rx_trim_vhf",  US_INT, -RX_TRIM_MAX_HZ, RX_TRIM_MAX_HZ },
-    [41] = { "rx_trim_uhf",  US_INT, -RX_TRIM_MAX_HZ, RX_TRIM_MAX_HZ },
-#endif
-#ifdef CONFIG_M17_CHIP_MODEM
-    [42] = { "m17_chip",     US_INT, 0,   1   },
-#endif
-#ifdef CONFIG_M17_CHIP_MIC
-    [43] = { "m17_chip_mic", US_INT, 0,   1   },
-#endif
-#ifdef CONFIG_M17
-    [44] = { "m17_refl_once",US_INT, 0,   1   },
-#endif
-};
-
-#define USB_SETTING_META    20
-#define USB_SETTING_M17_MIC 17
-
-#define USB_SETTINGS_NUM (sizeof(usbSettings) / sizeof(usbSettings[0]))
-
-/*
- * True if this radio has the hardware for a setting. The others are neither
- * listed by "ORTX-GET" nor accepted by "ORTX-SET", like their menu entries,
- * which are hidden too.
- */
-static bool usbSettingAvailable(size_t idx)
-{
-    if(usbSettings[idx].key == NULL)
-        return false;
-
-    switch(idx)
-    {
-#ifndef CONFIG_SCREEN_BRIGHTNESS
-        case 2:     // brightness
-        case 3:     // standby
-            return false;
-#endif
-#ifndef CONFIG_SCREEN_CONTRAST
-        case 4:     // contrast
-            return false;
-#endif
-        case 8:     // gps
-        case 9:     // gps_time
-            return state.gpsDetected;
-#ifndef CONFIG_DTMF
-        case 22:    // fm_mic_att_nfm
-        case 23:    // fm_mic_att_fm
-        case 29:    // fm_compressor
-        case 30:    // fm_comp_point
-            return false;
-#endif
-#if !defined(CONFIG_DTMF) || defined(CONFIG_NO_FM_MIC_AGC)
-        case 31:    // fm_mic_agc
-        case 32:    // fm_agc_level
-            return false;
-#endif
-        default:
-            return true;
-    }
-}
-
-static int usbSettingGet(size_t idx, const struct settings *s)
-{
-    switch(idx)
-    {
-        case 2:  return s->brightness;
-        case 3:  return s->standbyBright;
-        case 4:  return s->contrast;
-        case 5:  return s->display_timer;
-        case 6:  return s->showBatteryIcon;
-        case 7:  return s->utc_timezone;
-        case 8:  return s->gps_enabled;
-        case 9:  return s->gpsSetTime;
-        case 10: return s->vpLevel;
-        case 11: return s->vpPhoneticSpell;
-        case 12: return s->macroMenuLatch;
-        case 13: return s->autoShift;
-        case 14: return s->vfoStep;
-        case 15: return s->txTimeout;
-        case 16: return s->m17_can_rx;
-        case 17: return settings_m17MicDb(s);
-        case 18: return s->m17MicFilter;
-        case 19: return s->m17SendLocator;
-        case 21: return (s->standbyLedOff == 0) ? 1 : 0;
-        case 22: return -settings_fmMicGain(s, false);
-        case 23: return -settings_fmMicGain(s, true);
-        case 24: return s->m17TxBass;
-        case 25: return s->m17TxTreble;
-        case 26: return s->m17RxLevel;
-        case 27: return s->m17RxBass;
-        case 28: return s->m17RxTreble;
-        case 29: return s->fmCompressor;
-        case 30: return s->fmCompPoint;
-        case 31: return s->fmMicAgc;
-        case 32: return s->fmAgcLevel;
-#ifdef CONFIG_DTMF
-        case 33: return s->fmPreEmph;
-        case 34: return (s->fmDeEmphOff == 0) ? 1 : 0;
-#endif
-#ifdef CONFIG_CTCSS_TAIL
-        case 35: return s->ctcssTail;
-#endif
-#ifdef CONFIG_M17_DC_TRIM
-        case 36: return s->m17DcTrim;
-#endif
-#ifdef CONFIG_REF_TRIM
-        case 37: return s->refTrim;
-#endif
-#ifdef CONFIG_M17_TX_EQ
-        case 38: return s->m17TxEq;
-#endif
-#ifdef CONFIG_CTCSS_TAIL
-        case 39: return s->ctcssHoldMs;
-#endif
-#ifdef CONFIG_RX_TRIM
-        case 40: return s->rxTrimVhf;
-        case 41: return s->rxTrimUhf;
-#endif
-#ifdef CONFIG_M17_CHIP_MODEM
-        case 42: return settings_m17Chip(s) ? 1 : 0;
-#endif
-#ifdef CONFIG_M17_CHIP_MIC
-        case 43: return s->m17AdcMic ? 0 : 1;
-#endif
-#ifdef CONFIG_M17
-        case 44: return s->m17KeepReflDest ? 0 : 1;
-#endif
-        default: return 0;
-    }
-}
-
-static void usbSettingSet(size_t idx, struct settings *s, int v)
-{
-    switch(idx)
-    {
-        case 2:  s->brightness      = v; break;
-        case 3:  s->standbyBright   = v; break;
-        case 4:  s->contrast        = v; break;
-        case 5:  s->display_timer   = v; break;
-        case 6:  s->showBatteryIcon = v; break;
-        case 7:  s->utc_timezone    = v; break;
-        case 8:  s->gps_enabled     = v; break;
-        case 9:  s->gpsSetTime      = v; break;
-        case 10: s->vpLevel         = v; break;
-        case 11: s->vpPhoneticSpell = v; break;
-        case 12: s->macroMenuLatch  = v; break;
-        case 13: s->autoShift       = v; break;
-        case 14: s->vfoStep         = v; break;
-        case 15: s->txTimeout       = v; break;
-        case 16: s->m17_can_rx      = v; break;
-        case 17: settings_setM17MicDb(s, v); break;
-        case 18: s->m17MicFilter    = v; break;
-        case 19: s->m17SendLocator  = v; break;
-        case 21: s->standbyLedOff   = (v == 0) ? 1 : 0; break;
-        case 22: settings_setFmMicGain(s, false, -v); break;
-        case 23: settings_setFmMicGain(s, true, -v); break;
-        case 24: s->m17TxBass       = v; break;
-        case 25: s->m17TxTreble     = v; break;
-        case 26: s->m17RxLevel      = v; break;
-        case 27: s->m17RxBass       = v; break;
-        case 28: s->m17RxTreble     = v; break;
-        case 29: s->fmCompressor    = v; break;
-        case 30: s->fmCompPoint     = v; break;
-        case 31: s->fmMicAgc        = v; break;
-        case 32: s->fmAgcLevel      = v; break;
-#ifdef CONFIG_DTMF
-        case 33: s->fmPreEmph       = v; break;
-        case 34: s->fmDeEmphOff     = (v == 0) ? 1 : 0; break;
-#endif
-#ifdef CONFIG_CTCSS_TAIL
-        case 35: s->ctcssTail       = v; break;
-#endif
-#ifdef CONFIG_M17_DC_TRIM
-        case 36: s->m17DcTrim       = v; break;
-#endif
-#ifdef CONFIG_REF_TRIM
-        case 37: s->refTrim         = v; break;
-#endif
-#ifdef CONFIG_M17_TX_EQ
-        case 38: s->m17TxEq         = v; break;
-#endif
-#ifdef CONFIG_CTCSS_TAIL
-        case 39: s->ctcssHoldMs     = v; break;
-#endif
-#ifdef CONFIG_RX_TRIM
-        case 40: s->rxTrimVhf       = v; break;
-        case 41: s->rxTrimUhf       = v; break;
-#endif
-#ifdef CONFIG_M17_CHIP_MODEM
-        case 42: settings_setM17Chip(s, v != 0); break;
-#endif
-#ifdef CONFIG_M17_CHIP_MIC
-        case 43: s->m17AdcMic       = (v == 0); break;
-#endif
-#ifdef CONFIG_M17
-        case 44: s->m17KeepReflDest = (v == 0); break;
-#endif
-        default: break;
-    }
-}
-
 static void usbSendSettings()
 {
     struct settings s;
@@ -835,21 +558,38 @@ static void usbSendSettings()
     pthread_mutex_unlock(&state_mutex);
     meta[sizeof(meta) - 1] = '\0';
 
-    for(size_t i = 0; i < USB_SETTINGS_NUM; i++)
+    for(size_t i = 0; i < SETTINGS_TABLE_NUM; i++)
     {
-        if(usbSettingAvailable(i) == false)
+        const struct settingInfo *info = settingsTable_info(i);
+        size_t size;
+        if(info == NULL)
             continue;
 
-        if(i == 0)
-            snprintf(line, sizeof(line), "callsign=%.9s", s.callsign);
-        else if(i == 1)
-            snprintf(line, sizeof(line), "locator=%s", s.locator);
-        else if(i == USB_SETTING_META)
-            snprintf(line, sizeof(line), "meta_text=%s", meta);
+        if(i == SETTING_META_TEXT)
+            snprintf(line, sizeof(line), "%s=%s", info->key, meta);
+        else if(info->kind == SETTING_KIND_TEXT)
+            snprintf(line, sizeof(line), "%s=%.*s", info->key, info->max,
+                     settingsTable_text(i, &s, &size));
         else
-            snprintf(line, sizeof(line), "%s=%d", usbSettings[i].key,
-                     usbSettingGet(i, &s));
+            snprintf(line, sizeof(line), "%s=%d", info->key,
+                     settingsTable_get(i, &s));
         usbReply(line);
+    }
+
+    usbReply("END");
+}
+
+/*
+ * What the settings are, for host tools.
+ */
+static void usbDescribeSettings()
+{
+    char line[80];
+
+    for(size_t i = 0; i < SETTINGS_TABLE_NUM; i++)
+    {
+        if(settingsTable_describe(i, line, sizeof(line)))
+            usbReply(line);
     }
 
     usbReply("END");
@@ -863,16 +603,17 @@ static void usbSendDefaults()
 {
     char line[80];
 
-    for(size_t i = 0; i < USB_SETTINGS_NUM; i++)
+    for(size_t i = 0; i < SETTINGS_TABLE_NUM; i++)
     {
-        if((usbSettingAvailable(i) == false) || (usbSettings[i].kind == US_TEXT))
+        const struct settingInfo *info = settingsTable_info(i);
+        if((info == NULL) || (info->kind == SETTING_KIND_TEXT))
             continue;
 
-        int value = usbSettingGet(i, &default_settings);
-        if(i == USB_SETTING_M17_MIC)
+        int value = settingsTable_get(i, &default_settings);
+        if(i == SETTING_M17_MIC_DB)
             value = codec_micGainDefaultDb();
 
-        snprintf(line, sizeof(line), "%s=%d", usbSettings[i].key, value);
+        snprintf(line, sizeof(line), "%s=%d", info->key, value);
         usbReply(line);
     }
 
@@ -888,31 +629,12 @@ static void usbSendDefaults()
     usbReply("END");
 }
 
-static bool usbValidText(const char *v, size_t maxLen, bool locator,
-                         bool freeText)
+static bool usbValidMetaText(const char *v, size_t maxLen)
 {
-    size_t len = strlen(v);
-    if(len > maxLen)
-        return false;
-
-    for(size_t i = 0; i < len; i++)
+    for(size_t i = 0; v[i] != '\0'; i++)
     {
-        char c = v[i];
-        if(freeText)
-        {
-            if((c < 0x20) || (c > 0x7e))
-                return false;
-        }
-        else if(locator)
-        {
-            if(isalnum((unsigned char) c) == 0)
-                return false;
-        }
-        else if((isalnum((unsigned char) c) == 0) && (c != '/') && (c != '-')
-                && (c != '.'))
-        {
+        if((i >= maxLen) || (v[i] < 0x20) || (v[i] > 0x7e))
             return false;
-        }
     }
 
     return true;
@@ -938,59 +660,45 @@ static void usbSetSetting(const char *arg)
         return;
     }
 
-    size_t keyLen = eq - arg;
     const char *val = eq + 1;
-    size_t idx;
-    for(idx = 0; idx < USB_SETTINGS_NUM; idx++)
-    {
-        if((usbSettings[idx].key != NULL)
-           && (strlen(usbSettings[idx].key) == keyLen)
-           && (strncmp(usbSettings[idx].key, arg, keyLen) == 0))
-            break;
-    }
-
-    if((idx >= USB_SETTINGS_NUM) || (usbSettingAvailable(idx) == false))
+    const int idx = settingsTable_find(arg, eq - arg);
+    if(idx < 0)
     {
         usbReply("ERR KEY");
         return;
     }
 
-    const struct usbSetting *set = &usbSettings[idx];
-    if(set->kind == US_TEXT)
+    const struct settingInfo *set = settingsTable_info(idx);
+    if(idx == SETTING_META_TEXT)
     {
-        if(usbValidText(val, set->max, idx == 1, idx == USB_SETTING_META) == false)
+        if(usbValidMetaText(val, set->max) == false)
         {
             usbReply("ERR VALUE");
             return;
         }
 
+        // Same as the menu: the current channel, and the VFO so that it
+        // is kept across a restart.
         pthread_mutex_lock(&state_mutex);
-        if(idx == 0)
-        {
-            memset(state.settings.callsign, 0, sizeof(state.settings.callsign));
-            for(size_t i = 0; val[i] != '\0'; i++)
-                state.settings.callsign[i] = toupper((unsigned char) val[i]);
-        }
-        else if(idx == 1)
-        {
-            memset(state.settings.locator, 0, sizeof(state.settings.locator));
-            strncpy(state.settings.locator, val, POSITION_LOCATOR_LEN);
-        }
-        else
-        {
-            // Same as the menu: the current channel, and the VFO so that it
-            // is kept across a restart.
-            memset(state.channel.M17_meta_text, 0,
-                   sizeof(state.channel.M17_meta_text));
-            strncpy(state.channel.M17_meta_text, val,
-                    sizeof(state.channel.M17_meta_text) - 1);
-            memset(state.vfo_channel.M17_meta_text, 0,
-                   sizeof(state.vfo_channel.M17_meta_text));
-            strncpy(state.vfo_channel.M17_meta_text, val,
-                    sizeof(state.vfo_channel.M17_meta_text) - 1);
-        }
+        memset(state.channel.M17_meta_text, 0,
+               sizeof(state.channel.M17_meta_text));
+        strncpy(state.channel.M17_meta_text, val,
+                sizeof(state.channel.M17_meta_text) - 1);
+        memset(state.vfo_channel.M17_meta_text, 0,
+               sizeof(state.vfo_channel.M17_meta_text));
+        strncpy(state.vfo_channel.M17_meta_text, val,
+                sizeof(state.vfo_channel.M17_meta_text) - 1);
         pthread_mutex_unlock(&state_mutex);
         usbReply("OK");
+        return;
+    }
+
+    if(set->kind == SETTING_KIND_TEXT)
+    {
+        pthread_mutex_lock(&state_mutex);
+        const bool ok = settingsTable_setText(idx, &state.settings, val);
+        pthread_mutex_unlock(&state_mutex);
+        usbReply(ok ? "OK" : "ERR VALUE");
         return;
     }
 
@@ -1003,13 +711,13 @@ static void usbSetSetting(const char *arg)
     }
 
     pthread_mutex_lock(&state_mutex);
-    usbSettingSet(idx, &state.settings, (int) v);
-    if((idx == 14) && (v > 0))
+    settingsTable_set(idx, &state.settings, (int) v);
+    if((idx == SETTING_STEP) && (v > 0))
         state.step_index = v - 1;
     pthread_mutex_unlock(&state_mutex);
 
     // Show a new brightness right away, as the menu does
-    if(idx == 2)
+    if(idx == SETTING_BRIGHTNESS)
         display_setBacklightLevel((uint8_t) v);
 
     usbReply("OK");
@@ -1211,10 +919,7 @@ void eflash_bootloaderTask()
 
         case BOOTREQ_GO:
             // Keep the settings, as at a normal power off
-            if(state.settings.brightness == 0)
-                state.settings.brightness = 5;
-            settings_save(&state.settings);
-            vfo_save(&state.channel);
+            state_saveNow();
 
             usbReply("OK BOOTLOADER");
             // Let the reply leave and the UI draw its last screen
@@ -1414,6 +1119,12 @@ static void usbHandleCommand(const char *cmd)
         return;
     }
 
+    if(strcmp(cmd, "ORTX-SETTINGS") == 0)
+    {
+        usbDescribeSettings();
+        return;
+    }
+
     if(strcmp(cmd, "ORTX-DEFAULTS") == 0)
     {
         usbSendDefaults();
@@ -1529,6 +1240,11 @@ static void usbHandleCommand(const char *cmd)
         usbReply("BUSY");
         return;
     }
+
+    // The radio restarts after the transfer, without its normal shutdown. Before
+    // the reply: a backup shall hold the latest settings, and the host starts
+    // the transfer with the reply.
+    state_saveNow();
 
     if(fw)
         usbReply("OK FW");

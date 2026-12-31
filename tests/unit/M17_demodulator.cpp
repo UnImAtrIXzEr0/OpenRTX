@@ -347,19 +347,21 @@ static void appendFalseSync(std::vector<int8_t> &symbols)
 }
 
 /**
- * Baseband of a false lock and a transmission starting 50 ms after it, while
- * the lock still holds.
+ * Baseband of a false lock and a transmission starting while the lock still
+ * holds.
  *
  * @param frames: encoded frames of the transmission.
  * @param tx: filled with the sample indices of the transmission.
+ * @param delay: time from the false lock to the transmission, in seconds.
  * @return the baseband.
  */
 static std::vector<int16_t>
-afterFalseLock(const std::vector<M17::frame_t> &frames, Transmission &tx)
+afterFalseLock(const std::vector<M17::frame_t> &frames, Transmission &tx,
+               const double delay = 0.05)
 {
     std::vector<int8_t> symbols;
     appendFalseSync(symbols);
-    std::vector<int8_t> other = M17Signal::otherSymbols(2, 0.05);
+    std::vector<int8_t> other = M17Signal::otherSymbols(2, delay);
     symbols.insert(symbols.end(), other.begin(), other.end());
     tx = appendTransmission(symbols, frames);
     symbols.insert(symbols.end(), 400, 0);
@@ -439,6 +441,43 @@ TEST_CASE("Demodulator receives an SMS starting during a false lock",
     REQUIRE(transitions[2] > tx.lsfStart);
     REQUIRE(transitions[2] < tx.lsfStart + FRAME_SAMPLES);
     REQUIRE(transitions[3] > tx.end);
+}
+
+// With these delays the whole LSF syncword arrives before the false lock is
+// checked and dropped.
+TEST_CASE("Demodulator locks on an LSF syncword received during a false lock",
+          "[m17][demodulator]")
+{
+    for (double delay : { 0.0, 0.01, 0.02, 0.03 }) {
+        INFO("Transmission " << delay << " s after the false lock");
+
+        Transmission tx;
+        auto baseband = afterFalseLock(M17Signal::voiceFrames(10), tx, delay);
+        CHECK(validLsfs(baseband) == 1);
+
+        baseband = afterFalseLock(M17Signal::smsFrames(4, 'a'), tx, delay);
+        CHECK(validLsfs(baseband) == 1);
+        CHECK(lockTransitions(baseband).back() > tx.end);
+    }
+}
+
+TEST_CASE("Demodulator keeps a new lock over an LSF syncword in the payload",
+          "[m17][demodulator]")
+{
+    static constexpr std::array<int8_t, N> LSF_SYNC = { +3, +3, +3, +3,
+                                                        -3, -3, +3, -3 };
+
+    // In the payload of the LSF, the lock is not verified yet: without a
+    // preamble before it, the syncword is part of the payload
+    std::vector<int8_t> symbols(400, 0);
+    Transmission tx = appendTransmission(symbols, M17Signal::voiceFrames(10));
+    auto pos = symbols.begin() + (tx.lsfStart / SAMPLES_PER_SYM) + 90;
+    std::copy(LSF_SYNC.begin(), LSF_SYNC.end(), pos);
+    symbols.insert(symbols.end(), 400, 0);
+
+    auto transitions = lockTransitions(M17Signal::rrcBaseband(symbols));
+    REQUIRE(transitions.size() == 2);
+    REQUIRE(transitions[1] > tx.end);
 }
 
 /**

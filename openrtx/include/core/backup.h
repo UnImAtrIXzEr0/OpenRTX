@@ -83,6 +83,11 @@ void eflash_restore();
  *                 are no settings: the lowest fm_mic_att_nfm and
  *                 fm_mic_att_fm this radio can use, negative for a gain
  *                 above 0 dB, left out if 0. Read only.
+ *  "ORTX-SETTINGS" describe the settings of this radio, one line
+ *                 "key=kind,scope,min,max,label" each, then "END" (capability
+ *                 "TABLE"). kind is int, bool or text (max is its length);
+ *                 scope is all, fm or m17, the mode in which the setting has
+ *                 an effect: reading and changing it works in any mode.
  *  "ORTX-SET key=value" change one radio setting, reply "OK", "ERR KEY",
  *                 "ERR VALUE" or "ERR SYNTAX". The radio stores the change
  *                 like a change made in the menu. Keys: callsign, locator,
@@ -92,7 +97,10 @@ void eflash_restore();
  *                 m17_mic_db, m17_mic_filter, m17_send_loc,
  *                 standby_led (green LED flash when idle, 1 = on),
  *                 m17_refl_once (M17 reflector as destination for one
- *                 transmission, then ALL, 1 = on).
+ *                 transmission, then ALL, 1 = on), dtmf1 to dtmf4 (DTMF
+ *                 memories, A to D also in lower case), battery_num (with
+ *                 battery_icon: percentage inside the icon). The whole list is
+ *                 in core/settings_table.c.
  *
  * The commands contain no 'C': firmware without this function waits for 'C'
  * (XMODEM CRC request) in its backup menu and must not mistake a command for it.

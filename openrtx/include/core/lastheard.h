@@ -8,6 +8,7 @@
 #define LASTHEARD_H
 
 #include "core/datetime.h"
+#include "hwconfig.h" // CONFIG_LASTHEARD_ADDR selects the size of the log
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -111,12 +112,13 @@ void lastheard_init(void);
 /**
  * Follow the reception: a transmission starts when a station is received and
  * ends after LASTHEARD_GAP_MS without it, or when another station is
- * received. Its record is written when it ends.
+ * received. Its record is written when it ends. A repeater heard before it
+ * names the station it relays is not logged on its own.
  *
  * @param rx: what is being received.
  * @param now: system tick, ms.
  * @param time: current UTC time.
- * @param timeValid: time was set (GPS or by hand) since the radio started.
+ * @param timeValid: the clock was set (GPS or by hand) and not reset since.
  */
 void lastheard_update(const struct lastheardRx *rx, long long now,
                       datetime_t time, bool timeValid);

@@ -88,11 +88,21 @@ public:
      * (Codec 2 at 1600 bit/s) and Data are not played. The reserved bits of
      * the TYPE field are ignored, as the M17 spec asks receivers to do: some
      * transmitters, such as the voice announcements of M17Gateway, leave
-     * them at random values.
+     * them at random values. An encrypted stream is not played either: no
+     * decryption is supported, and its payload would be heard as noise.
      *
-     * @return true if the stream payload is 3200 bit/s Codec 2 voice.
+     * @return true if the stream payload is plain 3200 bit/s Codec 2 voice.
      */
     bool isVoiceStream() const;
+
+    /**
+     * Check the encryption type in the TYPE field. The META field of an
+     * encrypted stream holds cryptographic data instead of a META type, and
+     * a packet with an encryption type set is to be discarded (M17 spec).
+     *
+     * @return true if the encryption type is not "none".
+     */
+    bool isEncrypted() const;
 
     /**
      * Set stream type field.

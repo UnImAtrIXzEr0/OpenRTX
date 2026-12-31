@@ -35,10 +35,11 @@ extern "C" {
  * [<sequence>]" with state idle, queued, sending, sent, failed or echoed;
  * errors "ERR SYNTAX|VALUE|LEN|EMPTY|BUSY|MODE|INHIBIT".
  *
- * Reading the inbox (received and sent messages), read only: nothing is
- * marked as read or deleted. Messages are named by their sequence number,
- * which stays the same while new ones arrive. The inbox is only loaded in
- * M17 mode, otherwise the answer is "ERR MODE".
+ * Reading the inbox (received and sent messages) marks nothing as read.
+ * Messages are named by their sequence number,
+ * which stays the same while new ones arrive. This works in any mode:
+ * outside M17 the inbox is loaded for the host and released a minute after
+ * the last command. "ERR MODE" on radios that do not save their inbox.
  *   list          "OK list <count> <unread> <seq> ..." newest first
  *   info <seq>    "OK info <seq> rx|tx <status> new|read <sender>
  *                 <recipient> <via> <time> <length> <type>" with status
@@ -48,12 +49,19 @@ extern "C" {
  *                 "OK read <seq> <offset> <hex>": up to USB_SMS_READ_CHUNK
  *                 bytes of the text from offset on, lower case hex; no
  *                 hex at the end of the text
+ *   delete <seq>  "OK delete <seq>": remove the message from the radio
+ *                 (capability "SMSDEL"), "ERR BUSY" while it is being sent.
+ *                 The numbers start anew when the radio loads its inbox, so
+ *                 a host checks with "info" that it still means the message.
+ *                 To delete all, it deletes those it has listed: one that
+ *                 arrived meanwhile stays.
  * Errors "ERR SYNTAX|VALUE|NOTFOUND|MODE|BUSY" (BUSY: the UI did not answer
  * within a second).
  *
  * "ORTX-STAT" adds " sms=<count> sms_new=<unread> sms_last=<seq>" (highest
  * sequence number) while the inbox is loaded, so a host tool can poll for
- * new messages.
+ * new messages. That is in M17, and in the other modes for a minute after a
+ * command that reads or deletes messages.
  */
 
 // Longest reply line, and text bytes per "read" reply

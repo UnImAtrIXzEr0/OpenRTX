@@ -19,6 +19,7 @@
 #include <inttypes.h>
 #include "ui/ui_default.h"
 #include "core/beeps.h"
+#include "core/devmem.h"
 #include "interfaces/cps_io.h"
 
 const uint16_t BOOT_MELODY[] = { 400, 3, 600, 3, 800, 3, 0, 0 };
@@ -798,10 +799,15 @@ void vp_announceScreen(uint8_t ui_screen)
             vp_announceChannelSummary(&state.channel, 0, state.bank, infoFlags);
             break;
 
-        case MAIN_MEM:
-            vp_announceChannelSummary(&state.channel, state.channel_index + 1,
-                                      state.bank, infoFlags);
+        case MAIN_MEM: {
+            // A channel of the device memory goes by its slot number
+            const int slot = devmem_slotOf(state.bank_enabled, state.bank,
+                                           state.channel_index);
+            const uint16_t number = (slot >= 0) ? slot : state.channel_index;
+            vp_announceChannelSummary(&state.channel, number + 1, state.bank,
+                                      infoFlags);
             break;
+        }
 
 #ifdef CONFIG_GPS
         case MENU_GPS:

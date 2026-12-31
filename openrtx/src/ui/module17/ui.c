@@ -484,6 +484,12 @@ static void _ui_textInputConfirm(char *buf)
     buf[ui_state.input_position + 1] = '\0';
 }
 
+void ui_restoreChannel()
+{
+    // No channel mode here
+    state.memMode = false;
+}
+
 void ui_saveState()
 {
     last_state = state;

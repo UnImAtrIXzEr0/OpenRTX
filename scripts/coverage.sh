@@ -59,6 +59,9 @@ GCOVR_ARGS=(
     --cobertura "${REPORT_DIR}/cobertura.xml"
     --markdown "${REPORT_DIR}/coverage.md"
     --print-summary
+    # Some sources are built twice with different options (e.g. CONFIG_DEVMEM),
+    # so that a function is found on another line in each of them.
+    --merge-mode-functions=separate
 )
 
 if [ "$CI_MODE" = false ]; then

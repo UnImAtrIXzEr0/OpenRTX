@@ -31,6 +31,12 @@
 extern "C" {
 #endif
 
+/**
+ * Configuration and status of the rtx driver. The fields from lsfOk to M17_lon
+ * hold received data and are written by the rtx thread only: a configuration
+ * passed to rtx_configure() does not change them, see applyConfig() in rtx.cpp.
+ * Keep them together.
+ */
 typedef struct {
     uint8_t opMode;         /**< Operating mode (FM, DMR, ...) */
 

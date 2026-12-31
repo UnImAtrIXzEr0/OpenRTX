@@ -52,6 +52,7 @@ enum msgPopup {
     POPUP_NONE = 0,
     POPUP_COMPOSE,
     POPUP_DETAIL,
+    POPUP_DELETE_ALL,
 };
 
 /* Actions of the compose menu, in the order shown */
@@ -66,6 +67,21 @@ enum composeAction {
 static const char *const composeActions[COMPOSE_ACTIONS] = {
     "Send", "Insert template", "Change recipient", "Discard"
 };
+
+/* Confirmation of "Delete all" in the list, the harmless one first */
+enum deleteAllAction {
+    ACT_KEEP = 0,
+    ACT_DELETE_ALL,
+    DELETE_ALL_ACTIONS,
+};
+
+static const char *const deleteAllActions[DELETE_ALL_ACTIONS] = {
+    "Keep", "Delete all"
+};
+
+/* Virtual rows of the list, as held in messages_list_seq */
+#define SEQ_NEW_MESSAGE UINT32_MAX
+#define SEQ_DELETE_ALL (UINT32_MAX - 1)
 
 /* Actions of the message view, for a received and for a sent message */
 enum detailAction {
@@ -85,8 +101,8 @@ static const char *const txActions[DETAIL_ACTIONS] = { "Send again",
  * \internal Callback for _ui_drawMenuList(): formats snapshot entry @p index
  * as "<marker><sender> <body preview>", truncated to fit MAX_ENTRY_LEN. The
  * marker is '!' for a message that failed to send and '*' for an unread one.
- * When compose is available, a virtual "New Message" entry is appended after
- * the last real message (at index == messages_count()).
+ * When compose is available, a virtual "New Message" entry comes first. As
+ * long as there are messages, a virtual "Delete all" entry comes last.
  *
  * @return 0 on success, -1 if index is out of range (stops the list).
  */
@@ -108,6 +124,11 @@ static int _ui_getMessagesEntryName(char *buf, uint8_t max_len, uint8_t row)
     }
 
     size_t index = row - off;
+    if ((count > 0) && (index == count)) {
+        sniprintf(buf, max_len, "  %s", deleteAllActions[ACT_DELETE_ALL]);
+        return 0;
+    }
+
     if (index < count) {
         const struct message *msg = messages_get(index);
         if (msg == NULL)
@@ -152,8 +173,12 @@ static size_t _ui_messagesListSelection(const ui_state_t *ui_state)
     uint32_t pinned = ui_state->messages_list_seq;
 
     /* Rows: "New Message" first when compose is possible, then the
-     * messages, newest first. The result is a row, not a message index. */
-    if (pinned != 0 && pinned != UINT32_MAX) {
+     * messages, newest first, then "Delete all". The result is a row, not a
+     * message index. */
+    if ((pinned == SEQ_DELETE_ALL) && (messages_count() > 0))
+        return messages_count() + listOffset();
+
+    if ((pinned != 0) && (pinned < SEQ_DELETE_ALL)) {
         size_t idx = messages_findBySequence(pinned);
         if (idx != SIZE_MAX)
             return idx + listOffset();
@@ -365,20 +390,28 @@ static bool popupNavigate(ui_state_t *ui_state, kbd_msg_t msg, uint8_t count,
 
 /**
  * \internal Draw an action menu: a framed box in the middle of the screen,
- * the highlighted action inverted.
+ * the highlighted action inverted, below a heading unless it is NULL.
  */
-static void drawPopup(uint8_t sel, const char *const *items, uint8_t count)
+static void drawPopup(uint8_t sel, const char *const *items, uint8_t count,
+                      const char *heading)
 {
     const uint16_t rowH = 13;
     const uint16_t w = CONFIG_SCREEN_WIDTH - 24;
-    const uint16_t h = (uint16_t)(count * rowH + 6);
+    const uint16_t headH = (heading != NULL) ? rowH : 0;
+    const uint16_t h = (uint16_t)(count * rowH + headH + 6);
     point_t box = { 12, (int16_t)((CONFIG_SCREEN_HEIGHT - h) / 2) };
 
     gfx_drawRect(box, w, h, color_black, true);
     gfx_drawRect(box, w, h, color_white, false);
 
+    if (heading != NULL) {
+        point_t pos = { 0, (int16_t)(box.y + rowH) };
+        gfx_print(pos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, "%s",
+                  heading);
+    }
+
     for (uint8_t i = 0; i < count; i++) {
-        int16_t top = (int16_t)(box.y + 3 + i * rowH);
+        int16_t top = (int16_t)(box.y + 3 + headH + i * rowH);
         if (i == sel) {
             point_t bar = { (int16_t)(box.x + 2), top };
             gfx_drawRect(bar, w - 4, rowH, color_white, true);
@@ -444,13 +477,83 @@ void _ui_composeCancelPick(ui_state_t *ui_state)
     announceComposeFocus(ui_state);
 }
 
+/**
+ * \internal Heading of the "Delete all" confirmation: how many messages would
+ * go, and how many of them are unread.
+ */
+static void deleteAllHeading(char *buf, size_t len, uint32_t last)
+{
+    unsigned total = 0;
+    unsigned unread = 0;
+
+    for (size_t i = 0; i < messages_count(); i++) {
+        const struct message *entry = messages_get(i);
+        if ((entry == NULL) || (entry->sequence > last))
+            continue;
+
+        total++;
+        if (entry->unread)
+            unread++;
+    }
+
+    int n = sniprintf(buf, len, "%u SMS", total);
+    if ((unread > 0) && (n > 0) && ((size_t)n < len))
+        sniprintf(buf + n, len - n, ", %u unread", unread);
+}
+
+/**
+ * \internal Ask whether all messages listed now shall be deleted.
+ */
+static void askDeleteAll(ui_state_t *ui_state)
+{
+    const struct message *newest = messages_get(0);
+    if (newest == NULL)
+        return;
+
+    char heading[32];
+    ui_state->messages_list_seq = SEQ_DELETE_ALL;
+    ui_state->messages_delete_seq = newest->sequence;
+    ui_state->msg_popup = POPUP_DELETE_ALL;
+    ui_state->msg_popup_sel = ACT_KEEP;
+    deleteAllHeading(heading, sizeof(heading), newest->sequence);
+    vp_flush();
+    vp_queueString(heading, vpAnnounceCommonSymbols);
+    vp_queuePrompt(PROMPT_SILENCE);
+    vp_queueString(deleteAllActions[ACT_KEEP], vpAnnounceCommonSymbols);
+    vp_play();
+}
+
+/**
+ * \internal Keys while the confirmation of "Delete all" is open.
+ */
+static void deleteAllInput(ui_state_t *ui_state, kbd_msg_t msg)
+{
+    if (popupNavigate(ui_state, msg, DELETE_ALL_ACTIONS, deleteAllActions))
+        return;
+
+    if (msg.keys & KEY_ENTER) {
+        if (ui_state->msg_popup_sel == ACT_DELETE_ALL) {
+            messages_deleteUpTo(ui_state->messages_delete_seq);
+            ui_state->messages_list_seq = 0;
+        }
+        ui_state->msg_popup = POPUP_NONE;
+    } else if (msg.keys & KEY_ESC) {
+        ui_state->msg_popup = POPUP_NONE;
+    }
+}
+
 void _ui_fsmMessagesList(ui_state_t *ui_state, kbd_msg_t msg)
 {
+    if (ui_state->msg_popup == POPUP_DELETE_ALL) {
+        deleteAllInput(ui_state, msg);
+        return;
+    }
+
     uint8_t mode = last_state.channel.mode;
     bool can_compose = messages_canCompose(mode);
     size_t count = messages_count();
     size_t off = can_compose ? 1 : 0;
-    size_t total = count + off;
+    size_t total = (count > 0) ? (count + off + 1) : off;
 
     // Resolve the highlighted row from the pinned sequence number; the
     // messages_list_seq field docs explain why an index cannot be trusted
@@ -483,17 +586,27 @@ void _ui_fsmMessagesList(ui_state_t *ui_state, kbd_msg_t msg)
             state.ui_screen = MESSAGES_DETAIL;
             return;
         }
+
+        if ((count > 0) && (idx == count + off)) {
+            askDeleteAll(ui_state);
+            return;
+        }
     } else if (msg.keys & KEY_ESC) {
         // Unpin, so re-entry starts at the newest message.
         ui_state->messages_list_seq = 0;
-        ui_state->menu_selected = 0;
+        // Back on its entry of the main menu
+#ifdef CONFIG_MESSAGES
+        ui_state->menu_selected = M_MESSAGES;
+#endif
         state.ui_screen = MENU_TOP;
         return;
     }
 
     // Re-pin the (possibly updated) selection.
     if (can_compose && (idx == 0)) {
-        ui_state->messages_list_seq = UINT32_MAX;
+        ui_state->messages_list_seq = SEQ_NEW_MESSAGE;
+    } else if ((count > 0) && (idx == count + off)) {
+        ui_state->messages_list_seq = SEQ_DELETE_ALL;
     } else if ((idx >= off) && (idx - off < count)) {
         const struct message *sel = messages_get(idx - off);
         ui_state->messages_list_seq = (sel != NULL) ? sel->sequence : 0;
@@ -859,6 +972,14 @@ void _ui_drawMessagesList(ui_state_t *ui_state)
      * the highlight and the next key press on different rows. */
     size_t selected = _ui_messagesListSelection(ui_state);
     _ui_drawMenuList((uint8_t)selected, _ui_getMessagesEntryName);
+
+    if (ui_state->msg_popup == POPUP_DELETE_ALL) {
+        char heading[32];
+        deleteAllHeading(heading, sizeof(heading),
+                         ui_state->messages_delete_seq);
+        drawPopup(ui_state->msg_popup_sel, deleteAllActions, DELETE_ALL_ACTIONS,
+                  heading);
+    }
 }
 
 void _ui_drawMessagesDetail(ui_state_t *ui_state)
@@ -975,7 +1096,8 @@ void _ui_drawMessagesDetail(ui_state_t *ui_state)
               counter);
 
     if (ui_state->msg_popup == POPUP_DETAIL)
-        drawPopup(ui_state->msg_popup_sel, detailActions(msg), DETAIL_ACTIONS);
+        drawPopup(ui_state->msg_popup_sel, detailActions(msg), DETAIL_ACTIONS,
+                  NULL);
 }
 
 void _ui_drawMessagesCompose(ui_state_t *ui_state)
@@ -1096,7 +1218,8 @@ void _ui_drawMessagesCompose(ui_state_t *ui_state)
     }
 
     if (ui_state->msg_popup == POPUP_COMPOSE)
-        drawPopup(ui_state->msg_popup_sel, composeActions, COMPOSE_ACTIONS);
+        drawPopup(ui_state->msg_popup_sel, composeActions, COMPOSE_ACTIONS,
+                  NULL);
 }
 
 /*

@@ -8,7 +8,6 @@
 #include "interfaces/delays.h"
 #include "core/nvmem_device.h"
 #include <string.h>
-#include "wchar.h"
 #include "core/utils.h"
 #include "cps_data_MD3x0.h"
 #include "cps_rtxc_flash.h"
@@ -37,6 +36,14 @@ static inline void W25Qx_readData(uint32_t addr, void *buf, size_t len)
     nvm_devRead(&eflash, addr, buf, len);
 }
 
+
+/**
+ * An unused codeplug name starts with a NUL or an erased (0xFFFF) character.
+ */
+static inline bool _nameIsEmpty(const uint16_t *name)
+{
+    return (name[0] == 0x0000) || (name[0] == 0xFFFF);
+}
 
 /**
  * This function does not apply to address-based codeplugs
@@ -157,7 +164,7 @@ int cps_readBankHeader(bankHdr_t *b_header, uint16_t pos)
 
     // Check if zone is empty
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
-    if(wcslen((wchar_t *) zoneData.name) == 0) return -1;
+    if(_nameIsEmpty(zoneData.name)) return -1;
     /*
      * Brutally convert channel name from unicode to char by truncating the most
      * significant byte
@@ -183,7 +190,7 @@ int cps_readBankData(uint16_t bank_pos, uint16_t ch_pos)
 
     // Check if zone is empty
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
-    if(wcslen((wchar_t *) zoneData.name) == 0) return -1;
+    if(_nameIsEmpty(zoneData.name)) return -1;
     if(ch_pos > 15) return -1;
     // Channel index in zones are 1 based because an empty zone contains 0s
     // OpenRTX CPS interface is 0-based so we decrease by one
@@ -204,7 +211,7 @@ int cps_readContact(contact_t *contact, uint16_t pos)
 
     // Check if contact is empty
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
-    if(wcslen((wchar_t *) contactData.name) == 0) return -1;
+    if(_nameIsEmpty(contactData.name)) return -1;
     /*
      * Brutally convert channel name from unicode to char by truncating the most
      * significant byte

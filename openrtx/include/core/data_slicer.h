@@ -119,7 +119,6 @@ void dataSlicer_slice_slicesToOffset(const struct dataSlicer *slicer,
 
 struct slicedStorage {
     struct dataSlicer slicer;
-    uint8_t *crc_cache;
 };
 
 /**
@@ -129,11 +128,9 @@ struct slicedStorage {
  * @param data_size: size of the data block to manage
  * @param slice_size: slice size, in bytes
  */
-#define SLICED_STORAGE_DECLARE(name, data_size, slice_size)              \
-    static uint8_t crcCache_##name[DIV_ROUND_UP(data_size, slice_size)]; \
-    static const struct slicedStorage name = {                           \
-        .slicer = { data_size, slice_size },                             \
-        .crc_cache = crcCache_##name,                                    \
+#define SLICED_STORAGE_DECLARE(name, data_size, slice_size) \
+    static const struct slicedStorage name = {              \
+        .slicer = { data_size, slice_size },                \
     };
 
 /**
@@ -151,16 +148,14 @@ int slicedStorage_nvmLoad(const struct slicedStorage *st, const uint32_t dev,
 /**
  * Write a data block storing slices in an NVM partition.
  *
- * This function does differential writing: the data block is compared against
- * a reference version and only the slices containing actual changes will be
- * written. If the pointer to reference block is set to NULL, all the slices
- * will be written.
+ * This function does differential writing: only the slices that differ from the
+ * stored ones are written, unless a full write is requested.
  *
  * @param slicer: pointer to data slicer object
  * @param dev: NVM device index
  * @param part: NVM partition index
  * @param data: pointer to the data block to write
- * @param ref: pointer to the reference data block
+ * @param fullWrite: write all the slices without reading the stored ones
  * @return 0 if successful, a negative error code otherwise
  */
 int slicedStorage_nvmStore(const struct slicedStorage *st, const uint32_t dev,

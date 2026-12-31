@@ -38,6 +38,22 @@ bool messages_canCompose(uint8_t mode)
     return composable && (mode == OPMODE_M17);
 }
 
+static bool haveStore = true; // Radio that saves its inbox
+static bool loaded = true;
+static int holds = 0;
+
+// The messages task loads the inbox after the next pass of the USB task
+bool messages_hold(void)
+{
+    holds++;
+    return haveStore || loaded;
+}
+
+bool messages_isLoaded(void)
+{
+    return loaded;
+}
+
 const char *messages_broadcastAddr(uint8_t mode)
 {
     (void)mode;
@@ -89,6 +105,16 @@ size_t messages_findBySequence(uint32_t sequence)
     return (haveEntry && (sequence == sent.sequence)) ? 0 : SIZE_MAX;
 }
 
+int messages_delete(size_t idx)
+{
+    if (idx >= inboxLen)
+        return -1;
+    for (size_t i = idx; i + 1 < inboxLen; i++)
+        inbox[i] = inbox[i + 1];
+    inboxLen--;
+    return 0;
+}
+
 size_t messages_count(void)
 {
     if (inboxLen > 0)
@@ -111,8 +137,10 @@ void sleepFor(unsigned int seconds, unsigned int mseconds)
     (void)seconds;
     (void)mseconds;
     uiPasses++;
-    if (uiRuns)
+    if (uiRuns) {
         usbSms_uiTask();
+        loaded = loaded || (haveStore && (holds > 0));
+    }
 }
 }
 
@@ -137,6 +165,9 @@ static void reset()
     sendResult = 0;
     sendCalls = 0;
     composable = true;
+    haveStore = true;
+    loaded = true;
+    holds = 0;
     haveEntry = false;
     inboxLen = 0;
     uiRuns = true;
@@ -324,19 +355,76 @@ TEST_CASE("USB SMS reads the inbox", "[usbsms]")
     REQUIRE(std::string(stat, n) == " sms=3 sms_new=1 sms_last=7");
 }
 
-TEST_CASE("USB SMS reading needs M17 and a running UI", "[usbsms]")
+TEST_CASE("USB SMS deletes single messages", "[usbsms]")
+{
+    reset();
+    addEntry(9, MSG_DIR_TX, MSG_STATUS_SENDING, false, "DB2OE", "ALL", "x");
+    addEntry(7, MSG_DIR_RX, MSG_STATUS_RECEIVED, true, "DL1ABC", "DB2OE", "a");
+    addEntry(5, MSG_DIR_TX, MSG_STATUS_SENT, false, "DB2OE", "ALL", "b");
+
+    REQUIRE(cmd("delete 7") == "OK delete 7");
+    REQUIRE(cmd("list") == "OK list 2 0 9 5");
+    REQUIRE(cmd("delete 7") == "ERR NOTFOUND");
+    REQUIRE(cmd("delete 9") == "ERR BUSY"); // Being sent
+    REQUIRE(cmd("delete 0") == "ERR VALUE");
+    REQUIRE(cmd("delete x") == "ERR VALUE");
+    REQUIRE(cmd("delete") == "ERR SYNTAX");
+    REQUIRE(cmd("delete 5 0") == "ERR SYNTAX");
+    REQUIRE(inboxLen == 2);
+
+    composable = false;
+    haveStore = false;
+    loaded = false;
+    REQUIRE(cmd("delete 5") == "ERR MODE");
+    composable = true;
+    loaded = true;
+    REQUIRE(cmd("delete 5") == "OK delete 5");
+    REQUIRE(inboxLen == 1);
+}
+
+TEST_CASE("USB SMS reads and deletes in FM", "[usbsms]")
+{
+    reset();
+    addEntry(5, MSG_DIR_RX, MSG_STATUS_RECEIVED, true, "DL1ABC", "DB2OE", "hi");
+    addEntry(4, MSG_DIR_RX, MSG_STATUS_RECEIVED, true, "DL1ABC", "DB2OE", "a");
+    state.channel.mode = OPMODE_FM;
+    composable = false;
+    loaded = false;
+
+    // Not loaded: no counters, and nothing loads it without a request
+    usbSms_uiTask();
+    char stat[64];
+    REQUIRE(usbSms_statFields(stat, sizeof(stat)) == 0);
+    REQUIRE(holds == 0);
+
+    REQUIRE(cmd("list") == "OK list 2 2 5 4");
+    REQUIRE(holds > 0);
+    REQUIRE(cmd("read 5 0") == "OK read 5 0 6869");
+    REQUIRE(cmd("delete 5") == "OK delete 5");
+    REQUIRE(cmd("list") == "OK list 1 1 4");
+
+    // Sending still needs an M17 channel
+    REQUIRE(cmd("clear") == "OK clear");
+    REQUIRE(cmd("add 6869") == "OK add 2");
+    REQUIRE(cmd("send dl1abc") == "ERR MODE");
+}
+
+TEST_CASE("USB SMS reading needs an inbox and a running UI", "[usbsms]")
 {
     reset();
     addEntry(3, MSG_DIR_RX, MSG_STATUS_RECEIVED, true, "DL1ABC", "DB2OE", "hi");
 
-    // Inbox not loaded outside M17
+    // Radio that does not save its inbox: only there in M17 mode
     composable = false;
+    haveStore = false;
+    loaded = false;
     REQUIRE(cmd("list") == "ERR MODE");
     REQUIRE(cmd("read 3 0") == "ERR MODE");
     usbSms_uiTask();
     char stat[64];
     REQUIRE(usbSms_statFields(stat, sizeof(stat)) == 0);
     composable = true;
+    loaded = true;
 
     // The UI does not answer: give up after a second
     uiRuns = false;
