@@ -72,10 +72,21 @@ static const float rssi_offset_vhf = 3277.618f;
 /**
  * Set the control voltage of the 16.8MHz reference oscillator, with the
  * scaling of the TYT firmware.
+ *
+ * The CTCSS output acts on this oscillator. Its DC level, half the supply as
+ * long as a tone is generated and zero otherwise, pulls the carrier down by
+ * 0.29ppm: 119 to 128Hz at 435MHz on a UHF MD-380, from the start of the
+ * transmission on, whatever the tone and its level. Make up for it while the
+ * tone is on, one step being about 0.03ppm.
+ *
+ * @param ctcss: true if a CTCSS tone is going to be transmitted.
  */
-static void setReference()
+static constexpr int32_t CTCSS_BIAS = 9;
+
+static void setReference(const bool ctcss)
 {
     int32_t bias = (calData.freqAdjustMid * 4) + 0x600;
+    if(ctcss) bias += CTCSS_BIAS;
     #ifdef CONFIG_REF_TRIM
     bias += state.settings.refTrim;
     #endif
@@ -236,7 +247,7 @@ void radio_init(const rtxStatus_t *rtxState)
     /*
      * Modulation bias settings, as per TYT firmware.
      */
-    setReference();
+    setReference(false);
     C5000.setModOffset(calData.freqAdjustMid);
 }
 
@@ -354,7 +365,7 @@ void radio_disableAfOutput()
 
 void radio_enableRx()
 {
-    setReference();
+    setReference(false);
     gpio_clearPin(TX_STG_EN);          // Disable TX PA
 
     gpio_clearPin(RF_APC_SW);          // APC/TV used for RX filter tuning
@@ -518,7 +529,7 @@ void radio_enableTx()
     if(c5000Probe_txLocked()) return;
     #endif
 
-    setReference();
+    setReference(config->txToneEn == 1);
     gpio_clearPin(TX_STG_EN);   // PA off while the PLL moves, also on a retune
     gpio_clearPin(RX_STG_EN);   // Disable RX LNA
     fmTones_stop();
