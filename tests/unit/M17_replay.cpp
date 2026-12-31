@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -211,6 +212,46 @@ TEST_CASE("M17 voice transmission joined after idle channel noise is heard",
     }
 
     REQUIRE(heard == TRIALS);
+}
+
+TEST_CASE("M17 voice goes on right after a short dropout", "[m17][replay]")
+{
+    // 120 ms of noise in place of the signal, at another point of the frame
+    // each time: it covers three frames, or parts of four.
+    // Only little noise before, to keep out false locks on it.
+    static constexpr uint32_t TRIALS = 48;
+    static constexpr size_t FRAMES = 60;
+    static constexpr size_t LENGTH = (M17NoisyChannel::RATE * 12) / 100;
+    const std::vector<int8_t> symbols = m17Symbols(voiceFrames(FRAMES));
+    size_t lost = 0;
+
+    for (uint32_t trial = 0; trial < TRIALS; trial++) {
+        M17NoisyChannel channel(62500 + trial);
+        channel.idle(0.06);
+        channel.transmit(symbols, 2 * (trial % 5));
+        channel.idle(0.05);
+
+        M17NoisyChannel noise(63300 + trial);
+        noise.idle(0.2);
+
+        std::vector<int16_t> samples = channel.samples();
+        const size_t start = M17NoisyChannel::RATE + (trial * 167);
+        std::copy_n(noise.samples().begin(), LENGTH, samples.begin() + start);
+
+        M17Replay replay(false, false);
+        replay.replay(samples.data(), samples.size(), channel.rate());
+        const M17Replay::Counts &c = replay.counts();
+
+        CAPTURE(trial);
+        CHECK(c.locks == 1);
+        CHECK(c.lsfInvalid == 0);
+        CHECK(c.streamWithLsf == c.streamFrames);
+        lost += FRAMES - (c.streamFrames - c.streamRejected);
+    }
+
+    // Four frames on average are damaged, all others must be heard
+    CAPTURE(lost);
+    CHECK(lost <= (4 * TRIALS));
 }
 
 // The UI looks at the status every 100 ms, a message of one packet frame is

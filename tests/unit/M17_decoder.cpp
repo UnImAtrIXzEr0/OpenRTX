@@ -580,6 +580,55 @@ TEST_CASE("Decoder takes a frame with a damaged sync word as expected",
     REQUIRE(dec.decodeFrame(soft, FrameType::LINK_SETUP) == FrameType::UNKNOWN);
 }
 
+TEST_CASE("Decoder keeps a stream over sync words damaged into other ones",
+          "[m17][decoder]")
+{
+    FrameDecoder dec;
+    feedTestLsf(dec);
+
+    FrameEncoder enc;
+    payload_t payload;
+    payload.fill(0x5A);
+    frame_t frame;
+    enc.encodeStreamFrame(payload, frame, false);
+
+    // Two bits away from the sync word of each other frame type
+    for (const syncw_t &sync :
+         { LSF_SYNC_WORD, PACKET_SYNC_WORD, BERT_SYNC_WORD, EOT_SYNC_WORD }) {
+        frame[0] = sync[0] ^ 0x01;
+        frame[1] = sync[1] ^ 0x80;
+        softFrame_t soft = softBits(frame);
+        REQUIRE(dec.decodeFrame(soft, FrameType::STREAM) == FrameType::STREAM);
+        REQUIRE(dec.streamFrameValid());
+        REQUIRE(dec.getLsf().valid());
+        // Outside of a stream the sync word is all there is to go by
+        FrameDecoder idle;
+        REQUIRE(idle.decodeFrame(soft) != FrameType::STREAM);
+    }
+}
+
+TEST_CASE("LSF of a following station is taken with a damaged sync word",
+          "[m17][decoder]")
+{
+    FrameDecoder dec;
+    feedTestLsf(dec);
+
+    LinkSetupFrame lsf;
+    lsf.setSource(Callsign("N1NEXT"));
+    lsf.setDestination(Callsign("ALL"));
+    FrameEncoder enc;
+    frame_t frame;
+    enc.encodeLsf(lsf, frame);
+    frame[0] ^= 0x01;
+    frame[1] ^= 0x80;
+
+    REQUIRE(dec.decodeFrame(softBits(frame), FrameType::STREAM)
+            == FrameType::LINK_SETUP);
+    LinkSetupFrame got = dec.getLsf();
+    REQUIRE(got.valid());
+    REQUIRE(got.getSource() == Callsign("N1NEXT"));
+}
+
 TEST_CASE("Lost voice frames are repeated twice, then silenced",
           "[m17][decoder][concealment]")
 {

@@ -63,12 +63,14 @@ public:
      * A frame whose sync word is too damaged to be recognized is of unknown
      * type. Within a stream or a BERT transmission, the demodulator still
      * delivers its frames at their place: give the type of the previous
-     * frame as the expected one to decode such a frame as that type. Its
-     * payload checks then decide whether it is usable, as for any other.
+     * frame as the expected one to decode such a frame as that type. The same
+     * is done when the damaged sync word resembles the one of another frame
+     * type, except for an LSF with a valid CRC. The payload checks then decide
+     * whether the frame is usable, as for any other.
      *
      * @param soft: soft bits of the frame.
-     * @param expected: type to decode a frame of unknown type as, STREAM or
-     * BERT; any other value leaves it undecoded.
+     * @param expected: type of the running transmission, STREAM or BERT; any
+     * other value takes the sync word as it is.
      * @return the type of frame recognized, or the expected one when decoded
      * as such.
      */
@@ -178,9 +180,10 @@ private:
      * unknown type.
      *
      * @param soft: soft bits of the frame.
+     * @param distance: set to the hamming distance from the closest syncword.
      * @return frame type based on the given syncword.
      */
-    FrameType getFrameType(const softFrame_t &soft);
+    FrameType getFrameType(const softFrame_t &soft, uint8_t &distance);
 
     /**
      * Read a payload bit of a frame in coded order, deinterleaving and
@@ -197,8 +200,10 @@ private:
      * the new frame data.
      *
      * @param soft: soft bits of the frame.
+     * @param checkCrc: keep the current LSF if the CRC of the new one is wrong.
+     * @return true if the CRC of the decoded frame is valid.
      */
-    void decodeLSF(const softFrame_t &soft);
+    bool decodeLSF(const softFrame_t &soft, const bool checkCrc);
 
     /**
      * Decode stream data and update the internal LSF field with the new
@@ -241,6 +246,7 @@ private:
     static constexpr size_t PAYLOAD_BITS = (2 * FRAME_SYMBOLS) - SYNC_BITS;
     static constexpr size_t STREAM_BITS = PAYLOAD_BITS - LICH_BITS;
     static constexpr uint8_t MAX_SYNC_HAMM_DISTANCE = 4;
+    static constexpr uint8_t MAX_SYNC_CHANGE_DISTANCE = 1;
     static constexpr uint16_t MAX_STREAM_BIT_ERRORS = 20;
 
     static constexpr uint8_t ALL_SEGMENTS = 0x3F;

@@ -504,14 +504,19 @@ void Demodulator::lockedState(int16_t sample)
     quantize(sample);
     devEstimator.sample(sample);
 
-    // Update only between two valid syncwords, so dropout noise is left out
+    // Update deviation and symbol timing only from a frame between two valid
+    // syncwords: the noise of a dropout would shift the sampling point, and
+    // the first good frames after it would be lost
     if(frameIndex == SYNCWORD_SYMBOLS) {
         bool valid = validSyncSigns(*demodFrame);
 
-        if(valid && lastSyncValid)
+        if(valid && lastSyncValid) {
             devEstimator.update();
-        else
+            updateSampPoint = true;
+        } else {
             devEstimator.reinit();
+            resetClockRec = true;
+        }
 
         lastSyncValid = valid;
     }
@@ -522,7 +527,6 @@ void Demodulator::lockedState(int16_t sample)
 
         frameIndex = 0;
         newFrame = true;
-        updateSampPoint = true;
         demodState = DemodState::SYNC_UPDATE;
     }
 }

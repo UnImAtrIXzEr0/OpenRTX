@@ -37,16 +37,26 @@ void FrameDecoder::reset()
 FrameType FrameDecoder::decodeFrame(const softFrame_t &soft,
                                     const FrameType expected)
 {
-    auto type = getFrameType(soft);
+    uint8_t distance;
+    auto type = getFrameType(soft, distance);
+    const bool running = (expected == FrameType::STREAM)
+                      || (expected == FrameType::BERT);
 
-    // A frame of a stream or BERT transmission whose sync word was damaged
-    if ((type == FrameType::UNKNOWN)
-        && ((expected == FrameType::STREAM) || (expected == FrameType::BERT)))
+    // Within a stream or BERT transmission a sync word far from its own is
+    // almost always a damaged one: noise comes close to one of the others
+    // every few frames. Another type needs a nearly intact sync word, or, for
+    // the LSF of a following transmission, a valid CRC.
+    if (running && (type != expected)
+        && (distance > MAX_SYNC_CHANGE_DISTANCE)) {
+        if ((type == FrameType::LINK_SETUP) && decodeLSF(soft, true))
+            return type;
+
         type = expected;
+    }
 
     switch (type) {
         case FrameType::LINK_SETUP:
-            decodeLSF(soft);
+            decodeLSF(soft, false);
             break;
 
         case FrameType::STREAM:
@@ -71,7 +81,7 @@ FrameType FrameDecoder::decodeFrame(const softFrame_t &soft,
     return type;
 }
 
-FrameType FrameDecoder::getFrameType(const softFrame_t &soft)
+FrameType FrameDecoder::getFrameType(const softFrame_t &soft, uint8_t &distance)
 {
     syncw_t syncWord = {};
     for (size_t i = 0; i < SYNC_BITS; i++)
@@ -133,6 +143,7 @@ FrameType FrameDecoder::getFrameType(const softFrame_t &soft)
         type = FrameType::UNKNOWN;
     }
 
+    distance = minDistance;
     return type;
 }
 
@@ -148,17 +159,25 @@ uint16_t FrameDecoder::payloadBit(const softFrame_t &soft, const size_t pos)
     return value;
 }
 
-void FrameDecoder::decodeLSF(const softFrame_t &soft)
+bool FrameDecoder::decodeLSF(const softFrame_t &soft, const bool checkCrc)
 {
     auto payload = [this, &soft](size_t pos) { return payloadBit(soft, pos); };
 
     std::array<uint8_t, sizeof(LinkSetupFrame)> tmp;
     viterbi.decodePunctured<PAYLOAD_BITS>(payload, tmp, LSF_PUNCTURE);
-    memcpy(&lsf.data, tmp.data(), tmp.size());
+
+    LinkSetupFrame decoded;
+    memcpy(&decoded.data, tmp.data(), tmp.size());
+    const bool valid = decoded.valid();
+    if (checkCrc && (valid == false))
+        return false;
+
+    lsf = decoded;
 
     // An LSF starts a new transmission: LICH segments collected so far
     // belong to the previous one
     lsfSegmentMap = 0;
+    return valid;
 }
 
 void FrameDecoder::decodePacket(const softFrame_t &soft)
