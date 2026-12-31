@@ -76,9 +76,9 @@ static const float rssi_offset_vhf = 3277.618f;
  *
  * The amplifier in front of the oscillator (gain 2 for the bias) also takes the
  * CTCSS output, through 560k against 100k of feedback. That output floats
- * without a tone and sits at half the supply with one, which adds 100/560 of
- * the difference between the bias and half the supply. Move the bias so that
- * the sum, and with it the carrier, stays the same.
+ * without a tone and sits at half the supply with one (measured as 2038 DAC
+ * steps), which adds 100/560 of the difference between the bias and it. Move
+ * the bias so that the sum, and with it the carrier, stays the same.
  *
  * @param ctcss: true if a CTCSS tone is going to be transmitted.
  */
@@ -95,7 +95,7 @@ static void setReference(const bool ctcss)
     // b' = b + (mid - b) * k / (2 + k), with k = 100/560
     if(ctcss)
     {
-        const float diff = static_cast< float >(2048 - bias);
+        const float diff = static_cast< float >(2038 - bias);
         bias += static_cast< int32_t >(lroundf(diff * 0.082f));
     }
 
@@ -566,6 +566,27 @@ static bool txConfigChanged()
         || (txStarted.txToneEn  != config->txToneEn);
 }
 
+/**
+ * Time the PLL needs to lock on the TX frequency when coming from RX.
+ *
+ * The tuning voltage left over from the RX VCO puts the TX VCO 17MHz above the
+ * RX frequency. From there it moves by 1.46MHz per ms, then swings in and is
+ * within 100Hz after about 10ms more (UHF MD-380, 430 to 440MHz, wideband IQ
+ * captures). The VHF model is not measured.
+ *
+ * @return time in ms.
+ */
+static uint32_t txLockTime()
+{
+    if(isVhfBand) return 30;
+
+    const float rxFreq = static_cast< float >(config->rxFrequency);
+    const float txFreq = static_cast< float >(config->txFrequency);
+    const float slew   = fabsf(17.0e6f + rxFreq - txFreq) / 1.46e6f;
+
+    return static_cast< uint32_t >(std::min(slew, 65.0f) + 13.5f);
+}
+
 void radio_enableTx()
 {
     if(config->txDisable == 1) return;
@@ -650,7 +671,12 @@ void radio_enableTx()
     // Let the PLL lock, then raise the output power within 2ms. Before, the
     // first milliseconds of each transmission went out at full power more than
     // 100kHz off the channel (IQ captures of a UHF MD-380 at 435MHz).
-    sleepFor(0, 12);
+    uint32_t lockTime = txLockTime();
+    #ifdef CONFIG_USB_TEST
+    const int testWait = usbTest_txWait();
+    if(testWait >= 0) lockTime = testWait;
+    #endif
+    sleepFor(0, lockTime);
 
     rampPower(0, dacVal);
     txDacVal = dacVal;

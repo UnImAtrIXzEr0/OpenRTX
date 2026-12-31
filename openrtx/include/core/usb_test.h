@@ -175,6 +175,13 @@ bool usbTest_regIsTx(uint16_t addr);
 void usbTest_paRaw(int8_t *drive, int16_t *apc, int16_t *dac);
 
 /**
+ * Wait before the output power rises, set by the host ("txwait").
+ *
+ * @return time in ms, -1 = as in the radio driver.
+ */
+int usbTest_txWait();
+
+/**
  * M17 transmit low shelf correction set by the host ("m17eq"), overriding
  * the m17TxEq setting while the test mode is on.
  *

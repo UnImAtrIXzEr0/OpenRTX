@@ -113,7 +113,13 @@ struct testReg {
     uint16_t val;
 };
 
+// Repeater shift of the receive frequency and wait before the TX power rises
+#define TEST_RX_SHIFT_MAX_HZ 30000000
+#define TEST_TX_WAIT_MAX_MS 100
+
 static int32_t rxTrimHz = 0;
+static int32_t rxShiftHz = 0;
+static int16_t txWaitMs = -1;
 static int8_t m17TxEq = -1;
 
 /*
@@ -327,6 +333,8 @@ static void endTest(const enum stopReason reason)
 {
     stopTx(reason);
     rxTrimHz = 0;
+    rxShiftHz = 0;
+    txWaitMs = -1;
     regCount = 0;
     m17TxEq = -1;
     paDrive = -1;
@@ -516,6 +524,58 @@ static void cmdRxTrim(const char *arg, char *reply, size_t len)
     rxTrimHz = hz;
     dirty = true;
     snprintf(reply, len, "OK rxtrim %ld", hz);
+}
+
+/*
+ * "rxshift <Hz>": receive this much above (or below) the frequency set with
+ * "freq", as on a repeater channel. The transmit frequency stays.
+ */
+static void cmdRxShift(const char *arg, char *reply, size_t len)
+{
+    char *end;
+    long hz = strtol(arg, &end, 10);
+    if ((end == arg) || (*end != '\0') || (hz < -TEST_RX_SHIFT_MAX_HZ)
+        || (hz > TEST_RX_SHIFT_MAX_HZ)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    rxShiftHz = hz;
+    dirty = true;
+    snprintf(reply, len, "OK rxshift %ld", hz);
+}
+
+/*
+ * "txwait <0..100|off>": time in ms between setting the PLL and raising the
+ * power, instead of the time from the driver, from the next transmission on.
+ */
+static void cmdTxWait(const char *arg, char *reply, size_t len)
+{
+    if (strcmp(arg, "off") == 0) {
+        txWaitMs = -1;
+        snprintf(reply, len, "OK txwait off");
+        return;
+    }
+
+    char *end;
+    long ms = strtol(arg, &end, 10);
+    if ((end == arg) || (*end != '\0') || (ms < 0)
+        || (ms > TEST_TX_WAIT_MAX_MS)) {
+        snprintf(reply, len, "ERR VALUE");
+        return;
+    }
+
+    txWaitMs = (int16_t)ms;
+    snprintf(reply, len, "OK txwait %ld", ms);
+}
+
+int usbTest_txWait()
+{
+    pthread_mutex_lock(&testMutex);
+    int ms = (testState == TEST_STATE_ON) ? txWaitMs : -1;
+    pthread_mutex_unlock(&testMutex);
+
+    return ms;
 }
 
 /*
@@ -991,6 +1051,10 @@ void usbTest_command(const char *arg, char *reply, size_t len)
         cmdRxCtcss(arg + 8, reply, len);
     } else if (strncmp(arg, "rxtrim ", 7) == 0) {
         cmdRxTrim(arg + 7, reply, len);
+    } else if (strncmp(arg, "rxshift ", 8) == 0) {
+        cmdRxShift(arg + 8, reply, len);
+    } else if (strncmp(arg, "txwait ", 7) == 0) {
+        cmdTxWait(arg + 7, reply, len);
     } else if (strncmp(arg, "drive ", 6) == 0) {
         cmdPaRaw(arg + 6, 0, reply, len);
     } else if (strncmp(arg, "apc ", 4) == 0) {
@@ -1154,7 +1218,9 @@ void usbTest_mainTask()
  */
 static void applyValues()
 {
-    state.channel.rx_frequency = values.freq;
+    // Out of the band: no shift
+    const freq_t rxFreq = values.freq + rxShiftHz;
+    state.channel.rx_frequency = freqValid(rxFreq) ? rxFreq : values.freq;
     state.channel.tx_frequency = values.freq;
     state.channel.mode = values.mode;
     state.channel.bandwidth = values.bandwidth;

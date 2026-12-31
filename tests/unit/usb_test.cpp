@@ -514,6 +514,37 @@ TEST_CASE("USB test reports the last transmission", "[usbtest]")
     run(10);
 }
 
+TEST_CASE("USB test mode repeater shift and TX wait", "[usbtest]")
+{
+    startOn();
+    cmd("freq 433500000");
+    REQUIRE(usbTest_txWait() == -1);
+
+    REQUIRE(cmd("rxshift 5000000") == "OK rxshift 5000000");
+    REQUIRE(cmd("rxshift 30000001") == "ERR VALUE");
+    REQUIRE(cmd("rxshift 1x") == "ERR VALUE");
+    REQUIRE(cmd("txwait 25") == "OK txwait 25");
+    REQUIRE(cmd("txwait 101") == "ERR VALUE");
+    run(10);
+    REQUIRE(state.channel.rx_frequency == 438500000);
+    REQUIRE(state.channel.tx_frequency == 433500000);
+    REQUIRE(usbTest_txWait() == 25);
+    REQUIRE(cmd("txwait off") == "OK txwait off");
+    REQUIRE(usbTest_txWait() == -1);
+
+    // Out of the band: no shift
+    cmd("rxshift -30000000");
+    cmd("txwait 0");
+    cmd("freq 145500000");
+    run(10);
+    REQUIRE(state.channel.rx_frequency == 145500000);
+    REQUIRE(usbTest_txWait() == 0);
+
+    cmd("off");
+    run(10);
+    REQUIRE(usbTest_txWait() == -1);
+}
+
 TEST_CASE("USB test mode receiver experiments", "[usbtest]")
 {
     startOn();
