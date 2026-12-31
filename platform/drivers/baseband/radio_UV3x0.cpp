@@ -30,8 +30,16 @@ static Band    currRxBand = BND_NONE;            // Current band for RX
 static Band    currTxBand = BND_NONE;            // Current band for TX
 static uint8_t txpwr_lo   = 0;                   // APC voltage for TX output power control, low power
 static uint8_t txpwr_hi   = 0;                   // APC voltage for TX output power control, high power
+static uint16_t txDacVal  = 0;                   // APC voltage of the current transmission
 static uint8_t rxModBias  = 0;                   // VCXO bias for RX
 static uint8_t txModBias  = 0;                   // VCXO bias for TX
+#ifdef CONFIG_TX_DRIFT_TRIM
+static long long txStartTick = 0;                // Time the TX PA was turned on
+static long long txEndTick   = -100000;          // End of the last transmission
+static float   txDriftStart  = 1.0f;             // Part of the drift at the start of TX
+static float   txDriftEnd    = 1.0f;             // The same at the end of the last TX
+static int16_t txDriftSteps  = 0;                // Drift correction in use
+#endif
 
 static enum opstatus radioStatus;                // Current operating status
 #ifdef CONFIG_USB_TEST
@@ -53,6 +61,13 @@ static struct
     bool     txToneEn;
 }
 txStarted;
+
+// See setTxDeviation()
+static constexpr uint16_t FM_DEVIATION_DEFAULT = 0x0B90;
+static constexpr uint16_t FM_DEVIATION_12P5    = 0x0BD0;
+static constexpr uint16_t FM_DEVIATION_12P5_T  = 0x0A50;  // With a CTCSS tone
+static constexpr uint16_t FM_DEVIATION_25      = 0x0B90;
+static constexpr uint16_t FM_DEVIATION_25_T    = 0x0A10;  // With a CTCSS tone
 
 #ifdef CONFIG_FM_LIMITER
 static constexpr uint8_t FM_LIMITER_OPEN = 0xFF;  // No limit, see fmLimiter()
@@ -373,6 +388,38 @@ static int16_t vcxoBias(const uint8_t calValue, const int16_t extra)
     return bias;
 }
 
+#ifdef CONFIG_TX_DRIFT_TRIM
+/*
+ * Drift of the carrier (see TX_DRIFT_TAU_MS): what is left of it some time
+ * after the start of the transmission, as a part of the full amount.
+ */
+static float txDriftLeft(const long long elapsed)
+{
+    return txDriftStart * expf(-static_cast< float >(elapsed) / TX_DRIFT_TAU_MS);
+}
+
+/*
+ * Bias steps to take off for a part of the drift.
+ */
+static int16_t txDriftTrim(const float part)
+{
+    const float ppb = (currTxBand == BND_VHF) ? TX_DRIFT_PPB_VHF
+                                              : TX_DRIFT_PPB_UHF;
+    return static_cast< int16_t >((ppb * part / 96.6f) + 0.5f);
+}
+
+void radio_trackTxDrift()
+{
+    if((radioStatus != TX) || (txDriftSteps == 0)) return;
+
+    // One step at a time: each one is a small jump of the frequency
+    if(txDriftTrim(txDriftLeft(getTick() - txStartTick)) >= txDriftSteps) return;
+
+    txDriftSteps -= 1;
+    C6000.setModBias(vcxoBias(txModBias, m17CarrierTrim(config) - txDriftSteps));
+}
+#endif
+
 static void fmMicAgc(const bool on)
 {
     #ifdef CONFIG_DTMF
@@ -388,6 +435,28 @@ static void fmMicAgc(const bool on)
     #endif
 
     C6000.writeCfgRegister(0xC2, 0x00);
+}
+
+/**
+ * FM deviation of the AT1846S, behind the limiter of the HR_C6000: register
+ * 0x59, bits 15:6 for voice and CTCSS together, bits 5:0 for CTCSS alone. The
+ * values set the highest peak just below 2.5kHz and 5kHz, with and without a
+ * CTCSS tone (two tones at full scale, measured on an RT3S).
+ */
+static void setTxDeviation()
+{
+    uint16_t value = FM_DEVIATION_DEFAULT;
+
+    if(config->opMode == OPMODE_FM)
+    {
+        const bool tone = (config->txToneEn != 0);
+        if(config->bandwidth == BW_25)
+            value = tone ? FM_DEVIATION_25_T : FM_DEVIATION_25;
+        else
+            value = tone ? FM_DEVIATION_12P5_T : FM_DEVIATION_12P5;
+    }
+
+    at1846s.writeTestRegister(0x59, value);
 }
 
 void radio_enableRx()
@@ -424,9 +493,8 @@ void radio_enableRx()
         if(config->opMode == OPMODE_FM)
             at1846s.setBandwidth((config->bandwidth == BW_25) ?
                                  AT1846S_BW::_25 : AT1846S_BW::_12P5);
-        // These two are only set at power-on (AT1846S_UV3x0.cpp, initSeq2 in
-        // HR_C6000_UV3x0.cpp)
-        at1846s.writeTestRegister(0x59, 0x0B90);
+        // The last one is only set at power-on (initSeq2 in HR_C6000_UV3x0.cpp)
+        setTxDeviation();
         C6000.writeCfgRegister(0x35, 0x14);
         testTxRegs = false;
     }
@@ -568,7 +636,20 @@ void radio_enableTx()
     gpio_clearPin(TX_PA_EN);
     gpio_clearPin(RF_APC_SW);
 
-    C6000.setModBias(vcxoBias(txModBias, m17CarrierTrim(config)));
+    int16_t biasTrim = m17CarrierTrim(config);
+    #ifdef CONFIG_TX_DRIFT_TRIM
+    // After a short pause only a part of the drift comes back
+    if(radioStatus == TX)
+    {
+        txDriftEnd = txDriftLeft(getTick() - txStartTick);
+        txEndTick  = getTick();
+    }
+    const float pause = static_cast< float >(getTick() - txEndTick);
+    txDriftStart = 1.0f - ((1.0f - txDriftEnd) * expf(-pause / TX_DRIFT_BACK_MS));
+    txDriftSteps = txDriftTrim(txDriftStart);
+    biasTrim    -= txDriftSteps;
+    #endif
+    C6000.setModBias(vcxoBias(txModBias, biasTrim));
     at1846s.setFrequency(config->txFrequency);
 
     // The APC voltage is the set point of a closed loop which regulates the
@@ -743,6 +824,7 @@ void radio_enableTx()
     #endif
 
     DAC->DHR12L1 = dacVal;
+    txDacVal     = dacVal;
 
     switch(config->opMode)
     {
@@ -788,6 +870,7 @@ void radio_enableTx()
                 cfg = cfg | FmConfig::COMP_EN;
             }
             fmMicAgc(true);
+            setTxDeviation();
             fmLimiter(true, config->bandwidth);
             C6000.startAnalogTx(TxAudioSource::MIC, cfg);
         }
@@ -795,6 +878,7 @@ void radio_enableTx()
 
         case OPMODE_M17:
             fmMicAgc(false);
+            setTxDeviation();
             // Baseband from the PWM, unless the chip's own modem sends M17
             if(config->m17Chip == false)
                 C6000.startAnalogTx(TxAudioSource::LINE_IN,
@@ -836,6 +920,9 @@ void radio_enableTx()
 
     gpio_setPin(TX_PA_EN);
     gpio_setPin(RF_APC_SW);
+    #ifdef CONFIG_TX_DRIFT_TRIM
+    txStartTick = getTick();
+    #endif
 
     if(config->txToneEn)
     {
@@ -888,6 +975,22 @@ void radio_enableTx()
 
 void radio_disableRtx()
 {
+    // Let the power go down within 2ms: switched off at once, the end of the
+    // transmission splashed into the neighbour channels
+    if(radioStatus == TX)
+    {
+        for(uint32_t i = 20; i > 0; i--)
+        {
+            DAC->DHR12L1 = (txDacVal * i) / 20;
+            delayUs(100);
+        }
+
+        #ifdef CONFIG_TX_DRIFT_TRIM
+        txDriftEnd = txDriftLeft(getTick() - txStartTick);
+        txEndTick  = getTick();
+        #endif
+    }
+
     gpio_clearPin(VHF_LNA_EN);
     gpio_clearPin(UHF_LNA_EN);
     gpio_clearPin(TX_PA_EN);

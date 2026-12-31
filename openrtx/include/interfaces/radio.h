@@ -67,6 +67,12 @@ bool radio_checkRxDigitalSquelch();
 char radio_readRxDtmf();
 
 /**
+ * Cancel the drift of the carrier after the start of a transmission, only on
+ * targets defining CONFIG_TX_DRIFT_TRIM. To be called periodically.
+ */
+void radio_trackTxDrift();
+
+/**
  * CTCSS squelch tail elimination, only on targets defining CONFIG_CTCSS_TAIL.
  * Shift the phase of the transmitted CTCSS tone, to be called right before
  * transmission ends.

@@ -183,11 +183,27 @@ extern const struct Adc adc1;
 #define REF_TRIM_MAX 383
 
 /*
+ * Drift of the carrier after the start of a transmission: the modulation output
+ * of the HR_C6000 steps when it is switched to TX and pulls the 26 MHz VCXO
+ * through its coupling capacitors, which then settle with this time constant.
+ * Start values in ppb. Measured on one RT3S against a GPSDO, the same for FM
+ * and M17 and all power levels. In the pauses it comes back a little faster.
+ */
+#define CONFIG_TX_DRIFT_TRIM
+#define TX_DRIFT_TAU_MS 720
+#define TX_DRIFT_BACK_MS 600
+#define TX_DRIFT_PPB_UHF 350
+#define TX_DRIFT_PPB_VHF 215
+
+/*
  * Default M17 TX carrier correction, in 10 Hz units. Measured on a single
  * MD-UV380 (RT3S) with m17_cal against the FM carrier: +377 Hz at 435 MHz
- * and +329 Hz at 145.5 MHz uncorrected, +13 Hz on both bands with -33.
+ * and +329 Hz at 145.5 MHz uncorrected, +13 Hz on both bands with -33. That was
+ * the analog baseband at the start of a transmission. With the chip's modem and
+ * after the carrier has settled, -33 was 71 and 45 Hz too low against FM, -27
+ * is within about 15 Hz (GPSDO).
  */
-#define M17_DC_TRIM_DEFAULT -33
+#define M17_DC_TRIM_DEFAULT -27
 
 /*
  * M17 TX low shelf correction (setting "m17_tx_eq" over USB, 0 = off): the

@@ -234,6 +234,10 @@ void rtx_task()
         reinitFilter = true;
     }
 
+#ifdef CONFIG_TX_DRIFT_TRIM
+    radio_trackTxDrift();
+#endif
+
     /*
      * Forward the periodic update step to the currently active opMode handler.
      * Call is placed after RSSI update to allow handler's code have a fresh
