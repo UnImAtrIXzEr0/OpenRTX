@@ -255,6 +255,7 @@ bool Demodulator::sample(int16_t rawSample, bool invertPhase)
     clockRec.sample(sample);
     correlator.sample(sample);
     corrThreshold = sampleFilter(std::abs(sample));
+    trackPreamble(sample);
 
     switch(demodState)
     {
@@ -276,11 +277,17 @@ bool Demodulator::sample(int16_t rawSample, bool invertPhase)
             break;
 
         case DemodState::LOCKED:
-            lockedState(sample);
+            if(newTransmission())
+                demodState = DemodState::SYNCED;
+            else
+                lockedState(sample);
             break;
 
         case DemodState::SYNC_UPDATE:
-            syncUpdateState();
+            if(newTransmission())
+                demodState = DemodState::SYNCED;
+            else
+                syncUpdateState();
             break;
     }
 
@@ -398,6 +405,9 @@ void Demodulator::reset()
     updateSampPoint = false;
     demodState      = DemodState::INIT;
     initCount       = RX_SAMPLE_RATE / 50;  // 50ms of init time
+    prevNegative.fill(false);
+    signChanges.fill(0);
+    preambleAge.fill(NO_PREAMBLE);
 
     dsp_resetState(dcBlock);
     rrc_24k.reset();
@@ -436,6 +446,51 @@ void Demodulator::unlockedState()
         missedSyncs   = 0;
         demodState    = DemodState::SYNCED;
     }
+}
+
+void Demodulator::trackPreamble(const int16_t sample)
+{
+    const bool negative = (sample < 0);
+    uint8_t &changes = signChanges[sampleIndex];
+    uint8_t &age     = preambleAge[sampleIndex];
+
+    if(age != NO_PREAMBLE)
+        age += 1;
+
+    if(negative != prevNegative[sampleIndex]) {
+        if(changes < PREAMBLE_MIN_RUN)
+            changes += 1;
+    } else {
+        if(changes == PREAMBLE_MIN_RUN)
+            age = 0;
+        changes = 0;
+    }
+
+    prevNegative[sampleIndex] = negative;
+}
+
+bool Demodulator::newTransmission()
+{
+    // The last syncword was received: the lock is good
+    if(missedSyncs == MAX_MISSED_SYNCS)
+        return false;
+
+    int32_t syncThresh = static_cast< int32_t >(corrThreshold * 33.0f);
+    if(lsfSync.update(correlator, syncThresh, -syncThresh) <= 0)
+        return false;
+
+    // The preamble ends at the second symbol of the syncword, the correlation
+    // peak is found at the eighth one or right after it
+    const uint8_t age = preambleAge[lsfSync.samplingIndex()];
+    if((age < SYNCWORD_SYMBOLS - 2) || (age > SYNCWORD_SYMBOLS - 1))
+        return false;
+
+    syncSign        = 1;
+    bertAcquired    = false;
+    samplingPoint   = lsfSync.samplingIndex();
+    missedSyncs     = 0;
+    updateSampPoint = false;
+    return true;
 }
 
 void Demodulator::quantizeSyncword(const uint32_t samplePoint)
@@ -489,6 +544,8 @@ void Demodulator::syncedState()
         // Forget the symbol timing gathered before this lock
         demodState    = DemodState::LOCKED;
         resetClockRec = true;
+        // The preamble of this transmission is used up
+        preambleAge.fill(NO_PREAMBLE);
     } else {
         demodState = DemodState::UNLOCKED;
     }
@@ -545,10 +602,14 @@ void Demodulator::syncUpdateState()
     // is lost on its first missed sync, a verified one on the sixth in a row,
     // 240 ms after the last syncword received (M17 spec, stream mode).
     // The first check is of the acquisition syncword: zero becomes one.
-    if(valid)
-        missedSyncs = (missedSyncs > 0) ? 6 : 1;
-    else
+    if(valid) {
+        missedSyncs = (missedSyncs > 0) ? MAX_MISSED_SYNCS : 1;
+    } else {
+        // Search for a new transmission from now on, see newTransmission()
+        if(missedSyncs == MAX_MISSED_SYNCS)
+            lsfSync.reset();
         missedSyncs -= 1;
+    }
 
     // The lock is lost when the count reaches zero or on an EOT frame.
     if((missedSyncs == 0) || eot)
@@ -557,5 +618,8 @@ void Demodulator::syncUpdateState()
         demodState = DemodState::LOCKED;
 }
 
+constexpr uint8_t Demodulator::MAX_MISSED_SYNCS;
+constexpr uint8_t Demodulator::PREAMBLE_MIN_RUN;
+constexpr uint8_t Demodulator::NO_PREAMBLE;
 constexpr std::array < float, 3 > Demodulator::sfNum;
 constexpr std::array < float, 3 > Demodulator::sfDen;

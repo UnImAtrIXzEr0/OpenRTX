@@ -158,6 +158,25 @@ private:
     void unlockedState();
 
     /**
+     * Follow the preamble at each sampling phase: alternating symbol signs,
+     * ended by the second symbol of the LSF syncword.
+     *
+     * @param sample: current baseband sample
+     */
+    void trackPreamble(const int16_t sample);
+
+    /**
+     * Search for the start of a transmission, preamble and LSF syncword, while
+     * locked but without a syncword to confirm the lock: a false lock on noise
+     * or a lost transmission must not hide it. The preamble is required since
+     * the payload forms the syncword alone now and then.
+     *
+     * @return true if the start of a transmission was found, now to be
+     * validated by syncedState().
+     */
+    bool newTransmission();
+
+    /**
      * State handler function for DemodState::SYNCED
      */
     void syncedState();
@@ -201,6 +220,10 @@ private:
     static constexpr size_t  SAMPLE_BUF_SIZE    = FRAME_SAMPLES / 2;
     static constexpr size_t  SYNCWORD_SAMPLES   = SAMPLES_PER_SYMBOL * SYNCWORD_SYMBOLS;
 
+    static constexpr uint8_t MAX_MISSED_SYNCS   = 6;    ///< Lock hold time, in frames
+    static constexpr uint8_t PREAMBLE_MIN_RUN   = 16;   ///< Sign changes making a preamble
+    static constexpr uint8_t NO_PREAMBLE        = 0xFF; ///< No preamble seen lately
+
     /**
      * Internal state of the demodulator.
      */
@@ -238,6 +261,9 @@ private:
     uint32_t                       sampleCount;     ///< Free-running sample counter
     uint8_t                        missedSyncs;     ///< Missed syncs left before the lock is lost
     bool                           lastSyncValid;   ///< Signs of the last syncword are valid
+    std::array< bool, SAMPLES_PER_SYMBOL >    prevNegative; ///< Sign of the last symbol, per phase
+    std::array< uint8_t, SAMPLES_PER_SYMBOL > signChanges;  ///< Sign changes in a row, per phase
+    std::array< uint8_t, SAMPLES_PER_SYMBOL > preambleAge;  ///< Symbols since a preamble ended, per phase
     uint32_t                       initCount;       ///< Downcounter for initialization
     float                          corrThreshold;   ///< Correlation threshold
     struct dcBlock                 dcBlock;         ///< State of the DC removal filter

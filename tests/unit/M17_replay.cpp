@@ -105,8 +105,7 @@ static M17Replay::Counts receive(const NoisyChannel &channel)
 }
 
 // The first clock recovery update after a lock sets the sampling point of
-// the second frame; it must ignore what was heard before the lock. Seeds
-// avoid transmissions starting inside a false lock on the noise.
+// the second frame; it must ignore what was heard before the lock.
 
 TEST_CASE("M17 SMS sent after idle channel noise is received", "[m17][replay]")
 {
@@ -133,6 +132,27 @@ TEST_CASE("M17 SMS sent after idle channel noise is received", "[m17][replay]")
         CAPTURE(numFrames);
         CHECK(received == TRIALS);
     }
+}
+
+// Any noise, also the one that forms a syncword right before the start of a
+// transmission: about one in a hundred was missed when the false lock hid it.
+TEST_CASE("M17 SMS starting during a false lock on noise is received",
+          "[m17][replay]")
+{
+    static constexpr uint32_t TRIALS = 600;
+    uint32_t received = 0;
+
+    for (uint32_t trial = 0; trial < TRIALS; trial++) {
+        M17NoisyChannel channel(50000 + trial);
+        channel.idle(0.3);
+        channel.transmit(m17Symbols(smsFrames(2, 'a')), 2 * (trial % 5));
+        channel.idle(0.05);
+
+        if (receive(channel).packetsOk == 1)
+            received++;
+    }
+
+    CHECK(received == TRIALS);
 }
 
 TEST_CASE("M17 SMS is received after a transmission with other symbol timing",
