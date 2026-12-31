@@ -534,7 +534,7 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
     REQUIRE(cmd("reg 15 10000") == "ERR VALUE");
     REQUIRE(cmd("reg 15") == "ERR SYNTAX");
     REQUIRE(cmd("reg 41 4111") == "OK reg 041 4111");
-    REQUIRE(cmd("reg 59 0000") == "ERR VALUE");
+    REQUIRE(cmd("reg 5a 0000") == "ERR VALUE");
 
     REQUIRE(usbTest_rxTweaks(&trim, addr, val, &n));
     REQUIRE(trim == -1188);
@@ -547,6 +547,8 @@ TEST_CASE("USB test mode receiver experiments", "[usbtest]")
     REQUIRE(val[2] == 0x4111);
     REQUIRE(usbTest_regIsTx(0x041));
     REQUIRE(usbTest_regIsTx(0x044));
+    REQUIRE(usbTest_regIsTx(0x059));
+    REQUIRE(usbTest_regIsTx(0x235));
     REQUIRE(usbTest_regIsTx(0x015) == false);
 
     REQUIRE(cmd("reg clear") == "OK reg clear");

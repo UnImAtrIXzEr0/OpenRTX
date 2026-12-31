@@ -424,6 +424,10 @@ void radio_enableRx()
         if(config->opMode == OPMODE_FM)
             at1846s.setBandwidth((config->bandwidth == BW_25) ?
                                  AT1846S_BW::_25 : AT1846S_BW::_12P5);
+        // These two are only set at power-on (AT1846S_UV3x0.cpp, initSeq2 in
+        // HR_C6000_UV3x0.cpp)
+        at1846s.writeTestRegister(0x59, 0x0B90);
+        C6000.writeCfgRegister(0x35, 0x14);
         testTxRegs = false;
     }
 
@@ -862,7 +866,10 @@ void radio_enableTx()
         {
             if(usbTest_regIsTx(regAddr[i]))
             {
-                at1846s.writeTestRegister(regAddr[i], regVal[i]);
+                if(regAddr[i] & 0x200)
+                    C6000.writeCfgRegister(regAddr[i] & 0xFF, regVal[i]);
+                else
+                    at1846s.writeTestRegister(regAddr[i], regVal[i]);
                 testTxRegs = true;
             }
         }

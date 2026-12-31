@@ -172,15 +172,17 @@ static uint8_t regCount = 0;
  * transmitting FM, all others while receiving.
  */
 #ifdef PLATFORM_MD3x0
-// Here the FM limiter of the HR_C5000, written at each start of a transmission
-static const uint16_t regTx[] = { 0x03F };
+// Here the FM modulation factor and the FM limiter of the HR_C5000, written at
+// each start of a transmission
+static const uint16_t regTx[] = { 0x035, 0x03F };
 
-static const uint16_t regAllowed[] = { 0x03F };
+static const uint16_t regAllowed[] = { 0x035, 0x03F };
 #else
-static const uint16_t regTx[] = { 0x041, 0x043, 0x044 };
+// 0x200 + register: HR_C6000
+static const uint16_t regTx[] = { 0x041, 0x043, 0x044, 0x059, 0x235 };
 
 static const uint16_t regAllowed[] = {
-    0x041, 0x043, 0x044, 0x015, 0x032, 0x03C, 0x03F, 0x048,
+    0x041, 0x043, 0x044, 0x059, 0x235, 0x015, 0x032, 0x03C, 0x03F, 0x048,
     0x060, 0x062, 0x065, 0x066, 0x106, 0x107, 0x108, 0x109,
     0x10A, 0x10B, 0x10C, 0x10D, 0x10E, 0x10F, 0x112,
 };
