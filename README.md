@@ -30,6 +30,7 @@ This is a **fork of [OpenRTX](https://github.com/OpenRTX/OpenRTX)** with its own
 - [Supported radios](#supported-radios)
 - [Features of this fork](#features-of-this-fork)
 - [What was fixed](#what-was-fixed)
+- [Measured on the bench](#measured-on-the-bench)
 - [Test status in detail](#test-status-in-detail)
 - [Known limitations](#known-limitations)
 - [qRTX](#qrtx)
@@ -220,6 +221,31 @@ the tests it was caused by bit errors of the modem firmware, not by the radio.
 
 Fixes for bugs that only existed in test builds of this fork are not listed.
 
+## Measured on the bench
+
+One RT3S and one MD-380, 31 Dec 2026, before and after the transmitter changes of 1.0.0-beta.6, by
+cable into an SDR. Other units may differ. Method, uncertainties and all figures, including output
+power, harmonics and M17: **[Bench measurements](meta/measurements/2026-12-31/README.md)**.
+
+**FM deviation at the limit, with and without CTCSS.** A CTCSS tone used to come on top of the
+limited voice, up to 2.78 kHz on a 12.5 kHz channel and 5.66 kHz on a 25 kHz channel (RT3S). Now
+the test signal peaks at no more than 2.48 and 5.00 kHz. Very loud speech on the MD-380 reached
+5.07 kHz once, for 0.03 ms.
+
+![Highest peak deviation of both radios before and after, against 2.5 and 5 kHz](meta/measurements/2026-12-31/02-fm-deviation.png)
+
+**The MD-380 waits until its frequency is settled before it raises the power.** The carrier used to
+need about 10 ms on the air to come within 200 Hz; a plain carrier is now never more than 272 Hz off
+(12 starts at 1 W). Not solved yet: with speech in FM it still starts 1 to 2.5 kHz low and settles
+within about 20 ms.
+
+![Power and carrier error of the MD-380 in the first 20 ms, before and after](meta/measurements/2026-12-31/03-md380-tx-start.png)
+
+**The RT3S drifts less after pressing PTT.** In the first 3.5 s the carrier moves by 37 Hz at 435 MHz
+(before 149 Hz) and 15 Hz at 145 MHz (before 31 Hz).
+
+![Carrier frequency of the RT3S over 3.5 seconds, before and after](meta/measurements/2026-12-31/05-rt3s-drift.png)
+
 ## Test status in detail
 
 <!--
@@ -373,9 +399,14 @@ One UHF MD-380 without hardware modification, 24 and 25 Dec, at 435 MHz unless n
 
 - **One radio of each type.** All tests and calibrations (RSSI, battery, M17 carrier correction)
   were made on one Retevis RT3S and one MD-380. Other units of the same model may differ.
-- **Absolute frequency** is not verified against a calibrated reference. The RTL-SDR measurements
-  only give differences; the settled carrier was ~75 Hz (0.17 ppm) below a Hytera DP4801e
-  reference on 14 Dec.
+- **Absolute frequency** depends on the unit and has to be set per radio (`ref_trim`, in qRTX).
+  Against a GPS-disciplined reference on 31 Dec, uncorrected at 435 MHz: RT3S 39 Hz low, MD-380
+  978 Hz low. Temperature moves it by some 10 Hz ([measurements](meta/measurements/2026-12-31/README.md)).
+- **MD-380, FM speech**: the carrier starts 1 to 2.5 kHz low and settles within about 20 ms, probably
+  because the microphone path opens. Not seen in M17.
+- **RT3S on 2 m**: the second harmonic is -18.7 dBm at 0.1 and 1 W. It meets EN 301 783 (-13 dBm) but
+  not the stricter 60 dB guide value of the German BNetzA order 33/2007 (not checked whether it still
+  applies).
 - **M17 receive fixes** for fading signals were measured only with a USRP B210 as the source; the
   voice concealment has not been listened to, and the stream-end fix has no hardware test of its
   own yet.
@@ -521,6 +552,7 @@ Die Demo oben wurde im Linux-Emulator von OpenRTX mit simuliertem M17-Verkehr au
 - [Unterstützte Funkgeräte](#unterstützte-funkgeräte)
 - [Funktionen dieses Forks](#funktionen-dieses-forks)
 - [Was behoben wurde](#was-behoben-wurde)
+- [Am Messplatz gemessen](#am-messplatz-gemessen)
 - [Teststand](#teststand)
 - [Bekannte Einschränkungen](#bekannte-einschränkungen)
 - [qRTX, die Programmiersoftware](#qrtx-die-programmiersoftware)
@@ -720,6 +752,31 @@ den Tests lag es an Bitfehlern der Modem-Firmware, nicht am Funkgerät.
 
 Fehler, die es nur in Test-Builds dieses Forks gab, sind nicht aufgeführt.
 
+## Am Messplatz gemessen
+
+Ein RT3S und ein MD-380, 31.12.2026, vor und nach den Änderungen am Sender in 1.0.0-beta.6, über Kabel
+an einem SDR. Andere Geräte können abweichen. Methode, Unsicherheiten und alle Bilder, auch zu
+Leistung, Oberwellen und M17, stehen auf Englisch unter **[Bench measurements](meta/measurements/2026-12-31/README.md)**.
+
+**Der FM-Hub liegt mit und ohne CTCSS an der Grenze.** Früher kam der CTCSS-Ton zur begrenzten Sprache
+dazu, bis 2,78 kHz bei 12,5 kHz und 5,66 kHz bei 25 kHz Kanalbreite (RT3S). Jetzt erreicht das
+Testsignal höchstens 2,48 und 5,00 kHz. Sehr laute Sprache kam am MD-380 einmal auf 5,07 kHz, für
+0,03 ms.
+
+![Höchster Spitzenhub beider Geräte vorher und nachher, mit den Grenzen 2,5 und 5 kHz](meta/measurements/2026-12-31/02-fm-deviation.png)
+
+**Der MD-380 wartet, bis die Frequenz steht, und fährt erst dann die Leistung hoch.** Früher war der
+Träger erst nach etwa 10 ms auf 200 Hz genau. Ein reiner Träger liegt jetzt nie mehr als 272 Hz
+daneben (12 Starts mit 1 W). Noch nicht gelöst: Mit Sprache in FM startet er 1 bis 2,5 kHz zu tief und
+ist nach rund 20 ms ruhig.
+
+![Leistung und Trägerfehler des MD-380 in den ersten 20 ms, vorher und nachher](meta/measurements/2026-12-31/03-md380-tx-start.png)
+
+**Der RT3S driftet nach dem Tastendruck weniger.** In den ersten 3,5 s bewegt sich der Träger um 37 Hz
+bei 435 MHz (vorher 149 Hz) und 15 Hz bei 145 MHz (vorher 31 Hz).
+
+![Trägerfrequenz des RT3S über 3,5 Sekunden, vorher und nachher](meta/measurements/2026-12-31/05-rt3s-drift.png)
+
 ## Teststand
 
 **Stand 1.0.0-beta.6 (31.12.2026).** Beta 6 änderte Menüs, Nachrichten, Last Heard, den Start auf dem
@@ -753,9 +810,15 @@ Die einzelnen Nachweise mit Build, Datum und Messwerten stehen nur im englischen
 
 - **Je Typ nur ein Gerät.** Alle Tests und Abgleiche (RSSI, Batterie, Korrektur des M17-Trägers)
   stammen von einem Retevis RT3S und einem MD-380. Andere Geräte desselben Modells können abweichen.
-- **Die absolute Frequenz** ist nicht gegen eine kalibrierte Referenz geprüft. Die Messungen mit dem
-  RTL-SDR liefern nur Unterschiede. Der eingeschwungene Träger lag am 14.12. etwa 75 Hz (0,17 ppm)
-  unter einem Hytera DP4801e als Vergleich.
+- **Die absolute Frequenz** hängt vom Gerät ab und muss je Funkgerät eingestellt werden (`ref_trim`, in
+  qRTX). Gegen eine GPS-geregelte Referenz lagen am 31.12. bei 435 MHz ohne Korrektur der RT3S 39 Hz und
+  der MD-380 978 Hz zu tief. Die Temperatur verschiebt sie um einige 10 Hz
+  ([Messungen](meta/measurements/2026-12-31/README.md)).
+- **MD-380, Sprache in FM**: Der Träger startet 1 bis 2,5 kHz zu tief und ist nach rund 20 ms ruhig,
+  wahrscheinlich weil der Mikrofonweg öffnet. Bei M17 tritt das nicht auf.
+- **RT3S auf 2 m**: Die zweite Oberwelle liegt bei 0,1 und 1 W bei -18,7 dBm. Das erfüllt EN 301 783
+  (-13 dBm), aber nicht den strengeren 60-dB-Richtwert der BNetzA-Verfügung 33/2007 (ob sie noch gilt,
+  ist nicht geprüft).
 - **FM 25 kHz** erreicht mit normaler Sprache am RT3S etwa **3,7 kHz Spitzenhub** in der
   Standardeinstellung (gemessen am 28.12.), vorgesehen sind bis zu 5 kHz.
 - **Die M17-Verbesserungen bei schwankendem Signal** wurden nur mit einem USRP B210 als Quelle
