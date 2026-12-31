@@ -6,11 +6,21 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
 #include <vector>
 
 #include "M17Replay.hpp"
 #include "M17Signal.hpp"
+#include "rtx/OpMode_M17.hpp"
+
+#include "core/audio_codec.h"
+extern "C" {
+#include "interfaces/delays.h"
+}
 
 using namespace M17;
 using namespace M17Signal;
@@ -95,8 +105,7 @@ static M17Replay::Counts receive(const NoisyChannel &channel)
 }
 
 // The first clock recovery update after a lock sets the sampling point of
-// the second frame; it must ignore what was heard before the lock. Seeds
-// avoid transmissions starting inside a false lock on the noise.
+// the second frame; it must ignore what was heard before the lock.
 
 TEST_CASE("M17 SMS sent after idle channel noise is received", "[m17][replay]")
 {
@@ -123,6 +132,27 @@ TEST_CASE("M17 SMS sent after idle channel noise is received", "[m17][replay]")
         CAPTURE(numFrames);
         CHECK(received == TRIALS);
     }
+}
+
+// Any noise, also the one that forms a syncword right before the start of a
+// transmission: about one in a hundred was missed when the false lock hid it.
+TEST_CASE("M17 SMS starting during a false lock on noise is received",
+          "[m17][replay]")
+{
+    static constexpr uint32_t TRIALS = 600;
+    uint32_t received = 0;
+
+    for (uint32_t trial = 0; trial < TRIALS; trial++) {
+        M17NoisyChannel channel(50000 + trial);
+        channel.idle(0.3);
+        channel.transmit(m17Symbols(smsFrames(2, 'a')), 2 * (trial % 5));
+        channel.idle(0.05);
+
+        if (receive(channel).packetsOk == 1)
+            received++;
+    }
+
+    CHECK(received == TRIALS);
 }
 
 TEST_CASE("M17 SMS is received after a transmission with other symbol timing",
@@ -203,4 +233,202 @@ TEST_CASE("M17 voice transmission joined after idle channel noise is heard",
     }
 
     REQUIRE(heard == TRIALS);
+}
+
+TEST_CASE("M17 voice goes on right after a short dropout", "[m17][replay]")
+{
+    // 120 ms of noise in place of the signal, at another point of the frame
+    // each time: it covers three frames, or parts of four.
+    // Only little noise before, to keep out false locks on it.
+    static constexpr uint32_t TRIALS = 48;
+    static constexpr size_t FRAMES = 60;
+    static constexpr size_t LENGTH = (M17NoisyChannel::RATE * 12) / 100;
+    const std::vector<int8_t> symbols = m17Symbols(voiceFrames(FRAMES));
+    size_t lost = 0;
+
+    for (uint32_t trial = 0; trial < TRIALS; trial++) {
+        M17NoisyChannel channel(62500 + trial);
+        channel.idle(0.06);
+        channel.transmit(symbols, 2 * (trial % 5));
+        channel.idle(0.05);
+
+        M17NoisyChannel noise(63300 + trial);
+        noise.idle(0.2);
+
+        std::vector<int16_t> samples = channel.samples();
+        const size_t start = M17NoisyChannel::RATE + (trial * 167);
+        std::copy_n(noise.samples().begin(), LENGTH, samples.begin() + start);
+
+        M17Replay replay(false, false);
+        replay.replay(samples.data(), samples.size(), channel.rate());
+        const M17Replay::Counts &c = replay.counts();
+
+        CAPTURE(trial);
+        CHECK(c.locks == 1);
+        CHECK(c.lsfInvalid == 0);
+        CHECK(c.streamWithLsf == c.streamFrames);
+        lost += FRAMES - (c.streamFrames - c.streamRejected);
+    }
+
+    // Four frames on average are damaged, all others must be heard
+    CAPTURE(lost);
+    CHECK(lost <= (4 * TRIALS));
+}
+
+TEST_CASE("Encrypted M17 voice is shown but not played", "[m17][opmode]")
+{
+    for (uint8_t encType : { ENCRYPTION_NONE, ENCRYPTION_SCRAMBLER,
+                             ENCRYPTION_AES, ENCRYPTION_OTHER }) {
+        std::vector<int16_t> samples(24000 / 4, 0);
+        const auto voice =
+            rrcBaseband(m17Symbols(voiceFrames(25, true, encType)));
+        samples.insert(samples.end(), voice.begin(), voice.end());
+        samples.resize(samples.size() + (3 * 24000), 0);
+
+        FILE *fp = fopen("/tmp/baseband.raw", "wb");
+        REQUIRE(fp != nullptr);
+        REQUIRE(fwrite(samples.data(), sizeof(int16_t), samples.size(), fp)
+                == samples.size());
+        fclose(fp);
+
+        OpMode_M17 mode;
+        rtxStatus_t status = {};
+        status.opMode = OPMODE_M17;
+        strcpy(status.source_address, "TE5T");
+        mode.enable();
+
+        bool played = false;
+        std::string src, text;
+        const long long start = getTick();
+        while ((getTick() - start) < 1000) {
+            mode.update(&status, false);
+            played = played || codec_running();
+            if (status.lsfOk) {
+                src = status.M17_src;
+                text = status.M17_meta_text;
+            }
+        }
+        mode.disable();
+
+        INFO("Encryption type " << (int)encType);
+        CHECK(src == "N0CALL");
+        CHECK(played == (encType == ENCRYPTION_NONE));
+        CHECK((text == "Encrypted") == (encType != ENCRYPTION_NONE));
+    }
+
+    remove("/tmp/baseband.raw");
+}
+
+// Neither the EOT frame of the first station nor the LSF of the second one is
+// received: only the frame numbers and the LICH tell them apart.
+TEST_CASE("M17 station following another one is heard without its LSF",
+          "[m17][opmode]")
+{
+    for (uint8_t encType : { ENCRYPTION_NONE, ENCRYPTION_AES }) {
+        auto frames = voiceFrames(15, true, encType);
+        frames.pop_back();
+        const auto second = voiceFrames(40, true, ENCRYPTION_NONE, "TE7T");
+        frames.insert(frames.end(), second.begin() + 1, second.end());
+
+        std::vector<int16_t> samples(24000 / 4, 0);
+        const auto voice = rrcBaseband(m17Symbols(frames));
+        samples.insert(samples.end(), voice.begin(), voice.end());
+        samples.resize(samples.size() + (3 * 24000), 0);
+
+        FILE *fp = fopen("/tmp/baseband.raw", "wb");
+        REQUIRE(fp != nullptr);
+        REQUIRE(fwrite(samples.data(), sizeof(int16_t), samples.size(), fp)
+                == samples.size());
+        fclose(fp);
+
+        OpMode_M17 mode;
+        rtxStatus_t status = {};
+        status.opMode = OPMODE_M17;
+        strcpy(status.source_address, "TE5T");
+        mode.enable();
+
+        long long first = 0, last = 0;
+        std::string src, text;
+        const long long start = getTick();
+        while ((getTick() - start) < 2800) {
+            mode.update(&status, false);
+            if (status.lsfOk) {
+                src = status.M17_src;
+                text = status.M17_meta_text;
+                if (codec_running() && (src == "TE7T")) {
+                    last = getTick();
+                    if (first == 0)
+                        first = last;
+                }
+            }
+        }
+        mode.disable();
+
+        INFO("Encryption type of the first station " << (int)encType);
+        CHECK(src == "TE7T");
+        CHECK(text == "");
+        // 1.6 s, less the 240 ms the LICH takes
+        CHECK((last - first) >= 1200);
+    }
+
+    remove("/tmp/baseband.raw");
+}
+
+// The UI looks at the status every 100 ms, a message of one packet frame is
+// over in less.
+TEST_CASE("Sender of a short M17 SMS stays in the status", "[m17][opmode]")
+{
+    std::vector<int16_t> samples(24000 / 4, 0);
+    const auto sms = rrcBaseband(m17Symbols(smsFrames(1, 'a', "TE5T")));
+    samples.insert(samples.end(), sms.begin(), sms.end());
+    samples.resize(samples.size() + (3 * 24000), 0);
+
+    // Where the audio driver of the emulator takes the baseband from
+    FILE *fp = fopen("/tmp/baseband.raw", "wb");
+    REQUIRE(fp != nullptr);
+    REQUIRE(fwrite(samples.data(), sizeof(int16_t), samples.size(), fp)
+            == samples.size());
+    fclose(fp);
+
+    // For this station, for another one, and with another CAN
+    for (int i = 0; i < 3; i++) {
+        OpMode_M17 mode;
+        rtxStatus_t status = {};
+        status.opMode = OPMODE_M17;
+        strcpy(status.source_address, (i == 1) ? "TE6T" : "TE5T");
+        status.canRxEn = (i == 2);
+        status.m17_can = 7;
+
+        struct m17Packet pkt = {};
+        struct pktDesc desc = {};
+        desc.status = PKT_STATUS_SUBMITTED;
+        desc.buffer = &pkt;
+        desc.size = sizeof(pkt);
+
+        mode.enable();
+        REQUIRE(mode.addPacketRx(&desc) == 0);
+
+        long long first = 0, last = 0;
+        std::string src;
+        const long long start = getTick();
+        while ((getTick() - start) < 1500) {
+            mode.update(&status, false);
+            if (status.lsfOk) {
+                last = getTick();
+                if (first == 0)
+                    first = last;
+                src = status.M17_src;
+            }
+        }
+
+        INFO("Case " << i);
+        CHECK(src == "N0CALL");
+        CHECK((last - first) >= 200);
+        CHECK((last - first) < 600);
+        // Only the message for this station gets into the inbox
+        CHECK((desc.status == PKT_STATUS_DONE) == (i == 0));
+        mode.disable();
+    }
+
+    remove("/tmp/baseband.raw");
 }

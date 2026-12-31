@@ -261,6 +261,9 @@ static fontSize_t _ui_fitMenuValue(const char *entry, char *value, size_t len,
     return font;
 }
 
+// Appended to a value which is the default of the firmware
+#define DEFAULT_MARK " (Std)"
+
 #ifdef CONFIG_UI_KNOB_VALUE
 /*
  * Entries of the settings lists whose value the knob changes (see
@@ -366,6 +369,11 @@ static void _ui_drawMenuListGreyed(ui_state_t* ui_state, uint8_t selected,
             if((index == selected) && !editing && !disabled
                && (value_buf[0] != '\0') && _ui_knobChangesValue(selected))
             {
+                // No room for the default mark besides the brackets
+                char *mark = strstr(value_buf, DEFAULT_MARK);
+                if(mark != NULL)
+                    *mark = '\0';
+
                 char knob_buf[MAX_ENTRY_LEN];
                 sniprintf(knob_buf, sizeof(knob_buf), "<%.*s>",
                           (int) (sizeof(knob_buf) - 3), value_buf);
@@ -401,7 +409,10 @@ void _ui_drawMenuListValue(ui_state_t* ui_state, uint8_t selected,
  * always holds the item of the menu enum, not its position on screen.
  *
  * An entry is only hidden when it has no effect in the current mode. Entries
- * that work in both modes stay, e.g. Power, Offset, Scan, Channels.
+ * that work in both modes stay, e.g. Power, Offset, Scan, Channels. Everything
+ * in Settings, Audio included, is shown in both modes: settings can be changed
+ * whatever the mode is. The level of a function that is switched off
+ * (compressor, mic AGC) is hidden.
  */
 bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
 {
@@ -432,9 +443,9 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
                 case M_CONTACTS:
                     return true;
 #else
-                // Destinations, received M17 stations and M17 SMS
+                // Destinations and M17 SMS. The stations heard stay in FM:
+                // the log is kept there too, and is only read
                 case M_CONTACTS:
-                case M_LAST_HEARD:
 #ifdef CONFIG_MESSAGES
                 case M_MESSAGES:
 #endif
@@ -450,14 +461,6 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
 #ifdef CONFIG_GPS
                 case S_GPS:
                     return state.gpsDetected == false;
-#endif
-#ifdef CONFIG_M17
-                case S_M17:         // Callsign, locator, meta text, CAN check
-                    return fm;
-#endif
-#ifdef CONFIG_DTMF
-                case S_FM:          // DTMF memories
-                    return m17;
 #endif
                 default:
                     return false;
@@ -522,17 +525,10 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
             return (item == A_LEVEL) || (item == A_PHONETIC);
 #endif
 
-        case SETTINGS_RADIO:
-#ifdef CONFIG_CTCSS_TAIL
-            if(item == R_CTCSS_TAIL)
-                return m17;
-#endif
-            return false;
-
 #ifdef CONFIG_AUDIO_MENU
-#ifdef CONFIG_NO_FM_DEEMPH_SWITCH
+#if defined(CONFIG_NO_FM_DEEMPH_SWITCH) && !defined(CONFIG_M17)
         case SETTINGS_AUDIO:        // Nothing for FM in the speaker list
-            return (item == AU_SPEAKER) && fm;
+            return item == AU_SPEAKER;
 #endif
 
         case SETTINGS_AUDIO_MIC:
@@ -540,49 +536,21 @@ bool _ui_menuItemHidden(uint8_t screen, uint8_t item)
             if((item == AM_AGC) || (item == AM_AGC_LEVEL))
                 return true;
 #endif
-            switch(item)
-            {
-#ifdef CONFIG_M17
-                case AM_GAIN_M17:
-                case AM_FILTER_M17:
-                case AM_BASS_M17:
-                case AM_TREBLE_M17:
-                    return fm;
-#endif
 #ifdef CONFIG_DTMF
-                case AM_GAIN_NFM:
-                case AM_GAIN_FM:
-                case AM_PREEMPH:
-                case AM_COMPRESSOR:
-                case AM_COMP_POINT:
-                case AM_AGC:
-                case AM_AGC_LEVEL:
-                    return m17;
+            // Without effect while the function itself is off
+            if(item == AM_COMP_POINT)
+                return state.settings.fmCompressor == 0;
+            if(item == AM_AGC_LEVEL)
+                return state.settings.fmMicAgc == 0;
 #endif
-                default:
-                    return false;
-            }
+            return false;
 
         case SETTINGS_AUDIO_SPK:
 #ifdef CONFIG_NO_FM_DEEMPH_SWITCH
             if(item == AS_DEEMPH)
                 return true;
 #endif
-            switch(item)
-            {
-#ifdef CONFIG_M17
-                case AS_LEVEL_M17:
-                case AS_BASS_M17:
-                case AS_TREBLE_M17:
-                    return fm;
-#endif
-#ifdef CONFIG_DTMF
-                case AS_DEEMPH:
-                    return m17;
-#endif
-                default:
-                    return false;
-            }
+            return false;
 #endif
 
         case MENU_TEST_PAGE:
@@ -796,17 +764,6 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
                 sniprintf(buf, max_len, "%s",
                           _ui_getTxTimeoutName(last_state.settings.txTimeout));
             break;
-#ifdef CONFIG_CTCSS_TAIL
-        case R_CTCSS_TAIL:
-        {
-            static const char *shift[] = { "", "120", "180", "240" };
-            if(last_state.settings.ctcssTail == CTCSS_TAIL_OFF)
-                sniprintf(buf, max_len, "%s", currentLanguage->off);
-            else
-                sniprintf(buf, max_len, "%s", shift[last_state.settings.ctcssTail]);
-            break;
-        }
-#endif
     }
 
     return 0;
@@ -999,6 +956,17 @@ int _ui_getFMValueName(char* buf, uint8_t max_len, uint8_t index)
         return -1;
 
     switch (index) {
+#ifdef CONFIG_CTCSS_TAIL
+        case FM_CTCSS_TAIL:
+        {
+            static const char *shift[] = { "", "120", "180", "240" };
+            if(last_state.settings.ctcssTail == CTCSS_TAIL_OFF)
+                sniprintf(buf, max_len, "%s", currentLanguage->off);
+            else
+                sniprintf(buf, max_len, "%s", shift[last_state.settings.ctcssTail]);
+            break;
+        }
+#endif
         case FM_DTMF_MEM1:
         case FM_DTMF_MEM2:
         case FM_DTMF_MEM3:
@@ -1813,10 +1781,9 @@ static void _ui_printEq(char *buf, uint8_t max_len, uint8_t value)
     _ui_printDb(buf, max_len, (int) value - AUDIO_EQ_ZERO);
 }
 
-// Appended to a value which is the default of the firmware
 static const char *_ui_defaultMark(bool isDefault)
 {
-    return isDefault ? " (Std)" : "";
+    return isDefault ? DEFAULT_MARK : "";
 }
 
 int _ui_getAudioMicValueName(char *buf, uint8_t max_len, uint8_t index)
@@ -1958,7 +1925,7 @@ void _ui_drawSettingsFM(ui_state_t* ui_state)
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER, color_white,
               currentLanguage->fm);
     // DTMF sequence editor
-    if ((ui_state->edit_mode) && (ui_state->menu_selected <= FM_DTMF_MEM4))
+    if ((ui_state->edit_mode) && (ui_state->menu_selected >= FM_DTMF_MEM1))
     {
         uint16_t rect_width  = CONFIG_SCREEN_WIDTH - (layout.horizontal_pad * 2);
         uint16_t rect_height = (CONFIG_SCREEN_HEIGHT - (layout.top_h + layout.bottom_h))/2;
@@ -1986,7 +1953,7 @@ void _ui_drawSettingsFM(ui_state_t* ui_state)
 void _ui_drawSettingsAccessibility(ui_state_t* ui_state)
 {
     gfx_clearScreen();
-    // Print "Accessibility" on top bar
+    // Print "Sound & Keys" on top bar
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
               color_white, currentLanguage->accessibility);
     // Print accessibility settings entries
@@ -2161,10 +2128,11 @@ void _ui_drawMenuChannelSetup(ui_state_t* ui_state)
 #ifdef CONFIG_DEVMEM
     // A device memory channel keeps the changes made here (see ui.c): the
     // title names its slot
-    if((ui_state->last_main_state == MAIN_MEM) && last_state.bank_enabled
-       && (last_state.bank == DEVMEM_BANK))
+    const int slot = devmem_slotOf(last_state.bank_enabled, last_state.bank,
+                                   last_state.channel_index);
+    if((ui_state->last_main_state == MAIN_MEM) && (slot >= 0))
         gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-                  color_white, "Device Mem %02d", last_state.channel_index + 1);
+                  color_white, "Device Mem %02d", slot + 1);
     else
 #endif
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
@@ -2560,8 +2528,8 @@ bool _ui_drawMacroMenu(ui_state_t* ui_state)
 #ifdef CONFIG_M17
 /*
  * Recently heard M17 stations, newest first, from the Last Heard log
- * (core/lastheard.h). '#' shows the last transmission of the selected
- * station.
+ * (core/lastheard.h). The green key or '#' shows the last transmission of the
+ * selected station.
  */
 bool lastHeardDetail = false;
 
@@ -2576,12 +2544,13 @@ static bool _ui_timeValid()
 #endif
 }
 
-void _ui_lastHeardUpdate()
+void _ui_lastHeardUpdate(ui_state_t *ui_state)
 {
     const rtxStatus_t *status = rtx_getStatus();
     struct lastheardRx rx = {
         .receiving = (status->opMode == OPMODE_M17) && status->lsfOk
-                  && (platform_getPttStatus() == false),
+                  && (platform_getPttStatus() == false)
+                  && (state.devStatus != DATATRANSFER),
         .src = status->M17_src,
         .dst = status->M17_dst,
         .refl = status->M17_refl,
@@ -2592,7 +2561,32 @@ void _ui_lastHeardUpdate()
         .lon = status->M17_lon,
     };
 
+    // The details stay on their station when another one is received and moves
+    // to the top of the list
+    struct lastheardEntry entry;
+    char shown[LASTHEARD_CALL_LEN] = "";
+    if ((state.ui_screen == MENU_LAST_HEARD) && lastHeardDetail
+        && (lastheard_station(ui_state->menu_selected, &entry, NULL, NULL) == 0))
+        memcpy(shown, entry.src, sizeof(shown));
+
     lastheard_update(&rx, getTick(), state.time, _ui_timeValid());
+
+    if (shown[0] == '\0')
+        return;
+
+    for (uint8_t i = ui_state->menu_selected, n = 0;
+         n < lastheard_stationCount(); n++) {
+        if ((lastheard_station(i, &entry, NULL, NULL) == 0)
+            && (strncmp(entry.src, shown, sizeof(shown)) == 0)) {
+            ui_state->menu_selected = i;
+            return;
+        }
+        i = (i + 1) % lastheard_stationCount();
+    }
+
+    // Dropped from the log with its oldest sector
+    lastHeardDetail = false;
+    ui_state->menu_selected = 0;
 }
 
 uint8_t _ui_lastHeardCount()
@@ -2655,6 +2649,29 @@ static void _ui_lastHeardWhen(char *buf, size_t max_len, uint8_t index,
     }
 }
 
+/*
+ * UTC time of the start of the transmission, in seconds. A station heard
+ * before the clock was set has no time in the log: it is worked out from the
+ * age, once the clock is set. Returns false if the time is not known.
+ */
+static bool _ui_lastHeardTime(uint32_t *time, uint8_t index,
+                              const struct lastheardEntry *entry)
+{
+    uint32_t age;
+
+    if (entry->flags & LASTHEARD_TIME_VALID) {
+        *time = entry->time;
+        return true;
+    }
+
+    if ((_ui_timeValid() == false)
+        || (lastheard_age(index, getTick(), state.time, true, &age) < 0))
+        return false;
+
+    *time = datetime_toSeconds(state.time) - age - (entry->duration / 10);
+    return true;
+}
+
 // Distance to the station, false if a position is missing
 static bool _ui_lastHeardDistance(char *buf, size_t max_len,
                                   const struct lastheardEntry *entry)
@@ -2706,6 +2723,7 @@ static void _ui_drawLastHeardDetail(ui_state_t *ui_state)
     struct lastheardEntry e;
     uint16_t count;
     bool live;
+    uint32_t time;
     char line[6][32];
 
     if (lastheard_station(ui_state->menu_selected, &e, &count, &live) < 0) {
@@ -2718,11 +2736,11 @@ static void _ui_drawLastHeardDetail(ui_state_t *ui_state)
 
     if (live) {
         sniprintf(line[0], sizeof(line[0]), "Receiving now");
-    } else if ((e.flags & LASTHEARD_TIME_VALID) != 0) {
-        datetime_t t = utcToLocalTime(datetime_fromSeconds(e.time),
+    } else if (_ui_lastHeardTime(&time, ui_state->menu_selected, &e)) {
+        datetime_t t = utcToLocalTime(datetime_fromSeconds(time),
                                       state.settings.utc_timezone);
-        sniprintf(line[0], sizeof(line[0]), "%02d.%02d. %02d:%02d:%02d",
-                  t.date, t.month, t.hour, t.minute, t.second);
+        sniprintf(line[0], sizeof(line[0]), "%02d.%02d.%02d %02d:%02d:%02d",
+                  t.date, t.month, t.year, t.hour, t.minute, t.second);
     } else {
         char when[12];
         _ui_lastHeardWhen(when, sizeof(when), ui_state->menu_selected, &e);

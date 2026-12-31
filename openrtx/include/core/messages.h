@@ -215,8 +215,8 @@ void messages_setTime(datetime_t now);
 void messages_init(void);
 
 /**
- * Shut down the message inbox, releasing its storage. The storage is left
- * allocated if the rtx stage still holds a packet descriptor, since the
+ * Shut down the message inbox, saving changes and releasing its storage. The
+ * storage is left allocated if the rtx stage still holds a packet descriptor, since the
  * descriptor lives inside it.
  */
 void messages_terminate(void);
@@ -243,6 +243,21 @@ int messages_registerSource(const struct messageSrc *src);
  *         while the inbox is inactive.
  */
 size_t messages_task(uint8_t mode);
+
+/**
+ * Keep the inbox loaded for a minute from now on, in any operating mode: for
+ * a host tool that reads or deletes messages. The next messages_task() loads
+ * it if needed. Nothing is received or sent because of this. Only on radios
+ * that save the inbox, on others it exists only in a mode with messages.
+ *
+ * @return false if there is no inbox in the current mode.
+ */
+bool messages_hold(void);
+
+/**
+ * Check whether the inbox is loaded.
+ */
+bool messages_isLoaded(void);
 
 /**
  * Get the number of stored entries.
@@ -327,6 +342,15 @@ int messages_markRead(size_t idx, bool read);
  * @return zero on success, -ENOENT if idx is out of range.
  */
 int messages_delete(size_t idx);
+
+/**
+ * Delete all entries up to a given one. Entries stored after it are kept, so
+ * a message arriving while the user confirms the deletion is not lost.
+ *
+ * @param last: highest sequence number to delete.
+ * @return number of entries deleted.
+ */
+size_t messages_deleteUpTo(uint32_t last);
 
 /**
  * Check whether messages can be composed and sent in an operating mode,

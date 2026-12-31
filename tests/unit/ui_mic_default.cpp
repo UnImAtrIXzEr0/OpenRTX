@@ -127,7 +127,8 @@ TEST_CASE("M17 gain back on the default is stored as default", "[ui][audio]")
 
     ui_init();
     state.ui_screen = SETTINGS_AUDIO_MIC;
-    // The FM entries are hidden in M17 mode: the cursor starts on Gain M17
+    for (int i = 0; i < AM_GAIN_M17; i++)
+        press(KEY_DOWN);
 
     press(KEY_RIGHT);
     CHECK(settings_m17MicDb(&state.settings) == def + 1);

@@ -18,7 +18,8 @@ using namespace M17;
 
 M17Replay::M17Replay(const bool invertPhase, const bool verbose) :
     invertPhase(invertPhase), verbose(verbose), locked(false),
-    haveStreamFn(false), lastStreamFn(0), packetLen(0), packetNext(0), count{}
+    haveStreamFn(false), lastStreamFn(0), packetLen(0), packetNext(0), count{},
+    lastType(FrameType::UNKNOWN)
 {
     demod.init();
 }
@@ -104,6 +105,7 @@ void M17Replay::processBlock(const int16_t *block, const double time)
         packetLen = 0;
         packetNext = 0;
         haveStreamFn = false;
+        lastType = FrameType::UNKNOWN;
         count.locks++;
         if (verbose)
             std::printf("%8.3f  lock\n", time);
@@ -116,7 +118,12 @@ void M17Replay::processBlock(const int16_t *block, const double time)
     if (!frameReady || !locked)
         return;
 
-    switch (decoder.decodeFrame(softFrame)) {
+    // A stream or BERT transmission goes on through damaged sync words
+    const FrameType type = decoder.decodeFrame(softFrame, lastType);
+    const bool cont = (type == FrameType::STREAM) || (type == FrameType::BERT);
+    lastType = cont ? type : FrameType::UNKNOWN;
+
+    switch (type) {
         case FrameType::LINK_SETUP:
             handleLinkSetup(time);
             break;

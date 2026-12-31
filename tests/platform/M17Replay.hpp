@@ -161,14 +161,15 @@ private:
     static constexpr size_t BLOCK_SAMPLES = 480;   ///< 20 ms, as the radios.
     static constexpr size_t MAX_PACKET = 33 * M17::PacketFrame::DATA_SIZE;
 
-    bool invertPhase;      ///< Invert baseband polarity.
-    bool verbose;          ///< Print per-event lines.
-    bool locked;           ///< Demodulator lock state after the last block.
-    bool haveStreamFn;     ///< lastStreamFn holds a valid frame number.
-    uint16_t lastStreamFn; ///< Frame number of the last stream frame.
-    size_t packetLen;      ///< Bytes of the packet under reassembly.
-    uint8_t packetNext;    ///< Expected counter of the next packet frame.
-    Counts count;          ///< Counters of the current replay.
+    bool invertPhase;        ///< Invert baseband polarity.
+    bool verbose;            ///< Print per-event lines.
+    bool locked;             ///< Demodulator lock state after the last block.
+    bool haveStreamFn;       ///< lastStreamFn holds a valid frame number.
+    uint16_t lastStreamFn;   ///< Frame number of the last stream frame.
+    size_t packetLen;        ///< Bytes of the packet under reassembly.
+    uint8_t packetNext;      ///< Expected counter of the next packet frame.
+    Counts count;            ///< Counters of the current replay.
+    M17::FrameType lastType; ///< Type of the running transmission.
 
     M17::Demodulator demod;
     M17::FrameDecoder decoder;

@@ -462,6 +462,39 @@ TEST_CASE("messages: delete removes an entry and closes the gap", "[messages]")
     CHECK(messages_delete(0) == -ENOENT);
 }
 
+TEST_CASE("messages: delete all spares what arrived later", "[messages]")
+{
+    messages_init(); // Another test may have left it active
+    CHECK(messages_deleteUpTo(UINT32_MAX) == 0); // Inbox inactive
+    activate();
+    CHECK(messages_deleteUpTo(UINT32_MAX) == 0); // Inbox empty
+
+    int32_t last = 0;
+    for (int i = 0; i < 40; i++) { // Wraps the entry table
+        struct message msg = rxMessage("W1AW", "old");
+        last = messages_store(&msg);
+        REQUIRE(last > 0);
+    }
+    REQUIRE(messages_count() == 32);
+    struct message msg = rxMessage("W1AW", "new");
+    const int32_t later = messages_store(&msg);
+    REQUIRE(later > last);
+
+    CHECK(messages_deleteUpTo((uint32_t)last) == 31);
+    REQUIRE(messages_count() == 1);
+    CHECK(std::string(messages_get(0)->body) == "new");
+    CHECK(messages_noticeSequence() == (uint32_t)later);
+
+    CHECK(messages_deleteUpTo((uint32_t)later) == 1);
+    CHECK(messages_count() == 0);
+    CHECK(messages_countUnread() == 0);
+    CHECK(messages_noticeSequence() == 0);
+
+    // The emptied inbox takes new messages
+    REQUIRE(messages_store(&msg) > later);
+    CHECK(messages_count() == 1);
+}
+
 TEST_CASE("messages: a full entry table evicts the oldest entry", "[messages]")
 {
     activate();

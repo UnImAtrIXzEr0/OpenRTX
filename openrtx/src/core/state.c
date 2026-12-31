@@ -125,14 +125,55 @@ static void migrateVfo(channel_t *new_vfo, const channel_t *old_vfo,
     }
 }
 
+/*
+ * True if data has not been stored yet: it changed, or its write is waiting
+ * for the end of the debounce time. Nothing is pending afterwards.
+ */
+static bool debouncer_flush(struct debouncer *db, const void *data,
+                            const size_t len)
+{
+    const uint16_t crc = crc_ccitt(data, len);
+    const bool pending = (crc != db->crc) || (db->timeout > 0);
+
+    db->crc = crc;
+    db->timeout = 0;
+
+    return pending;
+}
+
+/*
+ * Note in the settings where the radio is: mode, channel and bank. The channel
+ * of the USB test mode is not the user's, the last own one stays then.
+ */
+static void rememberChannel()
+{
+    if (usbTest_ownsChannel())
+        return;
+
+    state.settings.lastChannel = state.channel_index;
+    state.settings.lastBank = state.bank;
+    state.settings.lastBankOn = state.bank_enabled ? 1 : 0;
+    state.settings.lastMemMode = state.memMode ? 1 : 0;
+}
+
+/*
+ * The VFO to store: in channel mode the channel in use is a memory, and the VFO
+ * waits in vfo_channel.
+ */
+static const channel_t *currentVfo()
+{
+    return state.memMode ? &state.vfo_channel : &state.channel;
+}
+
 static void updatePersistentStorage()
 {
     struct settings settings;
     channel_t vfo;
 
     pthread_mutex_lock(&state_mutex);
+    rememberChannel();
     settings = state.settings;
-    vfo = state.channel;
+    vfo = *currentVfo();
     pthread_mutex_unlock(&state_mutex);
 
     if (debouncer_update(&settingsDb, &settings, sizeof(settings)))
@@ -144,6 +185,33 @@ static void updatePersistentStorage()
         return;
 
     if (debouncer_update(&vfoDb, &vfo, sizeof(vfo)))
+        vfo_save(&vfo);
+}
+
+void state_saveNow()
+{
+    struct settings settings;
+    channel_t vfo;
+
+    pthread_mutex_lock(&state_mutex);
+    rememberChannel();
+    settings = state.settings;
+    vfo = *currentVfo();
+    const bool testChannel = usbTest_ownsChannel();
+    pthread_mutex_unlock(&state_mutex);
+
+    // Never store a brightness of 0 to avoid booting with a black screen
+    if (settings.brightness == 0)
+        settings.brightness = 5;
+
+    if (debouncer_flush(&settingsDb, &settings, sizeof(settings)))
+        settings_save(&settings);
+
+    // The channel of the USB test mode is not the user's
+    if (testChannel)
+        return;
+
+    if (debouncer_flush(&vfoDb, &vfo, sizeof(vfo)))
         vfo_save(&vfo);
 }
 
@@ -185,6 +253,9 @@ void state_init()
      */
 #ifdef CONFIG_RTC
     state.time = platform_getCurrentTime();
+    // The clock runs on while the radio is off, as long as it is supplied. Its
+    // reset state is the year 0, so any other year means that it was set.
+    state.timeValid = (state.time.year != 0);
 #endif
     uint32_t vbatSum = 0;
     for (int i = 0; i < VBAT_INIT_SAMPLES; i++)
@@ -195,8 +266,13 @@ void state_init()
     state.rssi = -127.0f;
     state.volume = platform_getVolumeLevel();
 
-    state.channel_index = 0; // Set default channel index (it is 0-based)
-    state.bank_enabled = false;
+    // Back to the last channel. Its data is read by the user interface, once
+    // the codeplug is open: until then state.channel is the VFO as well.
+    state.vfo_channel = state.channel;
+    state.channel_index = state.settings.lastChannel;
+    state.bank = state.settings.lastBank;
+    state.bank_enabled = (state.settings.lastBankOn != 0);
+    state.memMode = (state.settings.lastMemMode != 0);
     state.rtxStatus = RTX_OFF;
     state.emergency = false;
     state.pttDisable = false;
@@ -230,8 +306,9 @@ void state_terminate()
     // Test mode values are never saved: restore the channel first
     usbTest_shutdown();
 
+    rememberChannel();
     settings_save(&state.settings);
-    vfo_save(&state.channel);
+    vfo_save(currentVfo());
     pthread_mutex_destroy(&state_mutex);
 }
 
@@ -293,8 +370,19 @@ void state_task()
 
 void state_resetSettingsAndVfo()
 {
+    // Who and where the operator is are no preferences: they stay, a radio
+    // reset to its defaults must not transmit as somebody else
+    char callsign[sizeof(state.settings.callsign)];
+    char locator[sizeof(state.settings.locator)];
+    memcpy(callsign, state.settings.callsign, sizeof(callsign));
+    memcpy(locator, state.settings.locator, sizeof(locator));
+
     state.settings = default_settings;
+    memcpy(state.settings.callsign, callsign, sizeof(callsign));
+    memcpy(state.settings.locator, locator, sizeof(locator));
+
     state.channel = cps_getDefaultChannel();
+    state.vfo_channel = state.channel;
     state.step_index = 4;
     state.reverse = false;
     state.testSignal = TEST_OFF;

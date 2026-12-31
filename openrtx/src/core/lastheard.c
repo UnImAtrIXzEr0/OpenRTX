@@ -12,11 +12,24 @@
 #include <ctype.h>
 #include <string.h>
 
+#ifdef CONFIG_LASTHEARD_ADDR
+// Smaller sectors are refused by the flash driver: nothing would be stored
+_Static_assert(LASTHEARD_SECTOR_SIZE == 4096, "wrong Last Heard sector size");
+#endif
+
 /*
  * A transmission ends after this time without the station, so that short
  * fades do not split it.
  */
 #define LASTHEARD_GAP_MS 2000
+
+/*
+ * A repeater sends its own callsign as source and names the station it relays
+ * only now and then: MMDVMHost in the first frame and in every eighth link
+ * setup data, about 2 s apart. Within this time (two of them, one may be lost)
+ * the repeater and the station are taken as one transmission.
+ */
+#define LASTHEARD_RELAY_MS 4500
 
 #define LASTHEARD_NO_SEQ 0xFFFFFFFFUL
 #define LASTHEARD_LIVE 0xFFFF // Station list: transmission still going
@@ -457,16 +470,27 @@ static void startTransmission(const struct lastheardRx *rx, long long now,
     stationToTop(e->src);
 }
 
+static bool hasCall(const char *call)
+{
+    return (call != NULL) && (call[0] != '\0');
+}
+
+static bool sameCall(const char *a, const char *b)
+{
+    return hasCall(a) && hasCall(b)
+        && (strncmp(a, b, LASTHEARD_CALL_LEN - 1) == 0);
+}
+
 static void copyCall(char *dst, const char *src)
 {
-    if ((src != NULL) && (src[0] != '\0'))
+    if (hasCall(src))
         strncpy(dst, src, LASTHEARD_CALL_LEN - 1);
 }
 
 void lastheard_update(const struct lastheardRx *rx, long long now,
                       datetime_t time, bool timeValid)
 {
-    bool heard = rx->receiving && (rx->src != NULL) && (rx->src[0] != '\0');
+    bool heard = rx->receiving && hasCall(rx->src);
 
     if (heard == false) {
         if (cur.active && ((now - cur.last) >= LASTHEARD_GAP_MS))
@@ -474,9 +498,21 @@ void lastheard_update(const struct lastheardRx *rx, long long now,
         return;
     }
 
-    if (cur.active
-        && (strncmp(cur.entry.src, rx->src, LASTHEARD_CALL_LEN - 1) != 0))
-        finishTransmission();
+    if (cur.active && (sameCall(cur.entry.src, rx->src) == false)) {
+        if (sameCall(cur.entry.link, rx->src) && !hasCall(rx->link)
+            && ((now - cur.last) < LASTHEARD_RELAY_MS))
+            return; // Reception resumed, the station is not named yet
+
+        if (sameCall(cur.entry.src, rx->link) && !hasCall(cur.entry.link)
+            && ((now - cur.start) < LASTHEARD_RELAY_MS)) {
+            // The station is named now: it was the one relayed all along
+            memset(cur.entry.src, 0, LASTHEARD_CALL_LEN);
+            strncpy(cur.entry.src, rx->src, LASTHEARD_CALL_LEN - 1);
+            buildStations();
+        } else {
+            finishTransmission();
+        }
+    }
 
     if (cur.active == false)
         startTransmission(rx, now, time, timeValid);

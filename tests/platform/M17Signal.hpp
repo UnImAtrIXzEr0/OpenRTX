@@ -77,19 +77,26 @@ std::vector<int8_t> otherSymbols(const uint32_t seed, const double seconds);
  *
  * @param numFrames: number of stream frames.
  * @param eot: end with the last-frame flag and an EOT frame.
+ * @param encType: encryption type, enum EncryptionType. Other than none, the
+ * META field is filled as with the nonce of an encrypted stream.
+ * @param src: source callsign.
  * @return the frames.
  */
-std::vector<M17::frame_t> voiceFrames(const size_t numFrames,
-                                      const bool eot = true);
+std::vector<M17::frame_t>
+voiceFrames(const size_t numFrames, const bool eot = true,
+            const uint8_t encType = M17::ENCRYPTION_NONE,
+            const char *src = "N0CALL");
 
 /**
  * Frames of an SMS: LSF, packet frames and EOT frame.
  *
  * @param numFrames: number of packet frames the SMS fills.
  * @param fill: character the text is made of.
+ * @param dst: destination callsign.
  * @return the frames.
  */
-std::vector<M17::frame_t> smsFrames(const size_t numFrames, const char fill);
+std::vector<M17::frame_t> smsFrames(const size_t numFrames, const char fill,
+                                    const char *dst = "ALL");
 
 } // namespace M17Signal
 

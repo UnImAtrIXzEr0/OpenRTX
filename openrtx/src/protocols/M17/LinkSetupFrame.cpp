@@ -61,7 +61,16 @@ bool LinkSetupFrame::isVoiceStream() const
     streamType_t type = data.type;
     type.value = __builtin_bswap16(type.value);
 
-    return type.fields.dataType == DATATYPE_VOICE;
+    return (type.fields.dataType == DATATYPE_VOICE)
+        && (type.fields.encType == ENCRYPTION_NONE);
+}
+
+bool LinkSetupFrame::isEncrypted() const
+{
+    streamType_t type = data.type;
+    type.value = __builtin_bswap16(type.value);
+
+    return type.fields.encType != ENCRYPTION_NONE;
 }
 
 void LinkSetupFrame::setType(streamType_t type)

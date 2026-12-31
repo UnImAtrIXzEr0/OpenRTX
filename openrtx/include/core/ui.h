@@ -27,6 +27,13 @@ void ui_init();
 void ui_drawSplashScreen();
 
 /**
+ * Go back to the channel used before the radio was switched off, if it was in
+ * channel mode (state.memMode). Without a usable channel it stays in VFO mode.
+ * To be called once at start, with the codeplug open and before ui_saveState().
+ */
+void ui_restoreChannel();
+
+/**
  * This function updates the local copy of the radio state
  * the local copy is called last_state
  * and is accessible from all the UI code as extern variable.

@@ -204,6 +204,8 @@ void OpMode_M17::enable()
     locked = false;
     dataValid = false;
     extendedCall = false;
+    pktShown = false;
+    pktShownOld = false;
     startRx = true;
     startTx = false;
     pktDeframer.reset();
@@ -442,6 +444,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
         bertSumRestart();
         locked = lock;
         rxFrameSeen = false;
+        pktShownOld = pktShown;
         streamEnded = false;
         lastRxType = FrameType::UNKNOWN;
         rxConceal.reset();
@@ -463,8 +466,12 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
             // A new LSF ends the stream received so far (M17 spec, stream
             // mode), as when a station follows another one without its EOT
             // frame being received: the data of the previous one must not
-            // be kept, such as its extended callsign.
-            if ((type == FrameType::LINK_SETUP) && rxFrameSeen) {
+            // be kept, such as its extended callsign. The LSF can be lost as
+            // well: the source is then known once the LICH told it.
+            const bool newStream = rxNewStream(type);
+            if (newStream)
+                decoder.clearLsf();
+            if (newStream || ((type == FrameType::LINK_SETUP) && rxFrameSeen)) {
                 codec_stop(rxAudioPath);
                 audioPath_release(rxAudioPath);
                 rxClearTransmission(status);
@@ -479,9 +486,20 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
             else if (type == FrameType::BERT)
                 rxQualityAddBert(decoder);
             auto lsf = decoder.getLsf();
-            status->lsfOk = lsf.valid();
+            const bool lsfValid = lsf.valid();
 
-            if (status->lsfOk) {
+            // Another transmission replaces a packet still shown, a false
+            // lock on noise does not
+            if (lsfValid && pktShownOld) {
+                rxClearTransmission(status);
+                pktShown = false;
+                pktShownOld = false;
+            }
+
+            if (lsfValid || (pktShownOld == false))
+                status->lsfOk = lsfValid;
+
+            if (lsfValid) {
                 dataValid = true;
 
                 // Retrieve stream source and destination data
@@ -499,7 +517,12 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 // Retrieve extended callsign data
                 streamType_t streamType = lsf.getType();
 
-                if (streamType.fields.encType == ENCRYPTION_NONE) {
+                if (lsf.isEncrypted()) {
+                    // The META field holds cryptographic data: use the line
+                    // of the meta text to tell why nothing is heard
+                    strncpy(status->M17_meta_text, "Encrypted",
+                            sizeof(status->M17_meta_text) - 1);
+                } else {
                     meta_t &meta = lsf.metadata();
 
                     switch (streamType.fields.encSubType) {
@@ -551,8 +574,6 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                             break;
                     }
                 }
-                // M17_src already set above for non-encrypted streams
-
                 // Check CAN on RX, if enabled.
                 // If check is disabled, force match to true.
                 bool canMatch = (streamType.fields.CAN == status->m17_can)
@@ -566,12 +587,21 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                               || dst.isSpecial() || dst.isReflector();
 
                 // Open audio path only for stream frames of a voice stream
-                // (M17 spec: Data and Voice+Data streams are not played as
-                // 3200 bit/s voice) with matching CAN/callsign, and only on
-                // one whose payload was decoded: a
+                // (M17 spec: Data, Voice+Data and encrypted streams are not
+                // played as plain 3200 bit/s voice) with matching
+                // CAN/callsign, and only on one whose payload was decoded: a
                 // rejected frame repeats the previous one, and before the
                 // first accepted frame there is none to repeat.
                 uint8_t pthSts = audioPath_getStatus(rxAudioPath);
+
+                // The LICH may tell only now that another transmission, not
+                // to be played, followed the one heard so far
+                if ((pthSts == PATH_OPEN) && (lsf.isVoiceStream() == false)) {
+                    codec_stop(rxAudioPath);
+                    audioPath_release(rxAudioPath);
+                    pthSts = PATH_CLOSED;
+                }
+
                 if ((pthSts == PATH_CLOSED) && (streamEnded == false)
                     && lsf.isVoiceStream() && (canMatch == true)
                     && (callMatch == true) && (type == FrameType::STREAM)
@@ -616,8 +646,18 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                         streamEnded = true;
                 }
 
-                // Handle incoming packet frame; CAN and callsign filters apply
-                if ((type == FrameType::PACKET) && canMatch && callMatch) {
+                // Keep the sender in the status after the packet, whoever it
+                // is for: see below, where the lock is lost
+                if (type == FrameType::PACKET) {
+                    pktShown = true;
+                    pktShownTick = getTick();
+                }
+
+                // Handle incoming packet frame; CAN and callsign filters apply.
+                // Packet mode has no encryption: a packet marked as encrypted
+                // is discarded (M17 spec)
+                if ((type == FrameType::PACKET) && canMatch && callMatch
+                    && (lsf.isEncrypted() == false)) {
                     PacketFrame pf = decoder.getPacketFrame();
 
                     // Claim an RX descriptor on the first frame of
@@ -697,9 +737,22 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
         status->opStatus = OFF;
     }
 
-    // Force invalidation of LSF data as soon as lock is lost (for whatever cause)
+    // Force invalidation of LSF data as soon as lock is lost (for whatever
+    // cause), except after a packet: a short one is over before the UI, which
+    // looks every 100 ms, has seen who sent it
+    if (pktShown
+        && (shouldExit || ((getTick() - pktShownTick) >= PKT_SHOWN_MS))) {
+        pktShown = false;
+        pktShownOld = false;
+    }
+
     if (locked == false) {
-        rxClearTransmission(status);
+        if (pktShown) {
+            dataValid = false;
+            extendedCall = false;
+        } else {
+            rxClearTransmission(status);
+        }
 
         // Let the codec play the audio already queued, unless leaving RX
         if ((status->opStatus != RX) || codec_queueEmpty(rxAudioPath)) {
@@ -707,6 +760,26 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
             audioPath_release(rxAudioPath);
         }
     }
+}
+
+bool OpMode_M17::rxNewStream(const FrameType type)
+{
+    if ((streamEnded == false) || (type != FrameType::STREAM)
+        || (decoder.streamFrameValid() == false)) {
+        nextFrameNum = -1;
+        return false;
+    }
+
+    StreamFrame sf = decoder.getStreamFrame();
+    if (sf.isLastFrame()) {
+        nextFrameNum = -1;
+        return false;
+    }
+
+    const int32_t num = sf.getFrameNumber();
+    const bool continued = (num == nextFrameNum);
+    nextFrameNum = num + 1;
+    return continued;
 }
 
 void OpMode_M17::rxClearTransmission(rtxStatus_t *const status)

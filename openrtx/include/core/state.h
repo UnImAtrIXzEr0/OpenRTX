@@ -40,6 +40,7 @@ typedef struct {
     channel_t vfo_channel;
     bool bank_enabled;
     uint16_t bank;
+    bool memMode; ///< Channel mode: the channel is a memory, vfo_channel the VFO
     uint8_t rtxStatus;
     bool tone_enabled;
     bool monitor; ///< FM squelch held open (function key)
@@ -49,7 +50,7 @@ typedef struct {
     gps_t gps_data;
     bool gps_set_time;
 #ifdef CONFIG_RTC
-    bool timeValid; ///< Time set by GPS or by hand since power on
+    bool timeValid; ///< Clock set by GPS or by hand and not reset since
 #endif
     bool gpsDetected;
     bool backup_eflash;
@@ -106,7 +107,17 @@ void state_terminate();
 void state_task();
 
 /**
+ * Store the settings and the VFO channel right away if they changed, without
+ * waiting for the debounce time of the periodic save. For use before the radio
+ * restarts without state_terminate(), e.g. after a flash transfer. The channel
+ * set by the USB test mode is never stored. To be called from the thread that
+ * runs state_task().
+ */
+void state_saveNow();
+
+/**
  * Reset the fields of radio state containing user settings and VFO channel.
+ * The callsign and the locator are kept.
  */
 void state_resetSettingsAndVfo();
 

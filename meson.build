@@ -69,6 +69,7 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/core/lastheard.c',
                'openrtx/src/core/msgtemplates.c',
                'openrtx/src/core/settings.c',
+               'openrtx/src/core/settings_table.c',
                'openrtx/src/rtx/rtx.cpp',
                'openrtx/src/rtx/OpMode_FM.cpp',
                'openrtx/src/rtx/OpMode_M17.cpp',
@@ -1386,6 +1387,10 @@ ui_menu_hidden_test = executable('ui_menu_hidden_test',
                                  sources : unit_test_src + ['tests/unit/ui_menu_hidden.cpp'],
                                  kwargs  : unit_test_opts)
 
+ui_last_heard_test = executable('ui_last_heard_test',
+                                sources : unit_test_src + ['tests/unit/ui_last_heard.cpp'],
+                                kwargs  : unit_test_opts)
+
 # With the mic gain defaults of the MD-UV3x0
 ui_mic_default_test = executable('ui_mic_default_test',
                                  sources : unit_test_src + ['tests/unit/ui_mic_default.cpp'],
@@ -1405,6 +1410,34 @@ ui_menu_hidden_none_test = executable('ui_menu_hidden_none_test',
                                         'c_args'   : linux_c_args + ui_menu_none_defs,
                                         'cpp_args' : linux_cpp_args + ui_menu_none_defs})
 
+# Table of the settings, with the functions of the MD-UV3x0 and of the MD-3x0
+settings_table_src = ['openrtx/src/core/settings_table.c', 'openrtx/src/core/dtmf.c',
+                      'tests/unit/settings_table.cpp']
+settings_table_defs = ['-DCONFIG_DTMF', '-DCONFIG_CTCSS_TAIL',
+                       '-DCONFIG_FM_PREEMPH_ONE_STAGE',
+                       '-DCONFIG_REF_TRIM', '-DREF_TRIM_MAX=383',
+                       '-DCONFIG_M17_CHIP_MODEM', '-DCONFIG_M17_CHIP_MIC',
+                       '-DM17_CHIP_MIC_LEVEL_DB=32']
+settings_table_uv3x0_defs = settings_table_defs + [
+                       '-DCONFIG_M17_TX_EQ', '-DM17_TX_EQ_DEFAULT=1',
+                       '-DCONFIG_M17_DC_TRIM', '-DM17_DC_TRIM_DEFAULT=0',
+                       '-DCONFIG_RX_TRIM',
+                       '-DFM_MIC_ATT_NFM_MIN=(-5)', '-DFM_MIC_ATT_FM_MIN=(-3)']
+settings_table_md3x0_defs = settings_table_defs + [
+                       '-DTEST_MD3X0', '-DCONFIG_DTMF_SETTINGS_LAST',
+                       '-DCONFIG_NO_FM_DEEMPH_SWITCH', '-DCONFIG_NO_FM_MIC_AGC',
+                       '-DFM_MIC_ATT_NFM_MIN=3']
+settings_table_uv3x0_test = executable('settings_table_uv3x0_test',
+                                       sources : settings_table_src,
+                                       kwargs  : unit_test_opts + {
+                                         'c_args'   : linux_c_args + settings_table_uv3x0_defs,
+                                         'cpp_args' : linux_cpp_args + settings_table_uv3x0_defs})
+settings_table_md3x0_test = executable('settings_table_md3x0_test',
+                                       sources : settings_table_src,
+                                       kwargs  : unit_test_opts + {
+                                         'c_args'   : linux_c_args + settings_table_md3x0_defs,
+                                         'cpp_args' : linux_cpp_args + settings_table_md3x0_defs})
+
 # With the lowest mic attenuation of the MD-3x0
 ui_mic_gain_max_defs = ['-DCONFIG_DTMF', '-DFM_MIC_ATT_NFM_MIN=3',
                         '-DFM_MIC_ATT_NFM_DEFAULT=4', '-DFM_MIC_ATT_FM_DEFAULT=3']
@@ -1423,6 +1456,54 @@ ui_mic_gain_boost_test = executable('ui_mic_gain_boost_test',
                                     kwargs  : unit_test_opts + {
                                       'c_args'   : linux_c_args + ui_mic_gain_boost_defs,
                                       'cpp_args' : linux_cpp_args + ui_mic_gain_boost_defs})
+
+# Way back through the menus and entries hidden with their function, with the FM
+# settings of the MD-UV3x0
+ui_menu_back_defs = ['-DCONFIG_DTMF', '-DCONFIG_CTCSS_TAIL',
+                     '-DCONFIG_FM_PREEMPH_ONE_STAGE']
+ui_menu_back_test = executable('ui_menu_back_test',
+                               sources : unit_test_src + ['tests/unit/ui_menu_back.cpp'],
+                               kwargs  : unit_test_opts + {
+                                 'c_args'   : linux_c_args + ui_menu_back_defs,
+                                 'cpp_args' : linux_cpp_args + ui_menu_back_defs})
+
+devmem_test_defs = ['-DCONFIG_DEVMEM', '-DCONFIG_DEVMEM_ADDR=0xFA0000']
+
+# "All channels" with a device memory: the test provides it and the codeplug
+ui_all_channels_src = []
+foreach src : unit_test_src
+  if src not in ['openrtx/src/core/devmem.c',
+                 'platform/drivers/CPS/cps_io_libc.c']
+    ui_all_channels_src += src
+  endif
+endforeach
+ui_all_channels_test = executable('ui_all_channels_test',
+                                  sources : ui_all_channels_src + ['tests/unit/ui_all_channels.cpp'],
+                                  kwargs  : unit_test_opts + {
+                                    'c_args'   : linux_c_args + devmem_test_defs,
+                                    'cpp_args' : linux_cpp_args + devmem_test_defs})
+
+ui_messages_delete_test = executable('ui_messages_delete_test',
+                                     sources : unit_test_src + ['tests/unit/ui_messages_delete.cpp'],
+                                     kwargs  : unit_test_opts)
+
+# The VFO in the NVM: the test provides the memory
+vfo_store_test = executable('vfo_store_test',
+                            sources : ['openrtx/src/core/vfo.c',
+                                       'openrtx/src/core/data_slicer.c',
+                                       'openrtx/src/core/crc.c',
+                                       'tests/unit/vfo_store.cpp'],
+                            kwargs  : unit_test_opts)
+
+# Saving before a restart: the test provides the storage and the test mode
+state_save_defs = ['-DCONFIG_USB_TEST']
+state_save_test = executable('state_save_test',
+                             sources : ['openrtx/src/core/state.c',
+                                        'openrtx/src/core/crc.c',
+                                        'tests/unit/state_save.cpp'],
+                             kwargs  : unit_test_opts + {
+                               'c_args'   : linux_c_args + state_save_defs,
+                               'cpp_args' : linux_cpp_args + state_save_defs})
 
 m17_packet_test = executable('m17_packet_test',
                               sources : unit_test_src + ['tests/unit/M17_packet.cpp'],
@@ -1512,6 +1593,10 @@ rtx_tx_disable_test = executable('rtx_tx_disable_test',
                                   sources : unit_test_src + ['tests/unit/rtx_tx_disable.cpp'],
                                   kwargs  : unit_test_opts)
 
+rtx_rx_data_test = executable('rtx_rx_data_test',
+                              sources : unit_test_src + ['tests/unit/rtx_rx_data.cpp'],
+                              kwargs  : unit_test_opts)
+
 m17_packet_disassembly_test = executable('m17_packet_disassembly_test',
                                          sources : unit_test_src + ['tests/unit/M17_packet_disassembly.cpp'],
                                          kwargs  : unit_test_opts)
@@ -1544,9 +1629,22 @@ messages_test = executable('messages_test',
                              'c_args'   : linux_c_args + messages_test_defs,
                              'cpp_args' : linux_cpp_args + messages_test_defs})
 
+# Inbox saved to a simulated SPI flash: the test provides nvm_read(),
+# nvm_write(), nvm_erase() and getTick()
+messages_store_test_defs = ['-DCONFIG_MESSAGES_STORE_ADDR=0xFA5000',
+                            '-DCONFIG_MESSAGES_STORE_ADDR_B=0xFA7000']
+messages_store_test = executable('messages_store_test',
+                                 sources : ['openrtx/src/core/messages.c',
+                                            'openrtx/src/core/nvm_ab.c',
+                                            'openrtx/src/core/crc.c',
+                                            'tests/unit/rtx_packet_stub.cpp',
+                                            'tests/unit/messages_store.cpp'],
+                                 kwargs  : unit_test_opts + {
+                                   'c_args'   : linux_c_args + messages_store_test_defs,
+                                   'cpp_args' : linux_cpp_args + messages_store_test_defs})
+
 # Device memory and the two-copy store on a simulated SPI flash: the test
 # provides nvm_read(), nvm_write() and nvm_erase()
-devmem_test_defs = ['-DCONFIG_DEVMEM', '-DCONFIG_DEVMEM_ADDR=0xFA0000']
 devmem_test = executable('devmem_test',
                          sources : ['openrtx/src/core/devmem.c',
                                     'openrtx/src/core/nvm_ab.c',
@@ -1663,6 +1761,12 @@ test('Audio Codec Test',     audio_codec_test)
 test('M17 Baseband Replay Test', m17_replay_test, timeout : 300)
 test('Ring Buffer Test', ringbuf_test)
 test('RTX TX Disable Test', rtx_tx_disable_test)
+test('RTX Received Data Test', rtx_rx_data_test)
+test('State Save Test', state_save_test)
+test('VFO Store Test', vfo_store_test)
+test('UI Menu Way Back Test', ui_menu_back_test)
+test('UI All Channels Test', ui_all_channels_test)
+test('UI Delete All Messages Test', ui_messages_delete_test)
 test('M17 Packet Disassembly Test', m17_packet_disassembly_test)
 test('M17 Packet Framing Test', m17_packet_framing_test)
 test('UI Hidden Menu Entries Test', ui_menu_hidden_test)
@@ -1673,13 +1777,17 @@ test('UI Mic Gain Above 0 dB Test', ui_mic_gain_boost_test)
 test('M17 SMS Packet Test', m17_sms_packet_test)
 test('M17 Packet OpMode Test', m17_packet_opmode_test)
 test('Messages Test', messages_test)
+test('Messages Store Test', messages_store_test)
 test('M17 SMS Source Test', m17_sms_test)
 test('Band Plan Repeater Shift Test', bandplan_test)
 test('Position Locator and Distance Test', position_test)
 test('M17 GNSS Meta Data Test', m17_gnss_test)
 test('DTMF Test', dtmf_test)
+test('Settings Table Test, MD-UV3x0', settings_table_uv3x0_test)
+test('Settings Table Test, MD-3x0', settings_table_md3x0_test)
 test('Device Memory Power Loss Test', devmem_test)
 test('M17 Last Heard Log Test', lastheard_test)
+test('UI Last Heard Test', ui_last_heard_test)
 test('USB Test Mode Test', usb_test_test)
 test('USB Test Mode Test, M17 analog', usb_test_analog_test)
 test('USB SMS Test', usb_sms_test)

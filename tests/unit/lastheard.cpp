@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 extern "C" {
@@ -262,6 +263,97 @@ TEST_CASE("Last Heard keeps the time when it is valid", "[lastheard]")
     REQUIRE(lastheard_age(0, 0, t, true, &age) == 0);
     REQUIRE(age == 300);
     REQUIRE(lastheard_age(0, 0, t, false, &age) < 0);
+}
+
+// Reception from t = from to t = to, every 100 ms
+static void receive(const char *src, const char *link, long long from,
+                    long long to)
+{
+    struct lastheardRx rx = {};
+    rx.receiving = true;
+    rx.src = src;
+    rx.dst = "ALL";
+    rx.link = link;
+    rx.rssi = -90;
+    for (long long t = from; t <= to; t += 100)
+        lastheard_update(&rx, t, noTime(), false);
+}
+
+static void requireStation(uint8_t index, const char *call, uint16_t count,
+                           uint16_t duration)
+{
+    struct lastheardEntry e;
+    uint16_t n;
+    REQUIRE(lastheard_station(index, &e, &n, nullptr) == 0);
+    CHECK(std::string(e.src) == call);
+    CHECK(n == count);
+    CHECK(e.duration == duration);
+}
+
+TEST_CASE("Last Heard joins repeater and relayed station", "[lastheard]")
+{
+    reset();
+
+    SECTION("Station named after 1.7 s")
+    {
+        receive("DB0WIZ", "", 0, 1700);
+        receive("DD5XL", "DB0WIZ", 1800, 6200);
+        lastheard_terminate();
+        lastheard_init();
+        REQUIRE(lastheard_stationCount() == 1);
+        requireStation(0, "DD5XL", 1, 62);
+    }
+
+    SECTION("Earlier transmissions of both stay in the list")
+    {
+        receive("DD5XL", "", 0, 1000);
+        receive("DB0WIZ", "", 1100, 11100); // The repeater itself
+        lastheard_terminate();
+        receive("DB0WIZ", "", 20000, 21000);
+        receive("DD5XL", "DB0WIZ", 21100, 22000);
+        REQUIRE(lastheard_stationCount() == 2);
+        requireStation(0, "DD5XL", 2, 20);
+        requireStation(1, "DB0WIZ", 1, 100);
+    }
+
+    SECTION("Lock lost in the middle")
+    {
+        receive("DD5XL", "DB0WIZ", 0, 3000);
+        receive("DB0WIZ", "", 3500, 5200);
+        receive("DD5XL", "DB0WIZ", 5300, 7000);
+        lastheard_terminate();
+        REQUIRE(lastheard_stationCount() == 1);
+        requireStation(0, "DD5XL", 1, 70);
+    }
+
+    SECTION("Another station through the same repeater")
+    {
+        receive("DD5XL", "DB0WIZ", 0, 3000);
+        receive("DB0WIZ", "", 3500, 5200);
+        receive("W2YQ", "DB0WIZ", 5300, 7000);
+        lastheard_terminate();
+        REQUIRE(lastheard_stationCount() == 2);
+        requireStation(0, "W2YQ", 1, 17);
+        requireStation(1, "DD5XL", 1, 30);
+    }
+
+    SECTION("The repeater itself after a station")
+    {
+        receive("DD5XL", "DB0WIZ", 0, 3000);
+        receive("DB0WIZ", "", 3500, 12000);
+        lastheard_terminate();
+        REQUIRE(lastheard_stationCount() == 2);
+        requireStation(0, "DB0WIZ", 1, 45); // From 4.5 s after the station
+        requireStation(1, "DD5XL", 1, 30);
+    }
+
+    SECTION("Another repeater is another transmission")
+    {
+        receive("DB0ABC", "", 0, 1000);
+        receive("DD5XL", "DB0WIZ", 1100, 2000);
+        lastheard_terminate();
+        REQUIRE(lastheard_stationCount() == 2);
+    }
 }
 
 TEST_CASE("Last Heard ring buffer drops the oldest sector", "[lastheard]")
