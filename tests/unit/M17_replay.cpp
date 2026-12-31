@@ -17,6 +17,7 @@
 #include "M17Signal.hpp"
 #include "rtx/OpMode_M17.hpp"
 
+#include "core/audio_codec.h"
 extern "C" {
 #include "interfaces/delays.h"
 }
@@ -252,6 +253,50 @@ TEST_CASE("M17 voice goes on right after a short dropout", "[m17][replay]")
     // Four frames on average are damaged, all others must be heard
     CAPTURE(lost);
     CHECK(lost <= (4 * TRIALS));
+}
+
+TEST_CASE("Encrypted M17 voice is shown but not played", "[m17][opmode]")
+{
+    for (uint8_t encType : { ENCRYPTION_NONE, ENCRYPTION_SCRAMBLER,
+                             ENCRYPTION_AES, ENCRYPTION_OTHER }) {
+        std::vector<int16_t> samples(24000 / 4, 0);
+        const auto voice =
+            rrcBaseband(m17Symbols(voiceFrames(25, true, encType)));
+        samples.insert(samples.end(), voice.begin(), voice.end());
+        samples.resize(samples.size() + (3 * 24000), 0);
+
+        FILE *fp = fopen("/tmp/baseband.raw", "wb");
+        REQUIRE(fp != nullptr);
+        REQUIRE(fwrite(samples.data(), sizeof(int16_t), samples.size(), fp)
+                == samples.size());
+        fclose(fp);
+
+        OpMode_M17 mode;
+        rtxStatus_t status = {};
+        status.opMode = OPMODE_M17;
+        strcpy(status.source_address, "TE5T");
+        mode.enable();
+
+        bool played = false;
+        std::string src, text;
+        const long long start = getTick();
+        while ((getTick() - start) < 1000) {
+            mode.update(&status, false);
+            played = played || codec_running();
+            if (status.lsfOk) {
+                src = status.M17_src;
+                text = status.M17_meta_text;
+            }
+        }
+        mode.disable();
+
+        INFO("Encryption type " << (int)encType);
+        CHECK(src == "N0CALL");
+        CHECK(played == (encType == ENCRYPTION_NONE));
+        CHECK((text == "Encrypted") == (encType != ENCRYPTION_NONE));
+    }
+
+    remove("/tmp/baseband.raw");
 }
 
 // The UI looks at the status every 100 ms, a message of one packet frame is

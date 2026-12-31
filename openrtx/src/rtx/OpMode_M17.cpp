@@ -513,7 +513,12 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 // Retrieve extended callsign data
                 streamType_t streamType = lsf.getType();
 
-                if (streamType.fields.encType == ENCRYPTION_NONE) {
+                if (lsf.isEncrypted()) {
+                    // The META field holds cryptographic data: use the line
+                    // of the meta text to tell why nothing is heard
+                    strncpy(status->M17_meta_text, "Encrypted",
+                            sizeof(status->M17_meta_text) - 1);
+                } else {
                     meta_t &meta = lsf.metadata();
 
                     switch (streamType.fields.encSubType) {
@@ -565,8 +570,6 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                             break;
                     }
                 }
-                // M17_src already set above for non-encrypted streams
-
                 // Check CAN on RX, if enabled.
                 // If check is disabled, force match to true.
                 bool canMatch = (streamType.fields.CAN == status->m17_can)
@@ -580,12 +583,21 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                               || dst.isSpecial() || dst.isReflector();
 
                 // Open audio path only for stream frames of a voice stream
-                // (M17 spec: Data and Voice+Data streams are not played as
-                // 3200 bit/s voice) with matching CAN/callsign, and only on
+                // (M17 spec: Data, Voice+Data and encrypted streams are not
+                // played as plain 3200 bit/s voice) with matching CAN/callsign, and only on
                 // one whose payload was decoded: a
                 // rejected frame repeats the previous one, and before the
                 // first accepted frame there is none to repeat.
                 uint8_t pthSts = audioPath_getStatus(rxAudioPath);
+
+                // The LICH may tell only now that another transmission, not
+                // to be played, followed the one heard so far
+                if ((pthSts == PATH_OPEN) && (lsf.isVoiceStream() == false)) {
+                    codec_stop(rxAudioPath);
+                    audioPath_release(rxAudioPath);
+                    pthSts = PATH_CLOSED;
+                }
+
                 if ((pthSts == PATH_CLOSED) && (streamEnded == false)
                     && lsf.isVoiceStream() && (canMatch == true)
                     && (callMatch == true) && (type == FrameType::STREAM)
@@ -637,8 +649,11 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                     pktShownTick = getTick();
                 }
 
-                // Handle incoming packet frame; CAN and callsign filters apply
-                if ((type == FrameType::PACKET) && canMatch && callMatch) {
+                // Handle incoming packet frame; CAN and callsign filters apply.
+                // Packet mode has no encryption: a packet marked as encrypted
+                // is discarded (M17 spec)
+                if ((type == FrameType::PACKET) && canMatch && callMatch
+                    && (lsf.isEncrypted() == false)) {
                     PacketFrame pf = decoder.getPacketFrame();
 
                     // Claim an RX descriptor on the first frame of

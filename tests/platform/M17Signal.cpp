@@ -128,9 +128,17 @@ static LinkSetupFrame linkSetup(const uint8_t dataMode, const uint8_t dataType)
 }
 
 std::vector<frame_t> M17Signal::voiceFrames(const size_t numFrames,
-                                            const bool eot)
+                                            const bool eot,
+                                            const uint8_t encType)
 {
     LinkSetupFrame lsf = linkSetup(DATAMODE_STREAM, DATATYPE_VOICE);
+    if (encType != ENCRYPTION_NONE) {
+        streamType_t type = lsf.getType();
+        type.fields.encType = encType;
+        lsf.setType(type);
+        memset(lsf.metadata().raw_data, 'x', sizeof(meta_t));
+    }
+
     FrameEncoder encoder;
     std::vector<frame_t> frames(1);
     encoder.encodeLsf(lsf, frames.back());

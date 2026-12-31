@@ -546,6 +546,28 @@ TEST_CASE("Only Codec 2 3200 voice streams are played as voice", "[m17][lsf]")
         REQUIRE(lsf.isVoiceStream());
     }
 
+    // An encrypted stream is no voice to play, whatever the key length
+    for (uint8_t enc :
+         { ENCRYPTION_SCRAMBLER, ENCRYPTION_AES, ENCRYPTION_OTHER }) {
+        for (uint8_t sub = 0; sub < 4; sub++) {
+            type.value = 0x0005;
+            type.fields.encType = enc;
+            type.fields.encSubType = sub;
+            lsf.setType(type);
+            REQUIRE(lsf.isEncrypted());
+            REQUIRE(lsf.isVoiceStream() == false);
+        }
+    }
+
+    // The same bits select the META type of a plain one
+    for (uint8_t sub = 0; sub < 4; sub++) {
+        type.value = 0xF805;
+        type.fields.encSubType = sub;
+        lsf.setType(type);
+        REQUIRE(lsf.isEncrypted() == false);
+        REQUIRE(lsf.isVoiceStream());
+    }
+
     // Nor do they turn a data stream into voice
     type.value = 0x2000 | 0x0003;
     lsf.setType(type);
