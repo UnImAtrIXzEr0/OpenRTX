@@ -1,0 +1,20 @@
+--- a/ADF7021.h
++++ b/ADF7021.h
+@@ -294,7 +294,7 @@
+ #define ADF7021_SLICER_TH_YSF_H  69U
+ #define ADF7021_SLICER_TH_P25    43U
+ #define ADF7021_SLICER_TH_NXDN   26U
+-#define ADF7021_SLICER_TH_M17    59U		// Test
++#define ADF7021_SLICER_TH_M17    71U		// Test
+ 
+ #else
+ 
+@@ -304,7 +304,7 @@
+ #define ADF7021_SLICER_TH_YSF_H  75U
+ #define ADF7021_SLICER_TH_P25    47U
+ #define ADF7021_SLICER_TH_NXDN   26U
+-#define ADF7021_SLICER_TH_M17    59U		// Test
++#define ADF7021_SLICER_TH_M17    71U		// Test
+ 
+ #endif
+ 

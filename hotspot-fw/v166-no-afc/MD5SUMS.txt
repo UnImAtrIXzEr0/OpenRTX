@@ -1,0 +1,2 @@
+49ba3bdf34d182f7a15727bfeca345b8  mmdvm_hs_dual_hat_v166_m17s71.bin
+8e9da0ea487bf69742b7830514192af5  mmdvm_hs_dual_hat_v166_m17s71afc.bin
